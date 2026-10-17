@@ -1937,5 +1937,5 @@ class Target:
         elif isinstance(self._target, sgp4.EarthSatellite):
             ts_time = self._skyfield_ts.from_astropy(times)
             itrf_xyz = (self._target.ITRF_position_velocity_error(ts_time)[0]
-                        * apy_unit.au.in_units(apy_unit.m))
+                        * apy_unit.au.to(apy_unit.m))
             return itrf_xyz
