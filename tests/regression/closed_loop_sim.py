@@ -10,9 +10,13 @@ and checks that tracking reached FCL with a small error. Runs in real time.
 With pypogs' default controller gains, fine tracking lags the satellite by a few arcseconds near culmination (the
 integral term follows the changing rates slowly), so the check allows 10 arcsec.
 
+With --mount indi, pypogs controls the mount through its INDI driver (IndiMount), talking to the fake INDI mount of
+tests/fake_indi.py: axis rates in arcsec/s, rate reversals refused while tracking (as INDI's base class does) and
+positions reported only every --indi-poll seconds. The simulated cameras draw what that mount really points at.
+
 Usage:
 
-    python tests/regression/closed_loop_sim.py [--duration SECONDS] [--keep FOLDER]
+    python tests/regression/closed_loop_sim.py [--duration SECONDS] [--mount sim|indi] [--keep FOLDER]
 
 With --keep, the control loop log and a coarse and a fine image are saved in FOLDER.
 Exit status 0 if tracking reached FCL and stayed there, with a median true error under 10 arcsec in the last 5 s.
@@ -30,6 +34,7 @@ from time import sleep
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+sys.path.insert(1, str(Path(__file__).resolve().parent.parent))  # tests/, for fake_indi
 import pypogs
 from pypogs.hardware.simulated import attach
 from pypogs.sim.clock import clock
@@ -50,6 +55,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--duration', type=float, default=60, help='seconds to track (default 60)')
     parser.add_argument('--keep', type=Path, help='folder to keep the log and images in')
+    parser.add_argument('--mount', choices=('sim', 'indi'), default='sim',
+                        help='sim: SimMount (default); indi: IndiMount with a fake INDI mount')
+    parser.add_argument('--indi-poll', type=float, default=0.5, help='fake INDI mount position update period (s)')
     args = parser.parse_args()
     logging.disable(logging.INFO)
 
@@ -67,8 +75,20 @@ def main():
             system.target.end_time = start + timedelta(seconds=args.duration)
             system.control_loop_thread.data_folder = out
 
-            mount = system.add_mount(model='sim', identity='mount')
-            mount.sky_offset = MOUNT_SKY_OFFSET
+            from astropy.time import Time
+            start_alt_az = system.get_alt_az_of_target(Time(start))[0]  # Start there: no slew needed
+            if args.mount == 'sim':
+                mount = system.add_mount(model='sim', identity='mount')
+                mount.sky_offset = MOUNT_SKY_OFFSET
+                mount.set_position(*start_alt_az)
+                truth = mount
+            else:
+                from fake_indi import FakeIndiServer, FakeMount
+                fake = FakeMount(poll_period=args.indi_poll)
+                fake.set_axes(*start_alt_az)
+                server = FakeIndiServer(fake)
+                mount = system.add_mount(model='indi', identity='Fake Mount@127.0.0.1:{}'.format(server.port))
+                truth = FakeTruth(fake, MOUNT_SKY_OFFSET)
             coarse = system.add_coarse_camera(model='sim', identity='coarse')
             fine = system.add_fine_camera(model='sim', identity='fine')
             fine.size_readout = (640, 480)  # 6.4 x 4.8 arcmin region of interest, for speed
@@ -76,10 +96,9 @@ def main():
             for camera in (coarse, fine):
                 camera.tle_time_offset = TLE_TIME_OFFSET
             attach(system)
-
-            # Start on the predicted start position, so pypogs doesn't need to slew first
-            from astropy.time import Time
-            mount.set_position(*system.get_alt_az_of_target(Time(start))[0])
+            for camera in (coarse, fine):
+                camera.mount = truth  # Draw what the mount really points at
+            clock.set_time(start - timedelta(seconds=1))  # Setup (e.g. connecting over INDI) took some time
             system.start_tracking()
             sleep(2)
             saved = set()
@@ -90,14 +109,30 @@ def main():
                     save_images(out, mode, coarse, fine)
                     saved.add(mode)
                 sleep(0.2)
+            reversals = getattr(mount, 'reversals', None)
             system.deinitialize()
+            if args.mount == 'indi':
+                server.close()
+            # Report after the run, while the clock is still the simulated one
+            log = sorted(out.glob('*_ControlLoopThread.csv'))[-1]
+            ok = report(log, truth, start)
+            if reversals is not None:
+                print('Rate reversals through INDI (tracking switched off and on): {}'.format(reversals))
         clock.reset()
-
-        log = sorted(out.glob('*_ControlLoopThread.csv'))[-1]
-        ok = report(log, mount, start)
         if args.keep:
             print('\nLog and images in', out)
     return 0 if ok else 1
+
+
+class FakeTruth:
+    """Where the fake INDI mount really points, on the simulation clock, for the simulated cameras."""
+    is_init = True
+
+    def __init__(self, fake, sky_offset):
+        self.fake, self.sky_offset = fake, np.array(sky_offset)
+
+    def sky_alt_az_at(self, posix):
+        return self.fake.axes_at(np.asarray(posix) - clock.offset) + self.sky_offset
 
 
 def save_images(folder, mode, coarse, fine):
