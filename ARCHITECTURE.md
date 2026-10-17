@@ -1,7 +1,7 @@
 # OpenPOGS architecture (baseline)
 
-This describes the code as inherited from ESA's pypogs (the `main` branch, released March 2022), after the
-baseline work in KAN-13. It is the starting point for the hardware abstraction layer (KAN-14).
+This describes the code inherited from ESA's pypogs (the `main` branch, released March 2022), with the baseline
+work of KAN-13 and the hardware abstraction layer of KAN-14.
 
 ## Repository layout
 
@@ -9,7 +9,7 @@ baseline work in KAN-13. It is the starting point for the hardware abstraction l
 |---|---|---|
 | `pypogs/system.py` | ~1,900 | `System` (the top-level object), `Alignment` (location and mount orientation), `Target` (TLE or RA/Dec target) |
 | `pypogs/tracking.py` | ~3,200 | `ControlLoopThread` (the closed-loop controller), `TrackingThread` (one per camera), `SpotTracker` (finds and follows the spot in images) |
-| `pypogs/hardware.py` | ~2,400 | `Camera`, `Mount`, `Receiver`: one class per device type, with every supported model inside it |
+| `pypogs/hardware/` | ~2,100 | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
 | `pypogs/gui.py` | ~1,800 | The Tkinter GUI (`GUI` and its frames) |
 | `tetra3/` | ~1,350 | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | | `run_pypogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI) |
@@ -52,8 +52,8 @@ baseline work in KAN-13. It is the starting point for the hardware abstraction l
 | Mount | `celestron` | Celestron, Orion, SkyWatcher via the NexStar serial protocol (tested: Celestron CPC800) | pyserial |
 | Receiver | `ni_daq` | National Instruments DAQ cards (tested: USB-6211) | NI-DAQmx + nidaqmx (proprietary, installed by the user) |
 
-Each class selects the model with `if self._model == ...` branches inside its methods. There is no common
-interface yet: adding a model means editing the class.
+In pypogs each class selected the model with `if self._model == ...` branches inside its methods. Since KAN-14
+each model is a separate driver class (see below).
 
 ## What the rest of the code uses from the devices
 
@@ -87,6 +87,120 @@ This is the de facto interface that a new backend (INDI, Alpaca) must provide. I
 
 **Receiver** (`hardware.Receiver`, optional): `initialize()`, `deinitialize()`, `is_init`, `start()`, `stop()`,
 `is_running`, `instant_power`, `smooth_power`, `available_properties`.
+
+## Hardware abstraction layer
+
+KAN-14 split `hardware.py` into a package, so that each device can use a different backend (native driver, INDI,
+Alpaca) without the tracking code knowing which.
+
+| File | Contents |
+|---|---|
+| `pypogs/hardware/base.py` | `Mount` and `Camera`: the interfaces, plus everything that doesn't depend on the hardware |
+| `pypogs/hardware/celestron.py` | `CelestronMount`, model `celestron` (NexStar serial protocol) |
+| `pypogs/hardware/ptgrey.py` | `PtGreyCamera`, model `ptgrey` (Spinnaker/PySpin) |
+| `pypogs/hardware/receiver.py` | `Receiver`, unchanged from pypogs (optional photodetector, not part of this work) |
+| `tests/` | Unit tests and comparisons with the original pypogs code, see [Testing](#testing) |
+
+**Creating devices is unchanged.** `Mount(model='celestron', identity=...)` returns a `CelestronMount`, so
+`System`, the GUI's Model field and existing scripts work as before. `Mount.supported_models()` lists the models.
+A driver registers itself by naming its model in the class statement:
+
+```python
+class CelestronMount(Mount, model='celestron'):
+    ...
+```
+
+**What the base classes do** (shared by all drivers): name, identity, logging, `initialize()`/`deinitialize()`,
+`available_properties`, and
+
+- `Mount`: rate checks against `max_rate` per axis, position limits, `home_alt_az`, the rate-controlled slew
+  (`move_to_alt_az`), `stop()`, `wait_for_move_to()`, angle wrapping to (-180, 180], `state_cache`.
+- `Camera`: flips and 90° rotations, `plate_scale` and `rotation`, event callbacks, the latest-image cache,
+  `get_next_image()`, `get_new_image()`, `get_latest_image()`, `start()`/`stop()`.
+
+**What a driver implements** (abstract methods; Python refuses to create a driver that misses one):
+
+| | Mount | Camera |
+|---|---|---|
+| All devices | `_check_identity(identity)`, `_connect()`, `_disconnect()` | same |
+| Device-specific | `_get_alt_az()`, `_set_rate_alt_az(alt, azi)` | `_start()`, `_stop()`, `is_running`, `exposure_time`, `frame_rate`, `size_max`, `size_readout` |
+| Optional | `_rate_limit`, `_move_to_alt_az(alt, azi)` + `_is_slewing()` (the mount's own goto), extra settings in `_driver_properties` | `binning` (default 1), extra settings in `_driver_properties` |
+
+A camera driver delivers each image by calling `self._new_image(image, timestamp)` from any thread.
+
+### Decisions
+
+- **Rates are the mount interface.** The control loop only ever sends per-axis angular rates in degrees/second
+  (`set_rate_alt_az`). Every mount backend must support continuous variable rates; position gotos are optional.
+- **Rate limits.** A driver reports the fastest rate its protocol or hardware allows as `rate_limit` (Celestron:
+  65535/4 arcsec/s ≈ 4.55°/s, the 16-bit limit). `max_rate`, which the control loop clips to, defaults to
+  4°/s or `rate_limit` if lower, and can't be set above `rate_limit`. Rates above the 16-bit limit are clamped by
+  the Celestron driver instead of wrapping around.
+- **Two gimbal axes, any mount type.** The interface is two axes called altitude and azimuth. pypogs' alignment
+  estimates the orientation of the mount frame from star observations, so an equatorial mount can be described as
+  a tilted alt-az gimbal (declination axis as "altitude", hour-angle axis as "azimuth"). This still has to be
+  checked in practice (see open questions).
+- **Image timestamps** are timezone-aware UTC `datetime`s. The aim is the middle of the exposure; each driver
+  documents what it actually gives. The Point Grey driver still gives the arrival time of the image (as in pypogs).
+- **Mount communication** errors still raise `AssertionError`, because `System`'s alignment routine catches that.
+
+### Changes in behaviour
+
+Everything else behaves as in pypogs (see [Testing](#testing)). These changes are deliberate, and each is tested in
+`TestIntendedDifferences` (`tests/test_pypogs_equivalence.py`):
+
+- `set_rate_alt_az` checked the azimuth rate against the altitude limit; each axis is now checked against its own.
+- `Mount(..., auto_init=False)` was ignored; it's now respected.
+- `azi_limit = None` failed with AssertionError; it now clears the limits (as `alt_limit = None` already did).
+- `max_rate` could be set above the Celestron's 16-bit limit, and faster rates then wrapped around (4.6°/s became
+  0.01°/s). `max_rate` can no longer exceed `rate_limit`.
+- When the mount stopped answering, `get_alt_az()` failed with TypeError (which the alignment routine doesn't catch)
+  and `is_moving` returned True, so waiting for a move ran into its 120 s timeout. Both now raise AssertionError.
+- Celestron serial exchanges are serialised with a lock, so commands from the control loop and the GUI can't
+  interleave on the serial line.
+- An unknown or missing model raises ValueError (was AssertionError, or an empty unusable device for no model).
+- Image timestamps are timezone-aware UTC (were naive UTC).
+- The GUI lists the mount's `zero_altitude` setting last instead of first.
+
+### Open questions (for KAN-15, KAN-16 and field testing)
+
+- **What INDI and Alpaca report as position.** pypogs wants the gimbal's own axis angles and does its own
+  alignment. Alpaca and INDI report alt/az or RA/Dec computed with the mount's own model. For an alt-az mount
+  without a pointing model these are close to the axis angles; for equatorial mounts the driver will have to
+  convert RA/Dec to hour angle/Dec.
+- **Equatorial mounts**: check pypogs' alignment maths with a tilted (equatorial) mount frame, in simulation first.
+- **Timestamps**: a camera with hardware timestamps (or a known exposure start) should report mid-exposure; check
+  what INDI and Alpaca give.
+- **Rate limits for INDI/Alpaca**: Alpaca reports `AxisRates`; INDI has no standard property, so it may need to be
+  set per mount.
+
+## Testing
+
+Run all unit tests with `python -m unittest discover -s tests -t .` (about 5 s, no hardware needed).
+
+| Test | What it checks |
+|---|---|
+| `tests/test_hardware_base.py` | The `Mount` and `Camera` base classes, with in-memory drivers |
+| `tests/test_celestron.py` | The Celestron driver against a simulated NexStar hand controller (`tests/fake_nexstar.py`) |
+| `tests/test_pypogs_equivalence.py` | **Old vs new**: each scenario runs through pypogs' original `hardware.py` (read from git at the KAN-13 baseline) and the new drivers, against the same simulated hardware |
+| `tests/regression/compare_open_loop.py` | **Old vs new, whole system**: open-loop tracking of simulated satellite passes (about 1.5 minutes, run by hand) |
+
+**`test_pypogs_equivalence.py`** compares everything observable. For the mount, that's every byte sent, the final
+position and rates, and the result or exception of every call (connect, positions, rates, gotos, rate-controlled
+slews, settings, limits, communication errors). For the camera, it uses a recording stand-in for PySpin
+(`tests/fake_pyspin.py`) and compares every command that changes the camera, the camera's final settings, results,
+exceptions and the delivered images. Pure reads are not compared, because the two versions read some values a
+different number of times, with no effect on the camera. Planted changes (rate rounding, slew gain, readout
+centring, flip/rotation order) all make it fail.
+
+**`compare_open_loop.py`** runs `System` with the control loop in open-loop mode, tracking a made-up ISS-like orbit
+from Athens with the simulated Celestron, for two passes: a moderate one (58°, 1.6°/s) and one near the zenith
+(76°, 4.1°/s) where the 4°/s limit clips the azimuth rate. Each pass is tracked by the original code twice and by the
+current code once. The control loop runs on the real clock, so runs never match exactly; the difference between the
+two original runs is the normal variation, and the current code must stay within it (commanded rates, RMS and
+maximum pointing error, control modes). Making the Celestron rates 1% too fast makes it fail.
+
+Not covered yet: the closed-loop camera modes (needs the camera simulator, KAN-20) and real hardware (KAN-17).
 
 ## Baseline changes (KAN-13)
 
