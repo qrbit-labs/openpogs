@@ -22,9 +22,19 @@ the `pypogs ReadTheDocs website <https://pypogs.readthedocs.io/en/latest/>`_.
    :members:
 
 .. automodule:: pypogs.hardware
+.. automodule:: pypogs.hardware.base
 .. autoclass:: pypogs.Camera
    :members:
 .. autoclass:: pypogs.Mount
    :members:
 .. autoclass:: pypogs.Receiver
    :members:
+
+Drivers
+-------
+
+.. autoclass:: pypogs.hardware.celestron.CelestronMount
+   :members: zero_altitude, list_available_ports
+.. autoclass:: pypogs.hardware.ptgrey.PtGreyCamera
+   :members: frame_rate_auto, frame_rate_limit, gain_auto, gain_limit, gain, exposure_time_auto,
+             exposure_time_limit
