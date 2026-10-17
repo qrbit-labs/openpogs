@@ -24,7 +24,7 @@ import logging
 import socket
 import zlib
 from datetime import datetime, timezone
-from time import time
+from time import time, sleep
 from threading import Thread, Lock, Condition
 from xml.etree.ElementTree import XMLPullParser
 from xml.sax.saxutils import quoteattr, escape
@@ -122,6 +122,7 @@ class IndiClient:
         self._closing = False
         self.messages = []  # (timestamp, device, message), latest 100
         self.message_count = 0  # Number of messages received
+        self.last_definition = 0.0  # time.time() of the latest property definition
 
     # Connection
     @property
@@ -224,6 +225,7 @@ class IndiClient:
                     vector.values[key] = (child.text or '').strip()
             self._update(vector, element)
             with self._condition:
+                self.last_definition = time()
                 old = self._vectors.get((device, name))
                 if old is not None:
                     vector.version = old.version
@@ -326,6 +328,18 @@ class IndiClient:
                 raise IndiError('Timed out waiting for INDI property {}.{} (state {})'.format(device, name,
                                                                                             vector.state))
             return self._vectors[(device, name)]
+
+    def wait_for_definitions(self, quiet=0.3, timeout=None):
+        """Wait until the server has sent no new property definitions for `quiet` seconds (drivers define many
+        properties one after the other after connecting), or until timeout."""
+        timeout = self.timeout if timeout is None else timeout
+        t0 = time()
+        while time() - t0 < timeout:
+            with self._condition:
+                remaining = self.last_definition + quiet - time()
+            if remaining <= 0:
+                return
+            sleep(min(remaining, 0.05))
 
     def add_callback(self, device, name, func):
         """Call func(vector) whenever the property is defined or updated. name=None for all properties of the

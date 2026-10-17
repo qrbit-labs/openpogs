@@ -23,8 +23,8 @@ the change. See IndiMount.
 # Standard imports:
 import io
 from datetime import datetime, timezone
-from threading import Lock, Event
-from time import time as system_time, sleep
+from threading import Lock, Timer
+from time import time as system_time
 
 # External imports:
 import numpy as np
@@ -75,6 +75,7 @@ class _IndiDevice:
             if connection['CONNECT'] != 'On':
                 self._log_debug('Connecting INDI device')
                 client.set_and_wait(self._device, 'CONNECTION', {'CONNECT': 'On'}, timeout=30)
+            client.wait_for_definitions(quiet=0.3, timeout=5)  # Drivers define their properties one by one
         except BaseException:
             client.close()
             raise
@@ -115,6 +116,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
     _driver_properties = ('exposure_time', 'frame_rate', 'gain', 'binning', 'size_readout', 'bayer_bin')
     fast_count = 100000  # Frames per fast-exposure run; renewed when it runs out
     settle_time = 0.3  # Seconds without updates before a frame or binning change counts as done
+    abort_grace = 1.0  # Seconds after starting or stopping in which exposure failures are from our own abort
 
     def __init__(self, *args, **kwargs):
         self._client = None
@@ -126,7 +128,9 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         self._mode = None
         self._lock = Lock()
         self._last_start = 0.0
+        self._last_abort = 0.0
         self._exposures_sent = 0
+        self.dropped_frames = 0  # Images dropped because they were taken with an earlier exposure setting
         self.last_frame_info = {}
         super().__init__(*args, **kwargs)
 
@@ -287,6 +291,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         with self._lock:
             self._running = False
             mode, self._mode = self._mode, None
+            self._last_abort = system_time()
         try:
             self._client.send(self._device, 'CCD_ABORT_EXPOSURE', {'ABORT': 'On'})
         except IndiError:
@@ -331,14 +336,26 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         if not self._running or vector.state not in ('Alert', 'Ok', 'Idle'):
             return
         if vector.state == 'Alert':
+            if system_time() - self._last_abort < self.abort_grace:
+                return  # The driver reporting our own abort (e.g. a settings change)
             self._log_warning('Exposure failed; trying again')
-            sleep(0.5)
-            self._start_exposure()
+            Timer(0.5, self._retry).start()  # Not here: this runs in the INDI reader thread
         elif self._mode == 'fast':
             fast_count = self._indi('CCD_FAST_COUNT')
             if fast_count is not None and fast_count['FRAMES'] <= 1 and vector['CCD_EXPOSURE_VALUE'] == 0:
                 self._client.send(self._device, 'CCD_FAST_COUNT', {'FRAMES': self.fast_count})
                 self._start_exposure()
+
+    def _retry(self):
+        """PRIVATE: Start again after a failed exposure."""
+        if not self._running:
+            return
+        try:
+            if self._mode == 'fast':
+                self._client.send(self._device, 'CCD_FAST_COUNT', {'FRAMES': self.fast_count})
+            self._start_exposure()
+        except IndiError:
+            self._log_warning('Could not restart exposures', exc_info=True)
 
     def _on_blob(self, vector):
         """PRIVATE: A new image (runs in the INDI reader thread)."""
@@ -349,7 +366,6 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
             # Start the next exposure first, respecting frame_rate
             delay = 0.0 if not self._frame_rate else self._last_start + 1 / self._frame_rate - received
             if delay > 0:
-                from threading import Timer
                 Timer(delay, self._start_exposure).start()
             else:
                 self._start_exposure()
@@ -357,6 +373,9 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
             image, timestamp, info = self.decode(vector['CCD1'], vector.formats.get('CCD1', ''), received)
         except Exception:
             self._log_warning('Could not read image from INDI', exc_info=True)
+            return
+        if abs(info['exposure'] * 1000 - self._exposure) > max(0.01 * self._exposure, 0.01):
+            self.dropped_frames += 1  # Taken before the exposure setting changed
             return
         self.last_frame_info = info
         self._new_image(image, timestamp)

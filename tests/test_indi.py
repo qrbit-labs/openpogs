@@ -299,6 +299,25 @@ class TestIndiCamera(unittest.TestCase):
         frames = self.collect(camera, 2, timeout=5)
         self.assertEqual(len(frames), 2)
 
+    def test_changing_exposure_while_running(self):
+        """The driver's Alert for our own abort must not start a second exposure run, and images taken with the
+        old exposure must not be passed on."""
+        camera = self.make()
+        camera.exposure_time = 30
+        frames = []
+        camera.add_event_callback(lambda image, timestamp: frames.append(camera.last_frame_info['exposure']))
+        camera.start()
+        time.sleep(0.5)
+        camera.exposure_time = 10  # Restarts the fast-exposure run once
+        time.sleep(0.2)  # Let that command reach the fake camera
+        n_before, sent_before = len(frames), len([r for r in self.ccd.received if r[0] == 'CCD_EXPOSURE'])
+        time.sleep(1.0)
+        camera.stop()
+        self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_EXPOSURE']) - sent_before, 0)
+        self.assertTrue(all(e == 0.01 for e in frames[n_before + 1:]))
+        self.assertGreater(len(frames) - n_before, 20)
+        self.assertLess(len(frames) - n_before, 1.0 / 0.01 * 1.2)  # Not two runs at once
+
     def test_exposure_limits(self):
         camera = self.make()
         with self.assertRaises(AssertionError):

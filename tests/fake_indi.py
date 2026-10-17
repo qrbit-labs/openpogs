@@ -109,9 +109,10 @@ class FakeMount(FakeDevice):
         self.poll_period = poll_period
         self.lat, self.lon = 37.98, 23.73
         self.axes = np.array([45.0, 120.0])  # (alt, az) degrees
-        self.rates = np.zeros(2)  # (alt, az) arcsec/s, in effect
+        self.rates = np.zeros(2)  # (alt, az) arcsec/s, as set
         self.last_time = time()
         self.lock = Lock()
+        self.history = [(self.last_time, 45.0, 120.0, 0.0, 0.0)]  # (time, alt, az, alt rate, az rate deg/s)
         self.add(_connection())
         self.add(Prop('Switch', 'TELESCOPE_PARK', {'PARK': 'On', 'UNPARK': 'Off'}))
         self.add(Prop('Switch', 'TELESCOPE_TRACK_STATE', {'TRACK_ON': 'Off', 'TRACK_OFF': 'On'}))
@@ -136,6 +137,33 @@ class FakeMount(FakeDevice):
             if self.tracking:
                 self.axes += self.rates / 3600 * (now - self.last_time)
             self.last_time = now
+
+    def _record(self):
+        """Note a change of motion (call after _advance), for axes_at()."""
+        with self.lock:
+            moving = self.rates / 3600 if self.tracking else np.zeros(2)
+            self.history = (self.history + [(self.last_time, *self.axes, *moving)])[-5000:]
+
+    def set_axes(self, alt, az):
+        """Put the axes somewhere (for setting up tests). The reported position changes at once, as a real driver's
+        property definition has the current position."""
+        with self.lock:
+            self.axes[:] = (alt, az)
+            self.last_time = time()
+        self._record()
+        if self.position == 'axes':
+            self.props['MOUNT_AXES'].values.update({'PRIMARY': float(az % 360), 'SECONDARY': float(alt)})
+        else:
+            self.props['EQUATORIAL_EOD_COORD'].values.update(dict(zip(('RA', 'DEC'), self.radec())))
+
+    def axes_at(self, times):
+        """Exact (alt, az) in degrees, shape (N, 2), at times (array of time.time() values) since the last
+        set_axes()."""
+        times = np.atleast_1d(np.asarray(times, dtype=float))
+        with self.lock:
+            seg = np.array(self.history)
+        i = np.clip(np.searchsorted(seg[:, 0], times, side='right') - 1, 0, None)
+        return seg[i, 1:3] + seg[i, 3:5] * (times - seg[i, 0])[:, None]
 
     def _run(self):
         while not self._stop.wait(self.poll_period):
@@ -170,11 +198,13 @@ class FakeMount(FakeDevice):
             self._advance()
             with self.lock:
                 self.rates = new
+            self._record()
             self.props[name].values.update(values)
             self.set(name, state='Ok')
         elif name == 'TELESCOPE_TRACK_STATE':
             self._advance()
             super().handle_new(name, values)
+            self._record()
             self.set(name, state='Busy' if self.tracking else 'Idle')
         else:
             super().handle_new(name, values)
