@@ -1,0 +1,557 @@
+"""INDI mount and camera drivers
+================================
+
+Model 'indi' for Camera and Mount: devices controlled through an INDI server (https://www.indilib.org), e.g. ZWO and
+QHY cameras with indi_asi_ccd and indi_qhy_ccd. Uses the small client in pypogs.hardware.indi_client.
+
+The identity is the INDI device name, optionally followed by the server: 'ZWO CCD ASI662MC@localhost:7624'. Without
+'@host:port' the server is localhost:7624. Start the server first, e.g. ``indiserver indi_asi_ccd``.
+
+Cameras: any INDI CCD driver. Images are received as FITS and timestamped with the middle of the exposure, from the
+driver's DATE-OBS (exposure start) and EXPTIME. If the driver supports fast exposure (CCD_FAST_TOGGLE, e.g. ZWO and
+the CCD simulator) the driver exposes frames back to back; otherwise this class starts each exposure when the
+previous image arrives.
+
+Mounts: INDI's standard mount interface can't do what pypogs needs (continuous, signed rate control of each axis):
+custom track rates are rates in RA and Dec, and the INDI base class refuses to reverse a rate while tracking. This
+driver is therefore for INDI mount drivers whose TELESCOPE_TRACK_RATE sets *axis* rates, in arcseconds per second:
+TRACK_RATE_RA for the azimuth (primary) axis and TRACK_RATE_DE for the altitude (secondary) axis, such as the
+modified Celestron driver (KAN-19). When the driver refuses to reverse a rate, tracking is switched off and on around
+the change. See IndiMount.
+"""
+
+# Standard imports:
+import io
+from datetime import datetime, timezone
+from threading import Lock, Event
+from time import time as system_time, sleep
+
+# External imports:
+import numpy as np
+
+# Internal imports:
+from .base import Mount, Camera
+from .indi_client import IndiClient, IndiError, parse_number
+
+
+def parse_identity(identity):
+    """Split 'Device name@host:port' into (device, host, port). Host defaults to localhost, port to 7624."""
+    identity = str(identity).strip()
+    device, _, server = identity.rpartition('@') if '@' in identity else (identity, '', '')
+    host, _, port = server.partition(':')
+    if not device:
+        raise ValueError('INDI identity must start with the device name: ' + identity)
+    return device, host or 'localhost', int(port) if port else 7624
+
+
+class _IndiDevice:
+    """PRIVATE: Connection handling shared by the INDI camera and mount."""
+    connect_timeout = 10.0
+
+    def _indi_check_identity(self, identity):
+        device, host, port = parse_identity(identity)
+        client = IndiClient(host, port, timeout=self.connect_timeout)
+        try:
+            client.connect()
+            try:
+                client.wait_for_property(device, 'CONNECTION')
+            except IndiError:
+                devices = client.devices()
+                raise AssertionError('INDI device {!r} not found on {}:{}. Devices there: {}'.format(
+                    device, host, port, devices)) from None
+        except IndiError as err:
+            raise AssertionError(str(err)) from None
+        finally:
+            client.close()
+        return '{}@{}:{}'.format(device, host, port)
+
+    def _indi_connect(self):
+        """Connect to the server and the device. Returns the client."""
+        self._device, host, port = parse_identity(self.identity)
+        client = IndiClient(host, port, timeout=self.connect_timeout)
+        client.connect()
+        try:
+            connection = client.wait_for_property(self._device, 'CONNECTION')
+            if connection['CONNECT'] != 'On':
+                self._log_debug('Connecting INDI device')
+                client.set_and_wait(self._device, 'CONNECTION', {'CONNECT': 'On'}, timeout=30)
+        except BaseException:
+            client.close()
+            raise
+        self._client = client
+        return client
+
+    def _indi_wait(self, name, timeout=None):
+        return self._client.wait_for_property(self._device, name, timeout)
+
+    def _indi(self, name):
+        """The Vector of a property of this device, or None."""
+        return self._client.get(self._device, name)
+
+    @property
+    def indi_client(self):
+        """IndiClient: The connection to the INDI server (None if not initialised), for using other properties."""
+        return getattr(self, '_client', None)
+
+
+class IndiCamera(_IndiDevice, Camera, model='indi'):
+    """A camera controlled through an INDI CCD driver.
+
+    The identity is 'Device name' or 'Device name@host:port', e.g. 'CCD Simulator@localhost:7624'.
+
+    Images:
+        FITS images from the driver's CCD1 BLOB. Rows are put top-down (FITS ROWORDER). Colour (3-plane) images are
+        summed to one plane. Raw Bayer images (header BAYERPAT) are passed on as they are, unless bayer_bin is True,
+        which sums each 2x2 Bayer cell into one pixel (half the resolution, no colour pattern).
+
+    Timestamps:
+        Middle of the exposure: DATE-OBS (start of exposure, UTC, set by the driver) plus half of EXPTIME. Without
+        DATE-OBS, the arrival time minus half the exposure is used. last_frame_info has details of the latest frame.
+
+    Frame rate:
+        frame_rate is the most frames per second to take (0, the default, means as fast as the camera can). When it
+        is 0 and the driver supports fast exposure, the driver takes frames back to back.
+    """
+    _driver_properties = ('exposure_time', 'frame_rate', 'gain', 'binning', 'size_readout', 'bayer_bin')
+    fast_count = 100000  # Frames per fast-exposure run; renewed when it runs out
+    settle_time = 0.3  # Seconds without updates before a frame or binning change counts as done
+
+    def __init__(self, *args, **kwargs):
+        self._client = None
+        self._device = None
+        self._exposure = 100.0  # ms
+        self._frame_rate = 0.0
+        self.bayer_bin = False
+        self._running = False
+        self._mode = None
+        self._lock = Lock()
+        self._last_start = 0.0
+        self._exposures_sent = 0
+        self.last_frame_info = {}
+        super().__init__(*args, **kwargs)
+
+    def _check_identity(self, identity):
+        return self._indi_check_identity(identity)
+
+    def _connect(self):
+        client = self._indi_connect()
+        try:
+            self._indi_wait('CCD_EXPOSURE', 30)
+            self._indi_wait('CCD1')
+            # Images to this client, as FITS, monochrome where the driver offers the choice
+            for name, element in (('UPLOAD_MODE', 'UPLOAD_CLIENT'), ('CCD_TRANSFER_FORMAT', 'FORMAT_FITS'),
+                                  ('CCD_CAPTURE_FORMAT', 'INDI_MONO'), ('CCD_COMPRESSION', 'INDI_DISABLED')):
+                vector = self._indi(name)
+                if vector is not None and element in vector.values and vector[element] != 'On':
+                    try:
+                        client.set_and_wait(self._device, name, {element: 'On'})
+                    except IndiError:
+                        self._log_warning('Could not set {}.{}'.format(name, element), exc_info=True)
+            client.enable_blob(self._device, 'CCD1', 'Also')
+            client.add_callback(self._device, 'CCD1', self._on_blob)
+            client.add_callback(self._device, 'CCD_EXPOSURE', self._on_exposure_state)
+        except BaseException:
+            client.close()
+            self._client = None
+            raise
+
+    def _disconnect(self):
+        if self._client is not None:
+            self._client.close()
+        self._client = None
+
+    # Settings
+    @property
+    def exposure_time(self):
+        """float: Get or set the exposure time in milliseconds. Applies from the next exposure."""
+        return self._exposure
+    @exposure_time.setter
+    def exposure_time(self, ms):
+        ms = float(ms)
+        vector = self._indi('CCD_EXPOSURE') if self.is_init else None
+        if vector is not None:
+            low, high, _ = vector.limits.get('CCD_EXPOSURE_VALUE', (0, 1e9, 0))
+            if not low <= ms / 1000 <= high:
+                raise AssertionError('Exposure must be between {} and {} ms'.format(low * 1000, high * 1000))
+        self._exposure = ms
+        if self._mode == 'fast':  # The fast-exposure run uses the exposure it was started with
+            self._restart()
+
+    @property
+    def exposure_time_limit(self):
+        """tuple of float: Get the shortest and longest exposure in milliseconds."""
+        low, high, _ = self._indi_wait('CCD_EXPOSURE').limits['CCD_EXPOSURE_VALUE']
+        return (low * 1000, high * 1000)
+
+    @property
+    def frame_rate(self):
+        """float: Get or set the most frames per second to take; 0 means as fast as possible (the default)."""
+        return self._frame_rate
+    @frame_rate.setter
+    def frame_rate(self, hz):
+        hz = float(hz)
+        assert hz >= 0, 'Frame rate must be positive or 0'
+        self._frame_rate = hz
+        if self.is_running:
+            self._restart()
+
+    @property
+    def gain(self):
+        """float: Get or set the gain (CCD_GAIN, or Gain in CCD_CONTROLS for ZWO). None if the driver has none."""
+        if not self.is_init:
+            return None
+        name, element = self._gain_property()
+        return None if name is None else self._indi(name)[element]
+    @gain.setter
+    def gain(self, value):
+        name, element = self._gain_property()
+        if name is None:
+            raise AssertionError('This camera has no gain setting')
+        self._client.set_and_wait(self._device, name, {element: float(value)})
+
+    def _gain_property(self):
+        for name, element in (('CCD_GAIN', 'GAIN'), ('CCD_CONTROLS', 'Gain')):
+            vector = self._indi(name)
+            if vector is not None and element in vector.values:
+                return name, element
+        return None, None
+
+    @property
+    def binning(self):
+        """int: Get or set the binning (same in both directions). Keeps the same sensor area."""
+        vector = self._indi('CCD_BINNING') if self.is_init else None
+        return int(vector['HOR_BIN']) if vector is not None else 1
+    @binning.setter
+    def binning(self, binning):
+        binning = int(binning)
+        if self._indi('CCD_BINNING') is None:
+            if binning != 1:
+                raise AssertionError('This camera has no binning')
+            return
+        size = self.size_readout
+        old = self.binning
+        with self._paused():
+            self._client.set_and_wait(self._device, 'CCD_BINNING', {'HOR_BIN': binning, 'VER_BIN': binning},
+                                      settle=self.settle_time)
+            self._set_frame(round(size[0] * old / binning), round(size[1] * old / binning))
+
+    @property
+    def size_max(self):
+        """tuple of int: Get the largest readout size (width, height) in pixels at the current binning."""
+        info = self._indi_wait('CCD_INFO')
+        return (int(info['CCD_MAX_X']) // self.binning, int(info['CCD_MAX_Y']) // self.binning)
+
+    @property
+    def size_readout(self):
+        """tuple of int: Get or set the readout size (width, height) in pixels after binning, centred on the
+        sensor."""
+        frame = self._indi_wait('CCD_FRAME')
+        return (int(frame['WIDTH']) // self.binning, int(frame['HEIGHT']) // self.binning)
+    @size_readout.setter
+    def size_readout(self, size):
+        if isinstance(size, (int, float)):
+            size = (size, size)
+        width, height = (int(x) for x in size)
+        max_w, max_h = self.size_max
+        if not (0 < width <= max_w and 0 < height <= max_h):
+            raise ValueError('Readout size must be between 1 and ' + str((max_w, max_h)))
+        with self._paused():
+            self._set_frame(width, height)
+
+    def _set_frame(self, width, height):
+        """PRIVATE: Set CCD_FRAME (unbinned sensor pixels) centred, for a readout of width x height binned pixels."""
+        info = self._indi_wait('CCD_INFO')
+        b = self.binning
+        w, h = width * b, height * b
+        x = max(0, (int(info['CCD_MAX_X']) - w) // 2)
+        y = max(0, (int(info['CCD_MAX_Y']) - h) // 2)
+        self._client.set_and_wait(self._device, 'CCD_FRAME', {'X': x, 'Y': y, 'WIDTH': w, 'HEIGHT': h},
+                                  settle=self.settle_time)
+
+    # Acquisition
+    @property
+    def is_running(self):
+        return self.is_init and self._running
+
+    def _start(self):
+        fast = self._indi('CCD_FAST_TOGGLE') is not None and self._frame_rate == 0
+        with self._lock:
+            self._running = True
+            self._mode = 'fast' if fast else 'loop'
+        if fast:
+            self._client.set_and_wait(self._device, 'CCD_FAST_TOGGLE', {'INDI_ENABLED': 'On'})
+            self._client.set_and_wait(self._device, 'CCD_FAST_COUNT', {'FRAMES': self.fast_count})
+        self._start_exposure()
+
+    def _stop(self):
+        with self._lock:
+            self._running = False
+            mode, self._mode = self._mode, None
+        try:
+            self._client.send(self._device, 'CCD_ABORT_EXPOSURE', {'ABORT': 'On'})
+        except IndiError:
+            self._log_debug('Abort failed', exc_info=True)
+        if mode == 'fast':
+            try:
+                self._client.set_and_wait(self._device, 'CCD_FAST_TOGGLE', {'INDI_DISABLED': 'On'})
+            except IndiError:
+                self._log_warning('Could not switch off fast exposure', exc_info=True)
+
+    def _restart(self):
+        """PRIVATE: Stop and start again (to apply settings that need a new exposure run)."""
+        if self.is_running:
+            self._stop()
+            self._start()
+
+    class _Pause:
+        def __init__(self, camera):
+            self.camera, self.was_running = camera, camera.is_running
+        def __enter__(self):
+            if self.was_running:
+                self.camera._stop()
+        def __exit__(self, *args):
+            if self.was_running:
+                self.camera._start()
+
+    def _paused(self):
+        """PRIVATE: Context in which acquisition is stopped (settings like the frame can't change mid-exposure)."""
+        return self._Pause(self)
+
+    def _start_exposure(self):
+        """PRIVATE: Start one exposure (loop mode) or a fast-exposure run."""
+        with self._lock:
+            if not self._running:
+                return
+            self._last_start = system_time()
+            self._exposures_sent += 1
+        self._client.send(self._device, 'CCD_EXPOSURE', {'CCD_EXPOSURE_VALUE': self._exposure / 1000})
+
+    def _on_exposure_state(self, vector):
+        """PRIVATE: Restart after a failed exposure, or when a fast-exposure run has ended."""
+        if not self._running or vector.state not in ('Alert', 'Ok', 'Idle'):
+            return
+        if vector.state == 'Alert':
+            self._log_warning('Exposure failed; trying again')
+            sleep(0.5)
+            self._start_exposure()
+        elif self._mode == 'fast':
+            fast_count = self._indi('CCD_FAST_COUNT')
+            if fast_count is not None and fast_count['FRAMES'] <= 1 and vector['CCD_EXPOSURE_VALUE'] == 0:
+                self._client.send(self._device, 'CCD_FAST_COUNT', {'FRAMES': self.fast_count})
+                self._start_exposure()
+
+    def _on_blob(self, vector):
+        """PRIVATE: A new image (runs in the INDI reader thread)."""
+        received = system_time()
+        if not self._running:
+            return
+        if self._mode == 'loop':
+            # Start the next exposure first, respecting frame_rate
+            delay = 0.0 if not self._frame_rate else self._last_start + 1 / self._frame_rate - received
+            if delay > 0:
+                from threading import Timer
+                Timer(delay, self._start_exposure).start()
+            else:
+                self._start_exposure()
+        try:
+            image, timestamp, info = self.decode(vector['CCD1'], vector.formats.get('CCD1', ''), received)
+        except Exception:
+            self._log_warning('Could not read image from INDI', exc_info=True)
+            return
+        self.last_frame_info = info
+        self._new_image(image, timestamp)
+
+    def decode(self, blob, fmt='.fits', received=None):
+        """Decode an image BLOB from the driver. Returns (image, timestamp, info) with the 2D image, the
+        mid-exposure UTC datetime and a dict of details."""
+        from astropy.io import fits
+        if fmt and fmt.lower() not in ('.fits', '.fit', '.fts'):
+            raise ValueError('Unsupported image format {} (use FITS)'.format(fmt))
+        with fits.open(io.BytesIO(blob)) as hdul:
+            header = hdul[0].header
+            data = np.asarray(hdul[0].data)
+        if data.ndim == 3:  # Colour planes
+            data = data.sum(axis=0, dtype=np.uint32)
+            data = np.clip(data, 0, 65535).astype(np.uint16)
+        if str(header.get('ROWORDER', 'TOP-DOWN')).strip().upper() == 'BOTTOM-UP':
+            data = data[::-1]
+        bayer = header.get('BAYERPAT')
+        if bayer and self.bayer_bin:
+            h, w = (data.shape[0] // 2) * 2, (data.shape[1] // 2) * 2
+            data = data[:h, :w].reshape(h // 2, 2, w // 2, 2).sum(axis=(1, 3), dtype=np.uint32)
+            data = np.clip(data, 0, 65535).astype(np.uint16)
+        exposure = float(header.get('EXPTIME', self._exposure / 1000))
+        start = header.get('DATE-OBS')
+        if start:
+            start = datetime.fromisoformat(str(start).strip()).replace(tzinfo=timezone.utc).timestamp()
+            source = 'DATE-OBS'
+        else:
+            start = (received or system_time()) - exposure
+            source = 'arrival'
+        timestamp = datetime.fromtimestamp(start + exposure / 2, timezone.utc)
+        info = {'exposure': exposure, 'start': start, 'timestamp_source': source, 'bayer': bayer,
+                'received': received, 'latency': None if received is None else received - (start + exposure)}
+        return np.ascontiguousarray(data), timestamp, info
+
+
+class IndiMount(_IndiDevice, Mount, model='indi'):
+    """A mount controlled through an INDI driver that sets *axis* rates with TELESCOPE_TRACK_RATE.
+
+    The identity is 'Device name' or 'Device name@host:port'.
+
+    Rates:
+        set_rate_alt_az(alt, azi) sends TRACK_RATE_DE = alt and TRACK_RATE_RA = azi, in arcseconds per second, with
+        custom tracking on. This is how the modified Celestron driver (KAN-19) works; standard INDI drivers use RA/Dec
+        sky rates instead and are not suitable (see the module documentation). If the driver answers that it can't
+        reverse a rate while tracking, tracking is switched off, the rate set, and tracking switched on again.
+
+    Position:
+        From MOUNT_AXES (PRIMARY = azimuth, SECONDARY = altitude) if the driver has it, otherwise HORIZONTAL_COORD,
+        otherwise EQUATORIAL_EOD_COORD converted to alt/az with the driver's GEOGRAPHIC_COORD. Drivers send positions
+        every polling period (often 1 s), so the position is extrapolated from the driver's timestamp with the
+        commanded rates.
+
+    Rate limit:
+        From the TELESCOPE_TRACK_RATE limits (often 16384 arcsec/s, about 4.55 deg/s).
+    """
+    answer_timeout = 2.0  # Seconds to wait for the driver to react to a rate command
+    def __init__(self, *args, **kwargs):
+        self._client = None
+        self._device = None
+        self._position_source = None
+        self._rate_history = [(0.0, 0.0, 0.0)]  # (time, alt rate, az rate) of recent rate commands, deg/s
+        self._lock = Lock()
+        self.reversals = 0  # Number of times tracking was switched off and on to reverse a rate
+        super().__init__(*args, **kwargs)
+
+    def _check_identity(self, identity):
+        return self._indi_check_identity(identity)
+
+    def _connect(self):
+        client = self._indi_connect()
+        try:
+            for name in ('TELESCOPE_TRACK_RATE', 'TELESCOPE_TRACK_MODE', 'TELESCOPE_TRACK_STATE'):
+                try:
+                    self._indi_wait(name, 10)
+                except IndiError:
+                    raise RuntimeError('INDI mount {} has no {}: it can not take rate commands. INDI mounts need a '
+                                       'driver with custom axis rates (see pypogs.hardware.indi).'.format(
+                                           self._device, name)) from None
+            for name in ('MOUNT_AXES', 'HORIZONTAL_COORD', 'EQUATORIAL_EOD_COORD'):
+                if self._indi(name) is not None:
+                    self._position_source = name
+                    break
+            else:
+                raise RuntimeError('INDI mount {} reports no position'.format(self._device))
+            if self._position_source == 'EQUATORIAL_EOD_COORD':
+                self._indi_wait('GEOGRAPHIC_COORD')
+            limits = self._indi('TELESCOPE_TRACK_RATE').limits
+            rate_limit = []
+            for element in ('TRACK_RATE_DE', 'TRACK_RATE_RA'):
+                low, high, _ = limits.get(element, (0, 0, 0))
+                rate_limit.append(min(abs(low), abs(high)) / 3600 if high > low else None)
+            self._rate_limit = tuple(rate_limit)
+            self._max_rate = tuple(m if lim is None else min(m, lim) for m, lim in zip(self._max_rate, rate_limit))
+            park = self._indi('TELESCOPE_PARK')
+            if park is not None and park['PARK'] == 'On':
+                self._log_info('Unparking')
+                client.set_and_wait(self._device, 'TELESCOPE_PARK', {'UNPARK': 'On'}, timeout=60)
+            self._send_rates(0.0, 0.0)
+            client.set_and_wait(self._device, 'TELESCOPE_TRACK_MODE', {'TRACK_CUSTOM': 'On'},
+                                ok_states=('Ok', 'Idle', 'Busy'))
+            self._tracking(True)
+        except BaseException:
+            client.close()
+            self._client = None
+            raise
+
+    def _disconnect(self):
+        try:
+            self._tracking(False)
+        except Exception:
+            self._log_warning('Could not switch off tracking', exc_info=True)
+        if self._client is not None:
+            self._client.close()
+        self._client = None
+
+    @property
+    def position_source(self):
+        """str: The INDI property the position is read from."""
+        return self._position_source
+
+    def _tracking(self, on):
+        self._client.set_and_wait(self._device, 'TELESCOPE_TRACK_STATE', {'TRACK_ON' if on else 'TRACK_OFF': 'On'},
+                                  ok_states=('Ok', 'Idle', 'Busy'))
+
+    def _send_rates(self, alt, azi):
+        """PRIVATE: Send TRACK_RATE (axis rates in arcsec/s). Returns (accepted, messages); the time it was sent is
+        in self._sent (the driver applies the rate when it gets it, not when its answer arrives here)."""
+        self._sent = system_time()
+        vector, messages = self._client.send_and_answer(self._device, 'TELESCOPE_TRACK_RATE',
+                                                        {'TRACK_RATE_RA': azi * 3600, 'TRACK_RATE_DE': alt * 3600},
+                                                        timeout=self.answer_timeout)
+        refused = vector.state == 'Alert' or any('error' in m.lower() or 'cannot' in m.lower() for m in messages)
+        return not refused, messages
+
+    def _set_rate_alt_az(self, alt, azi):
+        with self._lock:
+            accepted, messages = self._send_rates(alt, azi)
+            if not accepted:
+                # Usually "Cannot reverse tracking while tracking is engaged": switch tracking off and on around it
+                self._log_debug('Driver refused the rate ({}), switching tracking off and on'.format(messages))
+                self._tracking(False)
+                accepted, messages = self._send_rates(alt, azi)
+                self._tracking(True)
+                if accepted:
+                    # Some drivers (e.g. the INDI telescope simulator) only apply a rate received while tracking
+                    accepted, messages = self._send_rates(alt, azi)
+                self.reversals += 1
+                if not accepted:
+                    raise AssertionError('INDI mount refused the rates: ' + '; '.join(messages))
+            self._rate_history = (self._rate_history + [(self._sent, alt, azi)])[-50:]
+
+    def _get_alt_az(self):
+        with self._lock:
+            return self._extrapolated_position()
+
+    def _raw_position(self):
+        """PRIVATE: (alt, az, time) of the latest position from the driver. The time is when it arrived here: INDI
+        timestamps are often only to the second, and come from the driver's computer clock."""
+        vector = self._indi(self._position_source)
+        t = vector.received or system_time()
+        if self._position_source == 'MOUNT_AXES':
+            return vector['SECONDARY'], vector['PRIMARY'], t
+        if self._position_source == 'HORIZONTAL_COORD':
+            return vector['ALT'], vector['AZ'], t
+        geo = self._indi('GEOGRAPHIC_COORD')
+        alt, az = equatorial_to_horizontal(vector['RA'], vector['DEC'], geo['LAT'], geo['LONG'], t)
+        return alt, az, t
+
+    def _extrapolated_position(self):
+        """PRIVATE: Latest position from the driver, moved on to now with the rates commanded since it was measured.
+        """
+        alt, az, t = self._raw_position()
+        now = system_time()
+        if not 0 <= now - t < 30:  # Clock mismatch between computers, or very old data: don't extrapolate
+            return alt, az
+        # Integrate the commanded rates over [t, now]
+        history = self._rate_history
+        for i, (start, alt_rate, az_rate) in enumerate(history):
+            end = history[i + 1][0] if i + 1 < len(history) else now
+            overlap = min(end, now) - max(start, t)
+            if overlap > 0:
+                alt += alt_rate * overlap
+                az += az_rate * overlap
+        return alt, az
+
+
+def equatorial_to_horizontal(ra_hours, dec, lat, lon, posix):
+    """Alt/az (degrees) of RA (hours) / Dec (degrees) of date for an observer at lat/lon (degrees, east positive) at
+    time posix, without refraction. Uses Greenwich apparent sidereal time."""
+    from ..sim.sky import skyfield_time
+    gast = skyfield_time(posix).gast  # hours
+    ha = np.deg2rad((gast + lon / 15 - ra_hours) * 15)
+    dec, lat = np.deg2rad(dec), np.deg2rad(lat)
+    alt = np.arcsin(np.sin(dec) * np.sin(lat) + np.cos(dec) * np.cos(lat) * np.cos(ha))
+    az = np.arctan2(-np.cos(dec) * np.sin(ha), np.sin(dec) * np.cos(lat) - np.cos(dec) * np.sin(lat) * np.cos(ha))
+    return float(np.rad2deg(alt)), float(np.rad2deg(az) % 360)
