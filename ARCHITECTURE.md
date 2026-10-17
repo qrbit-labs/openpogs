@@ -99,7 +99,7 @@ Alpaca) without the tracking code knowing which.
 | `pypogs/hardware/celestron.py` | `CelestronMount`, model `celestron` (NexStar serial protocol) |
 | `pypogs/hardware/ptgrey.py` | `PtGreyCamera`, model `ptgrey` (Spinnaker/PySpin) |
 | `pypogs/hardware/receiver.py` | `Receiver`, unchanged from pypogs (optional photodetector, not part of this work) |
-| `tests/` | Unit tests (`python -m unittest discover -s tests -t .`), including a simulated NexStar hand controller |
+| `tests/` | Unit tests and comparisons with the original pypogs code, see [Testing](#testing) |
 
 **Creating devices is unchanged.** `Mount(model='celestron', identity=...)` returns a `CelestronMount`, so
 `System`, the GUI's Model field and existing scripts work as before. `Mount.supported_models()` lists the models.
@@ -144,15 +144,23 @@ A camera driver delivers each image by calling `self._new_image(image, timestamp
   documents what it actually gives. The Point Grey driver still gives the arrival time of the image (as in pypogs).
 - **Mount communication** errors still raise `AssertionError`, because `System`'s alignment routine catches that.
 
-### Fixes made while moving the code
+### Changes in behaviour
+
+Everything else behaves as in pypogs (see [Testing](#testing)). These changes are deliberate, and each is tested in
+`TestIntendedDifferences` (`tests/test_pypogs_equivalence.py`):
 
 - `set_rate_alt_az` checked the azimuth rate against the altitude limit; each axis is now checked against its own.
 - `Mount(..., auto_init=False)` was ignored; it's now respected.
-- Celestron serial exchanges are now serialised with a lock, so commands from the control loop and the GUI can't
+- `azi_limit = None` failed with AssertionError; it now clears the limits (as `alt_limit = None` already did).
+- `max_rate` could be set above the Celestron's 16-bit limit, and faster rates then wrapped around (4.6°/s became
+  0.01°/s). `max_rate` can no longer exceed `rate_limit`.
+- When the mount stopped answering, `get_alt_az()` failed with TypeError (which the alignment routine doesn't catch)
+  and `is_moving` returned True, so waiting for a move ran into its 120 s timeout. Both now raise AssertionError.
+- Celestron serial exchanges are serialised with a lock, so commands from the control loop and the GUI can't
   interleave on the serial line.
-
-The Celestron driver was checked against the original code with the simulated hand controller: the same sequence of
-calls (connect, read position, rates, stop, zero offset, goto, disconnect) sends identical bytes.
+- An unknown or missing model raises ValueError (was AssertionError, or an empty unusable device for no model).
+- Image timestamps are timezone-aware UTC (were naive UTC).
+- The GUI lists the mount's `zero_altitude` setting last instead of first.
 
 ### Open questions (for KAN-15, KAN-16 and field testing)
 
@@ -165,6 +173,34 @@ calls (connect, read position, rates, stop, zero offset, goto, disconnect) sends
   what INDI and Alpaca give.
 - **Rate limits for INDI/Alpaca**: Alpaca reports `AxisRates`; INDI has no standard property, so it may need to be
   set per mount.
+
+## Testing
+
+Run all unit tests with `python -m unittest discover -s tests -t .` (about 5 s, no hardware needed).
+
+| Test | What it checks |
+|---|---|
+| `tests/test_hardware_base.py` | The `Mount` and `Camera` base classes, with in-memory drivers |
+| `tests/test_celestron.py` | The Celestron driver against a simulated NexStar hand controller (`tests/fake_nexstar.py`) |
+| `tests/test_pypogs_equivalence.py` | **Old vs new**: each scenario runs through pypogs' original `hardware.py` (read from git at the KAN-13 baseline) and the new drivers, against the same simulated hardware |
+| `tests/regression/compare_open_loop.py` | **Old vs new, whole system**: open-loop tracking of simulated satellite passes (about 1.5 minutes, run by hand) |
+
+**`test_pypogs_equivalence.py`** compares everything observable. For the mount, that's every byte sent, the final
+position and rates, and the result or exception of every call (connect, positions, rates, gotos, rate-controlled
+slews, settings, limits, communication errors). For the camera, it uses a recording stand-in for PySpin
+(`tests/fake_pyspin.py`) and compares every command that changes the camera, the camera's final settings, results,
+exceptions and the delivered images. Pure reads are not compared, because the two versions read some values a
+different number of times, with no effect on the camera. Planted changes (rate rounding, slew gain, readout
+centring, flip/rotation order) all make it fail.
+
+**`compare_open_loop.py`** runs `System` with the control loop in open-loop mode, tracking a made-up ISS-like orbit
+from Athens with the simulated Celestron, for two passes: a moderate one (58°, 1.6°/s) and one near the zenith
+(76°, 4.1°/s) where the 4°/s limit clips the azimuth rate. Each pass is tracked by the original code twice and by the
+current code once. The control loop runs on the real clock, so runs never match exactly; the difference between the
+two original runs is the normal variation, and the current code must stay within it (commanded rates, RMS and
+maximum pointing error, control modes). Making the Celestron rates 1% too fast makes it fail.
+
+Not covered yet: the closed-loop camera modes (needs the camera simulator, KAN-20) and real hardware (KAN-17).
 
 ## Baseline changes (KAN-13)
 
