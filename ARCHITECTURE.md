@@ -101,6 +101,7 @@ Alpaca) without the tracking code knowing which.
 | `pypogs/hardware/ptgrey.py` | `PtGreyCamera`, model `ptgrey` (Spinnaker/PySpin) |
 | `pypogs/hardware/receiver.py` | `Receiver`, unchanged from pypogs (optional photodetector, not part of this work) |
 | `pypogs/hardware/simulated.py` | `SimMount` and `SimCamera`, model `sim` (see [Simulator](#simulator)) |
+| `pypogs/hardware/indi.py`, `indi_client.py` | `IndiCamera` and `IndiMount`, model `indi`, and a small INDI client (see [INDI](#indi)) |
 | `tests/` | Unit tests and comparisons with the original pypogs code, see [Testing](#testing) |
 
 **Creating devices is unchanged.** `Mount(model='celestron', identity=...)` returns a `CelestronMount`, so
@@ -224,6 +225,72 @@ pypogs' shape filter pick it out. With pypogs' default gains, fine tracking lags
 the azimuth rate changes fastest; the integral term (10 s time constant) follows slowly. This is a candidate for
 tuning before field tests.
 
+## INDI
+
+KAN-15 added INDI support (model `indi`, identity `'Device name'` or `'Device name@host:port'`, default server
+`localhost:7624`). Start the server first, e.g. `indiserver indi_asi_ccd`.
+
+**Client.** `pypogs/hardware/indi_client.py` is a small thread-based INDI client using only the standard library.
+`indipyclient` (MIT) was considered: it is asyncio-based, and its thread interface copies a snapshot of *all*
+properties into a queue on every event, which is too heavy at camera frame rates; `pyINDI` is not on PyPI. The
+client handles quirks seen with real drivers: properties that stay Busy while an activity runs (tracking), duplicate
+and stale updates (an optional settle time), refusals sent only as a message, and timestamps with one-second
+resolution (each update is also stamped with its arrival time).
+
+**Cameras (`IndiCamera`)** work with any INDI CCD driver (ZWO `indi_asi_ccd`, QHY `indi_qhy_ccd`, …):
+
+- FITS images over the `CCD1` BLOB; rows put top-down; colour planes summed; raw Bayer images passed on as they are
+  or binned 2×2 (`bayer_bin`).
+- **Timestamps** are mid-exposure: `DATE-OBS` (exposure start, set by the driver) plus half of `EXPTIME`.
+- **Fast exposure** (`CCD_FAST_TOGGLE`, offered by ZWO and the CCD simulator): the driver exposes back to back.
+  Otherwise, or with a `frame_rate` cap, each exposure starts when the previous image arrives.
+- Centred region of interest (`CCD_FRAME`), binning that keeps the sensor area, gain (`CCD_GAIN` or ZWO's
+  `CCD_CONTROLS`).
+
+Measured with INDI 2.2.5's CCD simulator on Laptop 1 (`tests/regression/indi_camera_rates.py`, fast mode, 100 ms
+polling period):
+
+| Readout | Exposure | Frames/s | Image arrives after the exposure ends (median) |
+|---|---|---|---|
+| 320×240 | 50 ms | 19.5 | 17 ms |
+| 640×480 | 50 ms | 19.5 | 33 ms |
+| 1280×1024 | 10 ms | 1.5 | 152 ms (the simulator draws catalogue stars slowly) |
+
+The simulator's own limits: its fast mode stalls at its 10 ms minimum exposure, and its `POLLING_PERIOD` (default
+1 s) delays single exposures. The real cameras (ASI662MC, ASI120 Mini, QHY) still need measuring with the same script
+(KAN-15 check):
+
+    indiserver indi_asi_ccd &
+    python tests/regression/indi_camera_rates.py "ZWO CCD ASI662MC" --exposures 1,10,50
+
+**Mounts (`IndiMount`).** INDI's standard mount interface can't do what pypogs needs, which is continuous, signed
+rate control of each axis:
+
+- Custom track rates (`TELESCOPE_TRACK_RATE`) are RA/Dec *sky* rates, and INDI's base class refuses to reverse a
+  rate while tracking ("Cannot reverse tracking while tracking is engaged"). pypogs' controller reverses rates all
+  the time.
+- `indi_celestron_gps` has no custom rates at all. `indi_celestron_aux` has a custom tracking mode and its own
+  axis controls, but no simulation mode, so it has to be tried on the CPC (KAN-17).
+- The telescope simulator in alt-az mode moves only the azimuth axis with custom rates (at ~0.92× the RA rate),
+  and ignores negative rates. In equatorial mode its two axes follow `TRACK_RATE_RA`/`TRACK_RATE_DE`, but at most
+  about 3°/s. So the INDI telescope simulator can't stand in for a pypogs mount; `SimMount` does that.
+
+`IndiMount` is therefore for drivers whose `TELESCOPE_TRACK_RATE` sets **axis rates** in ″/s, signed:
+`TRACK_RATE_RA` for azimuth (primary axis), `TRACK_RATE_DE` for altitude (secondary). That is how the modified
+Celestron driver (KAN-19) works. When the driver refuses a reversal, tracking is switched off, the rate set,
+tracking switched on and the rate sent again (one reversal takes a few ms locally). Positions come from
+`MOUNT_AXES`, `HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD` (converted with the driver's location), and are
+extrapolated with the commanded rates between the driver's updates, which may come only once a second. The rate
+limit comes from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
+
+`closed_loop_sim.py --mount indi` runs the closed-loop pass with pypogs driving the fake axis-rate INDI mount through
+`IndiMount` (positions reported every 0.5 s, reversals refused while tracking). It performs like `SimMount`:
+
+| Mount | Coarse camera from | Fine camera from | Final true error |
+|---|---|---|---|
+| `SimMount` | 8.0 s | 17.9 s | 5.1″ |
+| `IndiMount` + fake INDI mount | 8.0 s | 17.4 s | 4.8″ |
+
 ## Testing
 
 Run all unit tests with `python -m unittest discover -s tests -t .` (about 5 s, no hardware needed).
@@ -235,7 +302,8 @@ Run all unit tests with `python -m unittest discover -s tests -t .` (about 5 s, 
 | `tests/test_pypogs_equivalence.py` | **Old vs new**: each scenario runs through pypogs' original `hardware.py` (read from git at the KAN-13 baseline) and the new drivers, against the same simulated hardware |
 | `tests/regression/compare_open_loop.py` | **Old vs new, whole system**: open-loop tracking of simulated satellite passes (about 1.5 minutes, run by hand) |
 | `tests/test_simulator.py` | The simulator: geometry, flux, motion blur (the KAN-20 streak cases), noise, sky positions vs pypogs and astropy, the simulated mount and camera, and that pypogs' tracker reads the images with the right signs |
-| `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand) |
+| `tests/test_indi.py` | The INDI client and drivers against a fake INDI server (`tests/fake_indi.py`), and against INDI's own simulators when installed |
+| `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand). `--mount indi` drives the mount through `IndiMount` and the fake INDI mount |
 
 **`test_pypogs_equivalence.py`** compares everything observable. For the mount, that's every byte sent, the final
 position and rates, and the result or exception of every call (connect, positions, rates, gotos, rate-controlled
