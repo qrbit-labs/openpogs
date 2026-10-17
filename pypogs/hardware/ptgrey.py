@@ -401,6 +401,11 @@ class PtGreyCamera(Camera, model='ptgrey'):
                 self._log_debug('Failed to restart: ', exc_info=True)
 
     @property
+    def is_init(self):
+        """bool: True if the device is initialised (asks the SDK, as pypogs did)."""
+        return self._ptgrey_camera is not None and self._ptgrey_camera.IsInitialized()
+
+    @property
     def is_running(self):
         """bool: True if device is currently acquiring data."""
         return self.is_init and self._ptgrey_camera is not None and self._ptgrey_camera.IsStreaming()
