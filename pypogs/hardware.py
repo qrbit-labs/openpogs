@@ -1092,7 +1092,7 @@ class Camera:
                 self._log_debug('Failed to restart: ', exc_info=True)
 
     def add_event_callback(self, method):
-        """Add a method to be called when a new image shows up.
+        r"""Add a method to be called when a new image shows up.
 
         The method should have the signature (image, timestamp, \*args, \*\*kwargs) where:
 

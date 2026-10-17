@@ -16,3 +16,6 @@
 
 # Settings
 /setup.cfg
+
+# Python virtual environment
+/.venv/
