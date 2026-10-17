@@ -38,3 +38,19 @@ Drivers
 .. autoclass:: pypogs.hardware.ptgrey.PtGreyCamera
    :members: frame_rate_auto, frame_rate_limit, gain_auto, gain_limit, gain, exposure_time_auto,
              exposure_time_limit
+.. autoclass:: pypogs.hardware.simulated.SimMount
+   :members: start_alt_az, sky_offset, set_position, encoder_alt_az_at, sky_alt_az_at
+.. autoclass:: pypogs.hardware.simulated.SimCamera
+   :members: true_pixel_scale, true_rotation, render_frame
+.. autofunction:: pypogs.hardware.simulated.attach
+
+Simulation
+----------
+
+.. automodule:: pypogs.sim
+.. automodule:: pypogs.sim.render
+   :members:
+.. automodule:: pypogs.sim.sky
+   :members:
+.. automodule:: pypogs.sim.clock
+   :members:
