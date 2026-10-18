@@ -92,5 +92,8 @@ Check your scripts for these differences:
 - `azi_limit = None` failed with AssertionError; it now clears the limits, as `alt_limit = None` did. (KAN-14)
 - Warnings from current Python and astropy (an invalid escape sequence in a docstring, astropy's deprecated
   `in_units`). (KAN-13)
+- `from pypogs import *` failed with AttributeError, because of missing commas in `__all__`; it now also exports
+  `GUI`. (KAN-26)
+- Setting `System.tetra3` raised NameError (a typo, after the instance was already set). (KAN-26)
 - Wrong figures in ARCHITECTURE.md and this file (the Celestron wrap-around, the unit-test time, line counts), and
   ARCHITECTURE.md brought up to date with INDI and the simulator. (KAN-18)
