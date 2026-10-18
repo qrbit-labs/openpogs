@@ -16,7 +16,17 @@ culmination (58 degrees). To run it again, restart the script.
 So that the cameras have something to correct, the mount is misaligned, the satellite runs ahead of its TLE and
 the fine camera is off the mount axis (see ERRORS; set them to zero for a perfect system). See the Simulator section
 of ARCHITECTURE.md for what the simulation includes.
+
+With --indi-mount, the mount is an INDI device instead, e.g. the SatTrack Mount Simulator (see "Trying INDI without
+hardware" in docs/installation.rst); the cameras stay simulated and draw the satellite and stars where that mount
+reports it points, so OpenPOGS tracks the pass through INDI::
+
+    python sim_pass.py --indi-mount "SatTrack Mount Simulator" --server localhost:7625
+
+OpenPOGS then slews the mount to the start of the pass when you click Start Tracking. The mount misalignment error
+isn't used, because the cameras follow the mount's reported position; the other two errors are.
 """
+import argparse
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -43,6 +53,12 @@ ERRORS = {
     'fine_boresight_offset': (20, -15),  # Arcseconds (alt, az): fine camera not parallel to the mount axis
 }
 
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument('--indi-mount', metavar='NAME', help='INDI device name of a mount to use instead of the '
+                    'simulated one')
+parser.add_argument('--server', help='INDI server host:port for --indi-mount (default localhost:7624)')
+args = parser.parse_args()
+
 start = CULMINATION - timedelta(seconds=DURATION / 2)
 clock.set_time(start - timedelta(seconds=WAIT))
 with clock.patch_astropy():  # pypogs uses the simulation clock too
@@ -54,9 +70,13 @@ with clock.patch_astropy():  # pypogs uses the simulation clock too
         system.target.start_time = start
         system.target.end_time = start + timedelta(seconds=DURATION)
 
-        mount = system.add_mount(model='sim', identity='mount')
-        mount.sky_offset = ERRORS['mount_sky_offset']
-        mount.set_position(*system.get_alt_az_of_target(Time(start))[0])  # Pointing at the start of the pass
+        if args.indi_mount:
+            name = args.indi_mount if args.server is None else '{}@{}'.format(args.indi_mount, args.server)
+            system.add_mount(model='indi', identity=name)  # Slewed to the start of the pass by Start Tracking
+        else:
+            mount = system.add_mount(model='sim', identity='mount')
+            mount.sky_offset = ERRORS['mount_sky_offset']
+            mount.set_position(*system.get_alt_az_of_target(Time(start))[0])  # Pointing at the start of the pass
         coarse = system.add_coarse_camera(model='sim', identity='coarse')
         fine = system.add_fine_camera(model='sim', identity='fine')
         fine.size_readout = (640, 480)  # 6.4 x 4.8 arcminutes in the middle, for speed
