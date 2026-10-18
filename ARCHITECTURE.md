@@ -2,6 +2,7 @@
 
 This describes the code inherited from ESA's pypogs (the `main` branch, released March 2022), with the baseline
 work of KAN-13 and the hardware abstraction layer of KAN-14.
+[CHANGELOG.md](CHANGELOG.md) lists every change from pypogs, including what may need changing in existing scripts.
 
 ## Repository layout
 
