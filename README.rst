@@ -62,6 +62,7 @@ To try it without hardware, track a simulated satellite pass in the GUI (then cl
 
 ``indi_GUI.py`` starts the GUI with INDI devices, and ``sim_pass.py --indi-mount`` tracks the simulated pass
 with an INDI mount (the installation guide shows how to try both with INDI's simulators).
+``satellite_pass.py --tle FILE`` is ``sim_pass.py`` with the next pass of a real satellite.
 ``setupCLI_runGUI.py`` shows how to configure the hardware in code first.
 
 The ``docs/`` folder has the full documentation: installation (including hardware drivers), the GUI guide, building

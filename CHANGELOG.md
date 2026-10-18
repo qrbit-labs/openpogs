@@ -65,6 +65,9 @@ Check your scripts for these differences:
   OpenPOGS drives it. (KAN-18)
 - `examples/sim_pass.py --indi-mount NAME [--server HOST:PORT]`: the simulated pass with an INDI mount, so the
   satellite is tracked through INDI while the simulated cameras draw what that mount points at. (KAN-18)
+- `examples/satellite_pass.py --tle FILE [--satellite NAME]`: like `sim_pass.py`, with the next pass of a real
+  satellite, found from its TLE; the simulation clock starts a minute before it. The installation guide shows how to
+  show the same satellite in KStars. (KAN-18)
 - CI with GitHub Actions on every pull request: `ruff check .`, checking for bugs only (settings in `ruff.toml`), and
   the unit tests. (KAN-26)
 
