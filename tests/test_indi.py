@@ -2,7 +2,8 @@
 
 Most tests use the fake INDI server in tests/fake_indi.py, so they run without INDI installed. TestRealIndi runs
 against INDI's own simulators (indiserver, indi_simulator_ccd, indi_simulator_telescope) and is skipped if they are
-not installed.
+not installed. TestSatTrackSimulator runs against the SatTrack Mount Simulator (KAN-24), a separately built INDI
+driver ($INDI_SATTRACK_SIM, see tests/sattrack_sim.py), and is skipped without it.
 """
 
 import base64
@@ -23,6 +24,7 @@ import pypogs
 from pypogs.hardware.indi import IndiCamera, IndiMount, parse_identity, equatorial_to_horizontal
 from pypogs.hardware.indi_client import IndiClient, IndiError, parse_number
 from .fake_indi import FakeIndiServer, FakeCamera, FakeMount, FakeDevice, Prop
+from . import sattrack_sim
 
 logging.disable(logging.INFO)  # Keep test output readable
 
@@ -518,6 +520,96 @@ class TestRealIndi(unittest.TestCase):
             mount.stop()
         finally:
             mount.deinitialize()
+
+
+@unittest.skipUnless(shutil.which('indiserver') and sattrack_sim.find_simulator(),
+                     'indiserver or the SatTrack Mount Simulator ($INDI_SATTRACK_SIM) not found')
+class TestSatTrackSimulator(unittest.TestCase):
+    """IndiMount through indiserver with a mount driver built on INDI's own telescope base class."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = sattrack_sim.SimulatorServer()
+        cls.truth = sattrack_sim.Truth(cls.server.client)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.close()
+
+    def setUp(self):
+        self.server.set('SIM_OPTIONS', {'ALLOW_REVERSAL': 'Off'})
+        self.server.set('SIM_SETTINGS', {'ACCELERATION': 0, 'RATE_DELAY_MS': 0, 'RATE_STEP': 0.25})
+        self.server.set('SIM_POSITION', {'ALT': 40.0, 'AZ': 100.0})
+        self.mount = pypogs.Mount(model='indi', identity=self.server.identity)
+
+    def tearDown(self):
+        self.mount.deinitialize()
+
+    def error(self):
+        """pypogs' position minus the true position, arcseconds (alt, az)."""
+        position = np.array(self.mount.get_alt_az())
+        difference = position - self.truth.axes_at(time.time())[0]
+        difference[1] = (difference[1] + 180) % 360 - 180
+        return difference * 3600
+
+    def test_connects(self):
+        self.assertEqual(self.mount.position_source, 'HORIZONTAL_COORD')
+        np.testing.assert_allclose(self.mount.rate_limit, (16384 / 3600,) * 2)
+        np.testing.assert_allclose(self.mount.get_alt_az(), (40, 100), atol=1e-6)
+
+    def test_signed_axis_rates(self):
+        for alt_rate, az_rate in ((0.3, -0.6), (-0.2, 0.05)):
+            self.mount.set_rate_alt_az(alt_rate, az_rate)
+            segment = self.truth.wait_for(lambda s: s[5:7] == (alt_rate, az_rate))
+            self.assertIsNotNone(segment, 'the simulator did not get the rates')
+            time.sleep(0.5)
+            np.testing.assert_allclose(self.error(), 0, atol=3)  # 1 ms at 0.6 deg/s is 2 arcsec
+        self.assertEqual(self.mount.reversals, 1)  # INDI refuses to reverse while tracking
+
+    def test_command_round_trip(self):
+        """indiserver answers in several small writes; without quick acknowledgements each took 40 ms more."""
+        times = []
+        for i in range(20):
+            t0 = time.time()
+            self.mount.set_rate_alt_az(0.01 * (i % 3), 0.02)
+            times.append(time.time() - t0)
+        self.assertLess(np.median(times), 0.015)
+
+    def test_reversal_allowed(self):
+        self.server.set('SIM_OPTIONS', {'ALLOW_REVERSAL': 'On'})
+        self.mount.set_rate_alt_az(0.1, 0.1)
+        self.mount.set_rate_alt_az(-0.1, -0.1)
+        self.assertIsNotNone(self.truth.wait_for(lambda s: s[5:7] == (-0.1, -0.1)))
+        self.assertEqual(self.mount.reversals, 0)
+
+    def test_extrapolation_between_position_reports(self):
+        """Positions arrive once a second; in between pypogs adds the commanded rates."""
+        self.mount.set_rate_alt_az(30 / 3600, -10 / 3600)
+        errors = []
+        for _ in range(25):
+            time.sleep(0.1)
+            errors.append(self.error())
+        self.assertLess(np.abs(errors).max(), 0.5)
+
+    def test_rate_step_and_delay(self):
+        self.server.set('SIM_SETTINGS', {'RATE_DELAY_MS': 100, 'ACCELERATION': 2.0})
+        t0 = time.time()
+        self.mount.set_rate_alt_az(10.1 / 3600, 0)  # 0.25 arcsec/s steps: becomes 10.0
+        segment = self.truth.wait_for(lambda s: s[5] != 0)
+        self.assertAlmostEqual(segment[5] * 3600, 10.0, places=6)
+        self.assertGreater(segment[0] - t0, 0.09)  # Applied after the delay
+        self.assertEqual(segment[7], 2.0)
+
+    def test_move_to_alt_az(self):
+        self.mount.move_to_alt_az(42, 97)
+        np.testing.assert_allclose(self.truth.axes_at(time.time())[0], (42, 97), atol=0.002)
+
+    def test_horizontal_goto(self):
+        """The driver's own GoTo (e.g. from KStars), at its 4 deg/s slew rate."""
+        self.server.client.send(sattrack_sim.DEVICE, 'HORIZONTAL_COORD', {'ALT': 44.0, 'AZ': 106.0})
+        self.assertTrue(wait_until(lambda: self.server.client.get(sattrack_sim.DEVICE, 'HORIZONTAL_COORD').state
+                                   == 'Ok' and abs(self.truth.axes_at(time.time())[0][1] - 106) < 1e-3, 10))
+        np.testing.assert_allclose(self.truth.axes_at(time.time())[0], (44, 106), atol=1e-3)
 
 
 if __name__ == '__main__':

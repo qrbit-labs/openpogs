@@ -30,6 +30,7 @@ from xml.etree.ElementTree import XMLPullParser
 from xml.sax.saxutils import quoteattr, escape
 
 _VECTOR_TYPES = ('Number', 'Switch', 'Text', 'Light', 'BLOB')
+_QUICKACK = getattr(socket, 'TCP_QUICKACK', None)  # Linux only
 
 
 def parse_number(text):
@@ -180,6 +181,10 @@ class IndiClient:
                 data = self._socket.recv(1 << 20)
                 if not data:
                     break
+                if _QUICKACK is not None:
+                    # Acknowledge at once: indiserver sends replies in several small writes without TCP_NODELAY,
+                    # so a delayed acknowledgement here holds each reply back by 40 ms (Linux resets this flag)
+                    self._socket.setsockopt(socket.IPPROTO_TCP, _QUICKACK, 1)
                 parser.feed(data)
                 for event, element in parser.read_events():
                     if event == 'start':

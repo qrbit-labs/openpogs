@@ -515,11 +515,15 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     def _set_rate_alt_az(self, alt, azi):
         with self._lock:
             accepted, messages = self._send_rates(alt, azi)
+            history = []
             if not accepted:
-                # Usually "Cannot reverse tracking while tracking is engaged": switch tracking off and on around it
+                # Usually "Cannot reverse tracking while tracking is engaged": switch tracking off and on around it.
+                # The mount stops while tracking is off; note that for the position extrapolation.
                 self._log_debug('Driver refused the rate ({}), switching tracking off and on'.format(messages))
+                history.append((system_time(), 0.0, 0.0))
                 self._tracking(False)
                 accepted, messages = self._send_rates(alt, azi)
+                history.append((system_time(), alt, azi))
                 self._tracking(True)
                 if accepted:
                     # Some drivers (e.g. the INDI telescope simulator) only apply a rate received while tracking
@@ -527,7 +531,7 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
                 self.reversals += 1
                 if not accepted:
                     raise AssertionError('INDI mount refused the rates: ' + '; '.join(messages))
-            self._rate_history = (self._rate_history + [(self._sent, alt, azi)])[-50:]
+            self._rate_history = (self._rate_history + history + [(self._sent, alt, azi)])[-50:]
 
     def _get_alt_az(self):
         with self._lock:
