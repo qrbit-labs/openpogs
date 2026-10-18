@@ -46,6 +46,6 @@ License:
 from .base import Mount, Camera
 from .receiver import Receiver
 # Drivers register themselves with Mount and Camera when imported
-from . import celestron, ptgrey, simulated, indi
+from . import celestron, ptgrey, simulated, indi  # noqa: F401
 
 __all__ = ['Mount', 'Camera', 'Receiver']

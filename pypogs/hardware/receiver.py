@@ -25,7 +25,6 @@ License:
 # Standard imports:
 from pathlib import Path
 import logging
-from time import sleep, time as timestamp
 from datetime import datetime
 from struct import pack as pack_data
 

@@ -1,0 +1,4 @@
+# Only rules that find bugs (pyflakes and syntax errors), not style, so the code from pypogs and tetra3 isn't
+# rewritten and stays easy to compare with upstream. Run with `ruff check .`; CI runs it on every pull request.
+[lint]
+select = ["F", "E9"]

@@ -1,1 +1,1 @@
-from .pypogs import *
+from .pypogs import *  # noqa: F403
