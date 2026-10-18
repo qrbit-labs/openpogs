@@ -43,6 +43,13 @@ Drivers
 .. autoclass:: pypogs.hardware.simulated.SimCamera
    :members: true_pixel_scale, true_rotation, render_frame
 .. autofunction:: pypogs.hardware.simulated.attach
+.. automodule:: pypogs.hardware.indi
+.. autoclass:: pypogs.hardware.indi.IndiCamera
+   :members: exposure_time_limit, gain, bayer_bin, decode, indi_client
+.. autoclass:: pypogs.hardware.indi.IndiMount
+   :members: position_source, reversals, indi_client
+.. automodule:: pypogs.hardware.indi_client
+   :members: IndiClient, Vector, IndiError
 
 Simulation
 ----------

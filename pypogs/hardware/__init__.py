@@ -8,6 +8,8 @@ Devices are created from the common classes with a *model* name, which selects t
       - 'celestron' (:class:`~pypogs.hardware.celestron.CelestronMount`): Celestron, Orion and SkyWatcher mounts
         using the NexStar serial protocol. No additional packages required. Tested with Celestron model CPC800.
       - 'sim' (:class:`~pypogs.hardware.simulated.SimMount`): simulated mount, for testing without hardware.
+      - 'indi' (:class:`~pypogs.hardware.indi.IndiMount`): INDI mount drivers with signed axis rates (e.g. the
+        modified Celestron driver).
 
     - :class:`pypogs.Camera`: see :mod:`pypogs.hardware.base` for the interface.
 
@@ -15,6 +17,7 @@ Devices are created from the common classes with a *model* name, which selects t
         Requires Spinnaker API and PySpin, see the installation instructions. Tested with Blackfly S USB3 model
         BFS-U3-31S4M.
       - 'sim' (:class:`~pypogs.hardware.simulated.SimCamera`): simulated camera drawing the satellite and stars.
+      - 'indi' (:class:`~pypogs.hardware.indi.IndiCamera`): any INDI camera driver (e.g. ZWO, QHY).
 
     - :class:`pypogs.Receiver`: 'ni_daq' for National Instruments DAQ data acquisition cards. Requires NI-DAQmx API
       and nidaqmx, see the installation instructions. Tested with NI DAQ model USB-6211.
@@ -43,6 +46,6 @@ License:
 from .base import Mount, Camera
 from .receiver import Receiver
 # Drivers register themselves with Mount and Camera when imported
-from . import celestron, ptgrey, simulated
+from . import celestron, ptgrey, simulated, indi
 
 __all__ = ['Mount', 'Camera', 'Receiver']
