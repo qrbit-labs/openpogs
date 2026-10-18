@@ -15,7 +15,7 @@ support (KAN-15) and the INDI mount simulator (KAN-24).
 | `pypogs/sim/` | ~400 | Sky and camera simulation, see [Simulator](#simulator) |
 | `pypogs/gui.py` | ~1,800 | The Tkinter GUI (`GUI` and its frames) |
 | `tetra3/` | ~1,350 | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
-| `examples/` | | `run_pypogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI) |
+| `examples/` | | `run_pypogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `indi_GUI.py` (start the GUI with INDI devices) |
 | `docs/` | | Sphinx documentation: installation and API reference (updated for OpenPOGS), optics build and GUI guide (from pypogs) |
 
 ## How the pieces fit
@@ -220,7 +220,7 @@ Image geometry follows pypogs: x right with azimuth, y up with altitude, rotated
 
 **Not included yet:** acceleration limits and backlash in `SimMount`, binning, hot pixels, clouds, Earth shadow
 (the satellite always has the same brightness), annual aberration of the stars (up to 20″, the same for a whole
-field), and use from the GUI without a script.
+field), and use from the GUI without a script (`examples/sim_pass.py` is that script).
 
 ### What the simulator showed
 
@@ -310,17 +310,18 @@ each; times vary a little between runs):
 
 ### INDI mount simulator (KAN-24)
 
-The **SatTrack Mount Simulator** is a C++ INDI driver (`indi_sattrack_simulator`, kept in its own repository
-`indi-sattrack-simulator`, not yet published) that simulates an alt-az mount with the interface `IndiMount` expects:
-signed axis rates through `TELESCOPE_TRACK_RATE` in custom tracking mode, positions in `HORIZONTAL_COORD` every
-second. It is built on INDI's `INDI::Telescope` base class, like the modified Celestron driver will be, so pypogs is
-tested against INDI's own behaviour (refusing reversals while tracking, property states) through a real
-`indiserver`. Its `SIM_SETTINGS` add an acceleration limit, a delay before rate commands take effect, the 0.25″/s
-rate step of the NexStar protocol and a misalignment; `SIM_TRUTH` gives its exact motion, which
-`tests/sattrack_sim.py` reads to check pypogs' positions and to draw the simulated camera images. INDI's CCD
-simulator can follow it (its `ACTIVE_TELESCOPE`), drawing stars where it really points.
+The **SatTrack Mount Simulator** is a C++ INDI driver (`indi_sattrack_simulator`, kept in the private repository
+[qrbit-labs/indi-sattrack-simulator](https://github.com/qrbit-labs/indi-sattrack-simulator)) that simulates an
+alt-az mount with the interface `IndiMount` expects: signed axis rates through `TELESCOPE_TRACK_RATE` in custom
+tracking mode, positions in `HORIZONTAL_COORD` every second. It is built on INDI's `INDI::Telescope` base class,
+like the modified Celestron driver will be, so pypogs is tested against INDI's own behaviour (refusing reversals
+while tracking, property states) through a real `indiserver`. Its `SIM_SETTINGS` add an acceleration limit, a delay
+before rate commands take effect, the 0.25″/s rate step of the NexStar protocol and a misalignment; `SIM_TRUTH`
+gives its exact motion, which `tests/sattrack_sim.py` reads to check pypogs' positions and to draw the simulated
+camera images. INDI's CCD simulator can follow it (its `ACTIVE_TELESCOPE`), drawing stars where it really points.
 
-Build it (needs `libindi-dev libnova-dev cmake`) and point openpogs at it:
+Build it (needs `libindi-dev libnova-dev cmake`; tested with INDI 2.2.5 from the INDI PPA) and point openpogs at it.
+The installation guide's *Trying INDI without hardware* walks through the whole setup.
 
     cmake -B build && cmake --build build      # in indi-sattrack-simulator
     export INDI_SATTRACK_SIM=$PWD/build/indi_sattrack_simulator

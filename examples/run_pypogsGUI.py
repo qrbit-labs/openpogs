@@ -6,16 +6,14 @@ Run the pypogs GUI
 Run this script (i.e. type python run_pypogsGUI.py in a termnial window) to start the pypogs Graphical User Interface.
 """
 import sys
-sys.path.append('..')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pypogs
 
-sys = pypogs.System()
+system = pypogs.System()
 
 try:
-    pypogs.GUI(sys, 500)
-except Exception:
-    raise
+    pypogs.GUI(system, 500)
 finally:
-    sys.deinitialize()
-
+    system.deinitialize()

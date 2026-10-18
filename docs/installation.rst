@@ -30,6 +30,10 @@ next to the Python project you are writing, or alone if you will just use the Gr
     git clone https://github.com/qrbit-labs/openpogs.git
     cd openpogs
 
+While the repository is private, you need access to it and a GitHub login for Git: clone with the GitHub CLI
+(``gh repo clone qrbit-labs/openpogs``) or over SSH (``git clone git@github.com:qrbit-labs/openpogs.git``) if the
+HTTPS clone asks for a username.
+
 The default branch is ``main``. tetra3, the plate solver used for star alignment, is included in the repository
 (``tetra3/``), so no submodules or separate downloads are needed. To update later, type::
 
@@ -103,13 +107,72 @@ Cameras work with INDI CCD drivers (ZWO, QHY, …). Mounts need a driver whose `
 axis rates; INDI's standard mount drivers can't do the continuous rate control that tracking needs. See the *INDI*
 section of ``ARCHITECTURE.md`` for details and for how to test with INDI's simulators.
 
+``examples/indi_GUI.py`` starts the GUI with INDI devices given by their names, e.g.::
+
+    python examples/indi_GUI.py --coarse "ZWO CCD ASI120MM Mini" --mount "Mount name" --location 37.98 23.73 100
+
+Its ``--help`` describes the options and how to try it with INDI's CCD simulator and the SatTrack Mount Simulator.
+
+Trying INDI without hardware
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+INDI's CCD simulator and the SatTrack Mount Simulator (an INDI driver of an alt-az mount with signed axis rates,
+kept in the private repository `qrbit-labs/indi-sattrack-simulator
+<https://github.com/qrbit-labs/indi-sattrack-simulator>`_) stand in for a camera and a mount. On Ubuntu, starting
+in the folder that contains ``openpogs`` (``cd ..`` from inside it):
+
+1. Install INDI 2 with its simulators and development files. OpenPOGS is tested with INDI 2.2.5 from the INDI
+   project's PPA; the older INDI in Ubuntu's own archive hasn't been tried::
+
+       sudo add-apt-repository ppa:mutlaqja/ppa
+       sudo apt install indi-bin libindi-dev libnova-dev cmake
+
+2. Get and build the SatTrack Mount Simulator, next to the ``openpogs`` folder. The repository is private, so clone
+   it with the GitHub CLI (or with ``git clone git@github.com:qrbit-labs/indi-sattrack-simulator.git`` over SSH)::
+
+       gh repo clone qrbit-labs/indi-sattrack-simulator
+       cd indi-sattrack-simulator
+       cmake -B build && cmake --build build
+       cd ..
+
+3. Start an INDI server with both simulators::
+
+       indiserver indi_simulator_ccd ./indi-sattrack-simulator/build/indi_sattrack_simulator
+
+   If it stops with ``bind: Address already in use``, another INDI server (e.g. from KStars) is running: stop it,
+   or give this one its own port and socket, e.g. ``indiserver -p 7625 -u /tmp/openpogs-indi.sock ...``, and add
+   ``--server localhost:7625`` below.
+
+4. In another terminal, start the GUI with the simulated camera and mount::
+
+       cd openpogs
+       python examples/indi_GUI.py --coarse "CCD Simulator" --mount "SatTrack Mount Simulator" --location 37.98 23.73 100
+
+   The Mount and Coarse Cam buttons say *Ready*, the Status panel shows the mount's position, and selecting
+   *Coarse (CCL)* under the live view shows the CCD simulator's images.
+
+5. To run OpenPOGS' tests against the simulators (they start their own INDI servers on free ports, so the one from
+   step 3 can keep running)::
+
+       export INDI_SATTRACK_SIM=$PWD/../indi-sattrack-simulator/build/indi_sattrack_simulator
+       python -m unittest tests.test_indi
+       python tests/regression/closed_loop_sim.py --mount indi-server
+
+   The first runs the INDI tests, including those against INDI's own simulators and the SatTrack Mount Simulator;
+   the second tracks a simulated satellite pass through indiserver and the SatTrack Mount Simulator (about a
+   minute). The *INDI* section of ``ARCHITECTURE.md`` describes the simulators and the results.
+
 Simulated mount and cameras
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Use ``model='sim'`` to try OpenPOGS without hardware: a simulated mount (any identity) and cameras (identity
 ``'coarse'``, ``'fine'`` or ``'star'``) that draw the target satellite and the stars where the mount points. No extra
 packages are needed. The cameras are connected to the System's mount, location and target with
 ``pypogs.hardware.simulated.attach(system)``, and a pass is flown at any time with the simulation clock, so this is
-done from a script: see ``tests/regression/closed_loop_sim.py`` and the *Simulator* section of ``ARCHITECTURE.md``.
+done from a script. ``examples/sim_pass.py`` sets up a simulated pass and starts the GUI; click *Start Tracking* to
+track it::
+
+    python examples/sim_pass.py
+
+See also ``tests/regression/closed_loop_sim.py`` and the *Simulator* section of ``ARCHITECTURE.md``.
 
 Receiver: National Instruments DAQ
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
