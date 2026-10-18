@@ -8,6 +8,7 @@
 # System data and debug
 /pypogs/data/*
 /pypogs/debug/*
+/examples/saved_images/
 
 # Builds
 /build/*

@@ -15,7 +15,7 @@ support (KAN-15) and the INDI mount simulator (KAN-24).
 | `pypogs/sim/` | ~400 | Sky and camera simulation, see [Simulator](#simulator) |
 | `pypogs/gui.py` | ~1,800 | The Tkinter GUI (`GUI` and its frames) |
 | `tetra3/` | ~1,350 | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
-| `examples/` | | `run_pypogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI) |
+| `examples/` | | `run_pypogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `indi_GUI.py` (start the GUI with INDI devices) |
 | `docs/` | | Sphinx documentation: installation and API reference (updated for OpenPOGS), optics build and GUI guide (from pypogs) |
 
 ## How the pieces fit
@@ -220,7 +220,7 @@ Image geometry follows pypogs: x right with azimuth, y up with altitude, rotated
 
 **Not included yet:** acceleration limits and backlash in `SimMount`, binning, hot pixels, clouds, Earth shadow
 (the satellite always has the same brightness), annual aberration of the stars (up to 20″, the same for a whole
-field), and use from the GUI without a script.
+field), and use from the GUI without a script (`examples/sim_pass.py` is that script).
 
 ### What the simulator showed
 

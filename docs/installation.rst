@@ -103,13 +103,24 @@ Cameras work with INDI CCD drivers (ZWO, QHY, …). Mounts need a driver whose `
 axis rates; INDI's standard mount drivers can't do the continuous rate control that tracking needs. See the *INDI*
 section of ``ARCHITECTURE.md`` for details and for how to test with INDI's simulators.
 
+``examples/indi_GUI.py`` starts the GUI with INDI devices given by their names, e.g.::
+
+    python examples/indi_GUI.py --coarse "ZWO CCD ASI120MM Mini" --mount "Mount name" --location 37.98 23.73 100
+
+Its ``--help`` describes the options and how to try it with INDI's CCD simulator and the SatTrack Mount Simulator.
+
 Simulated mount and cameras
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Use ``model='sim'`` to try OpenPOGS without hardware: a simulated mount (any identity) and cameras (identity
 ``'coarse'``, ``'fine'`` or ``'star'``) that draw the target satellite and the stars where the mount points. No extra
 packages are needed. The cameras are connected to the System's mount, location and target with
 ``pypogs.hardware.simulated.attach(system)``, and a pass is flown at any time with the simulation clock, so this is
-done from a script: see ``tests/regression/closed_loop_sim.py`` and the *Simulator* section of ``ARCHITECTURE.md``.
+done from a script. ``examples/sim_pass.py`` sets up a simulated pass and starts the GUI; click *Start Tracking* to
+track it::
+
+    python examples/sim_pass.py
+
+See also ``tests/regression/closed_loop_sim.py`` and the *Simulator* section of ``ARCHITECTURE.md``.
 
 Receiver: National Instruments DAQ
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

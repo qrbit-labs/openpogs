@@ -56,6 +56,8 @@ Check your scripts for these differences:
   closed loop (with `SimMount` or through INDI), and measure an INDI camera's frame rate and latency. (KAN-14,
   KAN-20, KAN-15)
 - ARCHITECTURE.md, describing the inherited code and the changes. (KAN-13)
+- Examples `examples/sim_pass.py`, which sets up a simulated satellite pass and starts the GUI to track it without
+  hardware, and `examples/indi_GUI.py`, which starts the GUI with INDI devices given by name. (KAN-18)
 
 ### Changed
 
@@ -69,6 +71,9 @@ Check your scripts for these differences:
 - The installation guide (`docs/installation.rst`) is for OpenPOGS: its repository, tetra3 included, current
   Python, and INDI and simulator setup. The Sphinx documentation builds from any directory and is titled OpenPOGS.
   (KAN-18)
+- `examples/setupCLI_runGUI.py` has its hardware and location settings (camera serial numbers, mount port,
+  location) at the top, saves images in `examples/saved_images` instead of a Windows path on ESA's laptop, and
+  runs from any directory, as does `run_pypogsGUI.py`. (KAN-18)
 
 ### Fixed
 
