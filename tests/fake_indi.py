@@ -14,7 +14,7 @@ import base64
 import io
 import socket
 from datetime import datetime, timezone
-from threading import Thread, Lock, Event, Timer
+from threading import Thread, Lock, Event
 from time import time, sleep
 from xml.etree.ElementTree import XMLPullParser
 from xml.sax.saxutils import quoteattr, escape
@@ -305,7 +305,6 @@ class FakeCamera(FakeDevice):
             self.set(name, {'ABORT': 'Off'}, 'Ok')
         elif name == 'CCD_FRAME':
             new = dict(self.props[name].values, **values)
-            b = int(self.props['CCD_BINNING'].values['HOR_BIN'])
             if new['X'] + new['WIDTH'] > self.size[0] or new['Y'] + new['HEIGHT'] > self.size[1]:
                 self.message('[ERROR] Invalid frame requested')
                 self.set(name, state='Alert')

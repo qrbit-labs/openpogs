@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: pip install ruff==0.17.1
+      - run: ruff check --output-format=github .
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # tests/test_pypogs_equivalence.py reads the original pypogs code from the git history
+          fetch-depth: 0
+      - name: Check that the pypogs reference commit is available
+        # Without it the equivalence tests skip themselves and CI would pass without running them. Keep this the same
+        # as REFERENCE_COMMIT in tests/test_pypogs_equivalence.py.
+        run: git cat-file -e 11dc4da^{commit}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -t . -v

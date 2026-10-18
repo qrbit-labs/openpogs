@@ -6,7 +6,6 @@ not installed. TestSatTrackSimulator runs against the SatTrack Mount Simulator (
 driver ($INDI_SATTRACK_SIM, see tests/sattrack_sim.py), and is skipped without it.
 """
 
-import base64
 import logging
 import shutil
 import socket
@@ -15,7 +14,6 @@ import tempfile
 import time
 import unittest
 import zlib
-from datetime import datetime, timezone
 from threading import Event
 
 import numpy as np
@@ -232,7 +230,6 @@ class TestIndiCamera(unittest.TestCase):
         camera = self.make(fast=False)
         camera.exposure_time = 10
         camera.frame_rate = 10
-        t0 = time.time()
         frames = self.collect(camera, 6)
         rate = (len(frames) - 1) / (frames[-1][2]['received'] - frames[0][2]['received'])
         self.assertAlmostEqual(rate, 10, delta=1.5)
@@ -289,7 +286,7 @@ class TestIndiCamera(unittest.TestCase):
     def test_without_date_obs_uses_arrival_time(self):
         camera = self.make(date_obs=False)
         camera.exposure_time = 50
-        image = camera.get_next_image(timeout=5)
+        camera.get_next_image(timeout=5)
         info = camera.last_frame_info
         self.assertEqual(info['timestamp_source'], 'arrival')
         self.assertAlmostEqual(info['start'], info['received'] - 0.05, delta=1e-6)

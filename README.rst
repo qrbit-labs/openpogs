@@ -75,6 +75,12 @@ Run the unit tests (about a minute and a half, no hardware needed)::
 
     python -m unittest discover -s tests -t .
 
+Check the code for bugs with `ruff <https://docs.astral.sh/ruff/>`__ (settings in ``ruff.toml``)::
+
+    ruff check .
+
+GitHub Actions runs both on every pull request (``.github/workflows/ci.yml``).
+
 Track a simulated satellite pass end to end, from open loop to fine tracking (about a minute)::
 
     python tests/regression/closed_loop_sim.py

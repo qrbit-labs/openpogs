@@ -347,6 +347,13 @@ Run all unit tests with `python -m unittest discover -s tests -t .` (about 1.5 m
 the time is the INDI tests, two of which wait out 10 s timeouts; the mount, camera and equivalence tests take about
 5 s. The SatTrack Mount Simulator tests run only with `INDI_SATTRACK_SIM` set (about 17 s more).
 
+**CI** (`.github/workflows/ci.yml`, GitHub Actions) runs on every pull request and push to `main`: `ruff check .` and
+the unit tests on Python 3.14 with `requirements.txt`. Ruff checks only for bugs (pyflakes and syntax errors, see
+`ruff.toml`), not style, so the code from pypogs and tetra3 isn't rewritten. CI checks out the full git history,
+because the equivalence tests read the original pypogs code from it, and fails if the reference commit is missing
+rather than letting them skip. INDI isn't installed on the CI machines, so the tests against INDI's own simulators
+and the SatTrack Mount Simulator are skipped there; the fake INDI server tests run.
+
 | Test | What it checks |
 |---|---|
 | `tests/test_hardware_base.py` | The `Mount` and `Camera` base classes, with in-memory drivers |

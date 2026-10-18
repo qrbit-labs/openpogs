@@ -31,7 +31,7 @@ import numpy as np
 
 # Internal imports:
 from .base import Mount, Camera
-from .indi_client import IndiClient, IndiError, parse_number
+from .indi_client import IndiClient, IndiError
 
 
 def parse_identity(identity):
