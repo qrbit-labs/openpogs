@@ -161,6 +161,20 @@ in the folder that contains ``openpogs`` (``cd ..`` from inside it):
    the second tracks a simulated satellite pass through indiserver and the SatTrack Mount Simulator (about a
    minute). The *INDI* section of ``ARCHITECTURE.md`` describes the simulators and the results.
 
+6. Optionally, watch the mount in KStars while OpenPOGS moves it. KStars connects to the same INDI server as a
+   second client and shows the telescope on its sky map (tested with KStars 3.8.5 from the INDI PPA:
+   ``sudo apt install kstars-bleeding``):
+
+   - First set KStars' location (*Settings → Geographic...*) to the one given to ``indi_GUI.py``. When KStars
+     connects, it sends its location and time to the devices, so otherwise the mount computes its RA/Dec for the
+     wrong place. OpenPOGS' tracking isn't affected: it reads the mount's axis angles and uses its own location.
+   - Connect: *Tools → Devices → Device Manager...* (KStars warns that it is for advanced users and can't be used
+     with Ekos), then in the client tab *Add Host* with ``localhost`` and the server's port (7624, or 7625 if you
+     used ``-p 7625``), select it and *Connect*. The telescope marker, labelled with the mount's name, appears on
+     the sky map and follows the mount; the *INDI Control Panel* shows the devices' properties.
+   - Use KStars to watch and OpenPOGS to drive: don't start captures, GoTos or parking from KStars on these devices
+     while OpenPOGS uses them, or the two will fight over the camera settings and the mount's motion.
+
 Simulated mount and cameras
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Use ``model='sim'`` to try OpenPOGS without hardware: a simulated mount (any identity) and cameras (identity

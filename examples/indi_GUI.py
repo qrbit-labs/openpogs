@@ -22,6 +22,9 @@ qrbit-labs/indi-sattrack-simulator; see "Trying INDI without hardware" in docs/i
 
 If indiserver stops with "bind: Address already in use", another INDI server is running: start this one with its
 own port and socket (indiserver -p 7625 -u /tmp/openpogs-indi.sock ...) and add --server localhost:7625.
+
+KStars can watch the mount at the same time, as a second client of the same INDI server; see step 6 of "Trying INDI
+without hardware" in docs/installation.rst.
 """
 import argparse
 import sys
