@@ -185,6 +185,8 @@ in the folder that contains ``openpogs`` (``cd ..`` from inside it):
      Control Panel* shows the devices' properties.
    - Use KStars to watch and OpenPOGS to drive: don't start captures, GoTos or parking from KStars on these devices
      while OpenPOGS uses them, or the two will fight over the camera settings and the mount's motion.
+   - To see the satellite itself in KStars, track a real one (``satellite_pass.py``, see
+     `Tracking a real satellite`_) and give KStars the same TLE and the same time.
 
 Simulated mount and cameras
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -198,6 +200,45 @@ track it::
     python examples/sim_pass.py
 
 See also ``tests/regression/closed_loop_sim.py`` and the *Simulator* section of ``ARCHITECTURE.md``.
+
+Tracking a real satellite
+^^^^^^^^^^^^^^^^^^^^^^^^^
+``examples/satellite_pass.py`` is ``sim_pass.py`` with a real satellite: it reads the satellite's TLE from a file,
+finds its next pass over Athens higher than 30 degrees in the next 24 hours, and sets the simulation clock to a
+minute before it, so you don't wait for the pass. The cameras are simulated; the mount too, or with
+``--indi-mount``, an INDI mount. Get the TLE file from CelesTrak, e.g. the space stations::
+
+    curl -o stations.tle "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle"
+    python examples/satellite_pass.py --tle stations.tle --satellite "ISS (ZARYA)"
+
+The script prints the pass and the simulated time it starts at, e.g.::
+
+    Next pass of ISS (ZARYA): 2026-10-19 02:55:53 to 02:57:53 UTC, highest 35 degrees at azimuth 327.
+    The simulation clock starts at 2026-10-19 02:54:53 UTC.
+
+Click *Start Tracking* within a minute, as with ``sim_pass.py``. A TLE file has each satellite's name on the line
+before its two TLE lines; without ``--satellite`` the first one is used.
+
+To show the satellite in KStars as well (with the SatTrack Mount Simulator, see step 6 of
+`Trying INDI without hardware`_):
+
+- The satellite must be in KStars' satellite list. On the *Satellites* page of KStars' settings, turn *Show
+  satellites* on, turn *Show only visible satellites* off (to see it in daylight and in the Earth's shadow too), and
+  select the satellite; *Update TLEs* downloads the current TLEs of KStars' groups from CelesTrak. To use your own
+  TLE file, add a group to ``~/.local/share/kstars/satellites.dat`` with the group's name and the file's name (with
+  nothing after the second ``;``, KStars keeps your file instead of downloading it), put the file in the same
+  folder, restart KStars and select the satellite::
+
+      My satellites;my-satellites.tle;
+
+- KStars must show the simulated time: set its clock (*Time → Set Time...*) to the time the script prints.
+- So that KStars draws the telescope there too, the SatTrack Mount Simulator must use KStars' time for its RA/Dec:
+  in KStars' *INDI Control Panel*, on the mount's *Simulation* tab, turn on *Use clients' TIME_UTC for RA/Dec*
+  (``SIM_OPTIONS.USE_CLIENT_TIME``). KStars sends its time to the mount whenever its clock is set.
+
+The satellite and the telescope marker then move together across KStars' sky map. They don't sit exactly on top
+of each other: KStars' clock is set by hand to the second, and KStars draws a satellite a few seconds behind where
+it is, while a low satellite crosses about a degree of sky per second.
 
 Receiver: National Instruments DAQ
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
