@@ -14,9 +14,14 @@ With --mount indi, pypogs controls the mount through its INDI driver (IndiMount)
 tests/fake_indi.py: axis rates in arcsec/s, rate reversals refused while tracking (as INDI's base class does) and
 positions reported only every --indi-poll seconds. The simulated cameras draw what that mount really points at.
 
+With --mount indi-server, pypogs controls the SatTrack Mount Simulator (KAN-24, a C++ INDI driver built separately,
+see tests/sattrack_sim.py) through a real indiserver: INDI's own telescope base class, positions every second, and
+optionally an acceleration limit (--acceleration) and a delay before rate commands take effect (--rate-delay).
+
 Usage:
 
-    python tests/regression/closed_loop_sim.py [--duration SECONDS] [--mount sim|indi] [--keep FOLDER]
+    python tests/regression/closed_loop_sim.py [--duration SECONDS] [--mount sim|indi|indi-server] [--keep FOLDER]
+        [--acceleration DEG_PER_S2] [--rate-delay MS]
 
 With --keep, the control loop log and a coarse and a fine image are saved in FOLDER.
 Exit status 0 if tracking reached FCL and stayed there, with a median true error under 10 arcsec in the last 5 s.
@@ -55,9 +60,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--duration', type=float, default=60, help='seconds to track (default 60)')
     parser.add_argument('--keep', type=Path, help='folder to keep the log and images in')
-    parser.add_argument('--mount', choices=('sim', 'indi'), default='sim',
-                        help='sim: SimMount (default); indi: IndiMount with a fake INDI mount')
+    parser.add_argument('--mount', choices=('sim', 'indi', 'indi-server'), default='sim',
+                        help='sim: SimMount (default); indi: IndiMount with a fake INDI mount; indi-server: IndiMount '
+                             'with the SatTrack Mount Simulator through indiserver')
     parser.add_argument('--indi-poll', type=float, default=0.5, help='fake INDI mount position update period (s)')
+    parser.add_argument('--acceleration', type=float, default=0,
+                        help='indi-server: mount acceleration limit, deg/s^2 (default 0: none)')
+    parser.add_argument('--rate-delay', type=float, default=0,
+                        help='indi-server: delay before a rate command takes effect, ms (default 0)')
     args = parser.parse_args()
     logging.disable(logging.INFO)
 
@@ -82,6 +92,17 @@ def main():
                 mount.sky_offset = MOUNT_SKY_OFFSET
                 mount.set_position(*start_alt_az)
                 truth = mount
+            elif args.mount == 'indi-server':
+                from sattrack_sim import SimulatorServer, Truth, find_simulator
+                if not find_simulator():
+                    sys.exit('SatTrack Mount Simulator not found: set INDI_SATTRACK_SIM to the built driver')
+                server = SimulatorServer(location=LOCATION)
+                server.set('SIM_SETTINGS', {'SKY_OFFSET_ALT': MOUNT_SKY_OFFSET[0] * 3600,
+                                            'SKY_OFFSET_AZ': MOUNT_SKY_OFFSET[1] * 3600,
+                                            'ACCELERATION': args.acceleration, 'RATE_DELAY_MS': args.rate_delay})
+                server.set('SIM_POSITION', {'ALT': start_alt_az[0], 'AZ': start_alt_az[1]})
+                truth = Truth(server.client, clock_offset=lambda: clock.offset)
+                mount = system.add_mount(model='indi', identity=server.identity)
             else:
                 from fake_indi import FakeIndiServer, FakeMount
                 fake = FakeMount(poll_period=args.indi_poll)
@@ -111,7 +132,7 @@ def main():
                 sleep(0.2)
             reversals = getattr(mount, 'reversals', None)
             system.deinitialize()
-            if args.mount == 'indi':
+            if args.mount != 'sim':
                 server.close()
             # Report after the run, while the clock is still the simulated one
             log = sorted(out.glob('*_ControlLoopThread.csv'))[-1]
