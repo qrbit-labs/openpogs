@@ -41,9 +41,17 @@ them with the original code). Check your scripts for these differences:
   configurable errors (mount misalignment, TLE timing, camera offset). `attach(system)` connects them. (KAN-20)
 - `pypogs.sim`: sky and exposure simulation (satellite and star positions, image rendering) and a simulation clock
   that can start at any time, e.g. at a satellite pass. It doesn't depend on the rest of pypogs. (KAN-20)
+- INDI cameras and mounts, model `indi` (`IndiCamera`, `IndiMount`), with identity `'Device name'` or
+  `'Device name@host:port'`. Cameras work with any INDI CCD driver (ZWO, QHY, …), with mid-exposure timestamps from
+  `DATE-OBS`. Mounts need a driver whose `TELESCOPE_TRACK_RATE` sets signed axis rates, such as the modified
+  Celestron driver; INDI's standard drivers and its telescope simulator can't do continuous rate control.
+  (KAN-15)
+- `pypogs.hardware.indi_client`: a small INDI client using only the standard library. (KAN-15)
 - Tests, run with `python -m unittest discover -s tests -t .`: unit tests with fake Celestron and FLIR hardware,
-  comparisons with the original pypogs code, the simulator, and closed-loop tracking of a simulated pass. Scripts in
-  `tests/regression/` compare open-loop tracking with the original code and run the simulated pass. (KAN-14, KAN-20)
+  comparisons with the original pypogs code, the simulator, the INDI drivers against a fake INDI server, and
+  closed-loop tracking of a simulated pass. Scripts in `tests/regression/` compare open-loop tracking with the
+  original code, run the simulated pass (with `SimMount` or through INDI), and measure an INDI camera's frame rate
+  and latency. (KAN-14, KAN-20, KAN-15)
 - ARCHITECTURE.md, describing the inherited code and the changes. (KAN-13)
 
 ### Changed
