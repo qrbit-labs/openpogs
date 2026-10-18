@@ -185,6 +185,9 @@ in the folder that contains ``openpogs`` (``cd ..`` from inside it):
      Control Panel* shows the devices' properties.
    - Use KStars to watch and OpenPOGS to drive: don't start captures, GoTos or parking from KStars on these devices
      while OpenPOGS uses them, or the two will fight over the camera settings and the mount's motion.
+   - To see the satellite itself in KStars, track a real one at the real time (``sim_pass.py --tle``, see
+     `Tracking a real satellite`_) and give KStars the same TLE. KStars draws a satellite a few seconds behind where
+     it is, so the telescope marker runs slightly ahead of it.
 
 Simulated mount and cameras
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -198,6 +201,32 @@ track it::
     python examples/sim_pass.py
 
 See also ``tests/regression/closed_loop_sim.py`` and the *Simulator* section of ``ARCHITECTURE.md``.
+
+Tracking a real satellite
+^^^^^^^^^^^^^^^^^^^^^^^^^
+``sim_pass.py --tle`` tracks the next real pass of a satellite over Athens instead of the made-up one, at the real
+time, still with simulated cameras (and with ``--indi-mount``, through an INDI mount). Get the satellite's current
+TLE, e.g. the space stations from CelesTrak::
+
+    curl -o stations.tle "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle"
+    python examples/sim_pass.py --tle stations.tle --satellite "ISS (ZARYA)"
+
+The script prints the next pass higher than 30 degrees (``--min-alt``) in the next 24 hours, e.g.
+``Next pass of ISS (ZARYA): 02:55:53 to 02:57:53 UTC, highest 35 degrees at azimuth 327``. Click *Start Tracking*
+any time before it: tracking waits for the pass. A TLE file has each satellite's name on the line before its two
+TLE lines; without ``--satellite`` the first one is used. Low satellites have frequent passes: pick the next one
+from a group with many satellites, such as Starlink.
+
+To show the satellite in KStars, it must be in KStars' satellite list. On the *Satellites* page of KStars' settings,
+*Show satellites* must be on and the satellite selected (*Show only visible satellites* off, to also see it in
+daylight or in the Earth's shadow); *Update TLEs* downloads the current TLEs of KStars' groups from CelesTrak. For a
+satellite in none of them, or to use your own TLE file, add a group to ``~/.local/share/kstars/satellites.dat``, a
+line with the group's name and the file's name, then put the file in the same folder::
+
+    My satellites;my-satellites.tle;
+
+(after the second ``;`` would be the URL to update the file from; leave it empty to keep your own file). After
+restarting KStars, select the satellite on the *Satellites* page.
 
 Receiver: National Instruments DAQ
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
