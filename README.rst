@@ -1,33 +1,84 @@
-Welcome to pypogs!
-==================
+OpenPOGS
+========
 
-*pypogs is an automated closed-loop satellite tracker for portable telescopes written in Python.*
+*OpenPOGS is an automated closed-loop satellite tracker for portable telescopes, written in Python.*
 
-Use it to control your optical ground station, auto-align it to the stars, and automatically acquire
-and track satellites with closed-loop camera feedback. Additionally we include instructions for how
-to build a fibre-coupling Focal Plane Assembly (FPA) replacing the eyepiece in any unmodified
-portable telescope.
+It controls an optical ground station: aligns the telescope to the stars, then acquires and tracks a satellite,
+first in open loop from its TLE and then with closed-loop feedback from a coarse and a fine camera. A GUI manages
+alignment, tracking and hardware settings, and everything can also be scripted.
 
-pypogs includes a platform independent Graphical User Interface (GUI) to manage alignment, tracking
-feedback, and hardware settings. The GUI controls the pypogs core through a public API (see
-documentation); pypogs may be controlled fully from the command line as well.
+OpenPOGS is a fork of ESA's `pypogs <https://github.com/esa/pypogs>`_ (see `Based on pypogs`_). The Python package
+is still called ``pypogs``, so existing scripts keep working.
 
-The software is available in the `pypogs GitHub repository <https://github.com/esa/pypogs>`_.
-All documentation is hosted at the
-`pypogs ReadTheDocs website <https://pypogs.readthedocs.io/en/latest/>`_. pypogs is Free and Open
-Source Software released by the European Space Agency under the Apache License 2.0. See NOTICE.txt
-in the repository for full licensing details.
+What OpenPOGS adds
+------------------
 
-Performance will vary. Our testing shows approximately 1 arcsecond RMS tracking of stars and 
-MEO/GEO satellites, with 4 arcseconds RMS tracking of LEO satellites. With this performance you
-can launch the received signal into a 50µm and 150µm core diameter multimode fibre respectively with
-the proposed FPA. We require no modifications to the telescope nor a fine steering mirror for these
-results; pypogs will enable the lowest cost high-performance optical ground stations yet.
+- **Hardware abstraction layer**: common ``Mount`` and ``Camera`` interfaces with one driver per model, so new
+  hardware is added as a driver without touching the tracking code.
+- **INDI support** (model ``indi``): INDI cameras (ZWO, QHY, …) and mounts with continuous axis-rate control.
+- **Simulator** (model ``sim``): a simulated mount and cameras that draw the satellite and stars with motion blur
+  and noise, so closed-loop tracking can be tested without hardware or a clear night.
+- **Tests**: unit tests, comparisons with the original pypogs code, and end-to-end runs of simulated passes.
+- Runs on current Python and libraries (tested on Python 3.14).
 
-An article describing the system was presented at IEEE ICSOS in 2019; the paper is
-`available here <https://ieeexplore.ieee.org/abstract/document/8978992>`_. The GitHub respository
-includes a preprint. If you find pypogs useful in your work, please cite:
+`CHANGELOG.md <CHANGELOG.md>`_ lists every change from pypogs, including what may need changing in existing
+scripts. `ARCHITECTURE.md <ARCHITECTURE.md>`_ explains the design and the reasons.
 
-G. M. Pettersson, J. Perdigues, and Z. Sodnik, "Unmodified Portable Telescope for Space-to-Ground
-Optical Links," in *Proc. IEEE International Conference on Space Optical Systems and Applications
-(ICSOS)*, 2019.
+Supported hardware
+------------------
+
+=========  ======================================  ===========================================================
+Model      Devices                                 Notes
+=========  ======================================  ===========================================================
+celestron  Celestron, Orion and SkyWatcher mounts  Through the hand controller (NexStar protocol); from pypogs
+ptgrey     FLIR (Point Grey) cameras               Needs the Spinnaker SDK; from pypogs
+ni_daq     National Instruments DAQ receiver       Needs NI-DAQmx; from pypogs
+indi       INDI cameras and mounts                 Mounts need signed axis-rate control
+sim        Simulated mount and cameras             For testing, see ARCHITECTURE.md
+=========  ======================================  ===========================================================
+
+Testing on real hardware is still in progress.
+
+Installation
+------------
+
+::
+
+    pip install -r requirements.txt
+
+Hardware drivers need their own packages (for example the Spinnaker SDK, or an INDI server with the device's
+driver). Then start the GUI::
+
+    cd examples
+    python run_pypogsGUI.py
+
+The ``docs/`` folder has pypogs' user documentation (the GUI, installation, building the Focal Plane Assembly), which
+still applies.
+
+Testing
+-------
+
+Run the unit tests (about a minute and a half, no hardware needed)::
+
+    python -m unittest discover -s tests -t .
+
+Track a simulated satellite pass end to end, from open loop to fine tracking (about a minute)::
+
+    python tests/regression/closed_loop_sim.py
+
+The *Testing* and *Simulator* sections of `ARCHITECTURE.md <ARCHITECTURE.md>`__ describe every test, the expected
+results, and how to run the INDI tests against INDI's own simulators.
+
+Based on pypogs
+---------------
+
+OpenPOGS started from ESA's pypogs (``master`` at commit ``a0340bf``, March 2022). pypogs was written by the European
+Space Agency and released under the Apache License 2.0; see `NOTICE.txt <NOTICE.txt>`_ for the license, and the
+headers of the original source files for their copyright notices. OpenPOGS is not affiliated with or endorsed by
+ESA.
+
+pypogs was described at IEEE ICSOS 2019 (`paper <https://ieeexplore.ieee.org/abstract/document/8978992>`_,
+preprint in ``article_preprint.pdf``). If OpenPOGS is useful in your work, please cite it:
+
+G. M. Pettersson, J. Perdigues, and Z. Sodnik, "Unmodified Portable Telescope for Space-to-Ground Optical Links,"
+in *Proc. IEEE International Conference on Space Optical Systems and Applications (ICSOS)*, 2019.
