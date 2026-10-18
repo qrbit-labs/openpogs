@@ -310,17 +310,18 @@ each; times vary a little between runs):
 
 ### INDI mount simulator (KAN-24)
 
-The **SatTrack Mount Simulator** is a C++ INDI driver (`indi_sattrack_simulator`, kept in its own repository
-`indi-sattrack-simulator`, not yet published) that simulates an alt-az mount with the interface `IndiMount` expects:
-signed axis rates through `TELESCOPE_TRACK_RATE` in custom tracking mode, positions in `HORIZONTAL_COORD` every
-second. It is built on INDI's `INDI::Telescope` base class, like the modified Celestron driver will be, so pypogs is
-tested against INDI's own behaviour (refusing reversals while tracking, property states) through a real
-`indiserver`. Its `SIM_SETTINGS` add an acceleration limit, a delay before rate commands take effect, the 0.25″/s
-rate step of the NexStar protocol and a misalignment; `SIM_TRUTH` gives its exact motion, which
-`tests/sattrack_sim.py` reads to check pypogs' positions and to draw the simulated camera images. INDI's CCD
-simulator can follow it (its `ACTIVE_TELESCOPE`), drawing stars where it really points.
+The **SatTrack Mount Simulator** is a C++ INDI driver (`indi_sattrack_simulator`, kept in the private repository
+[qrbit-labs/indi-sattrack-simulator](https://github.com/qrbit-labs/indi-sattrack-simulator)) that simulates an
+alt-az mount with the interface `IndiMount` expects: signed axis rates through `TELESCOPE_TRACK_RATE` in custom
+tracking mode, positions in `HORIZONTAL_COORD` every second. It is built on INDI's `INDI::Telescope` base class,
+like the modified Celestron driver will be, so pypogs is tested against INDI's own behaviour (refusing reversals
+while tracking, property states) through a real `indiserver`. Its `SIM_SETTINGS` add an acceleration limit, a delay
+before rate commands take effect, the 0.25″/s rate step of the NexStar protocol and a misalignment; `SIM_TRUTH`
+gives its exact motion, which `tests/sattrack_sim.py` reads to check pypogs' positions and to draw the simulated
+camera images. INDI's CCD simulator can follow it (its `ACTIVE_TELESCOPE`), drawing stars where it really points.
 
-Build it (needs `libindi-dev libnova-dev cmake`) and point openpogs at it:
+Build it (needs `libindi-dev libnova-dev cmake`; tested with INDI 2.2.5 from the INDI PPA) and point openpogs at it.
+The installation guide's *Trying INDI without hardware* walks through the whole setup.
 
     cmake -B build && cmake --build build      # in indi-sattrack-simulator
     export INDI_SATTRACK_SIM=$PWD/build/indi_sattrack_simulator

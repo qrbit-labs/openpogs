@@ -60,8 +60,8 @@ To try it without hardware, track a simulated satellite pass in the GUI (then cl
 
     python sim_pass.py
 
-``indi_GUI.py`` starts the GUI with INDI devices, and ``setupCLI_runGUI.py`` shows how to configure the hardware in
-code first.
+``indi_GUI.py`` starts the GUI with INDI devices (the installation guide shows how to try it with INDI's
+simulators), and ``setupCLI_runGUI.py`` shows how to configure the hardware in code first.
 
 The ``docs/`` folder has the full documentation: installation (including hardware drivers), the GUI guide, building
 the Focal Plane Assembly, and the API reference. The GUI and Focal Plane Assembly guides come from pypogs.

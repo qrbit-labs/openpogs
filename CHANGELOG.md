@@ -58,6 +58,9 @@ Check your scripts for these differences:
 - ARCHITECTURE.md, describing the inherited code and the changes. (KAN-13)
 - Examples `examples/sim_pass.py`, which sets up a simulated satellite pass and starts the GUI to track it without
   hardware, and `examples/indi_GUI.py`, which starts the GUI with INDI devices given by name. (KAN-18)
+- *Trying INDI without hardware* in the installation guide: installing INDI, building the SatTrack Mount Simulator
+  (now in the private repository qrbit-labs/indi-sattrack-simulator), running the GUI and the INDI tests with
+  INDI's simulators. (KAN-18)
 
 ### Changed
 

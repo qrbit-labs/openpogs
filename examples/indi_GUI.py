@@ -14,11 +14,14 @@ Each device is optional; add the others in the GUI's hardware windows (model ``i
 The mount needs an INDI driver whose TELESCOPE_TRACK_RATE sets signed axis rates; INDI's standard mount drivers
 can't do the continuous rate control that tracking needs (see the INDI section of ARCHITECTURE.md).
 
-To try it without hardware, use INDI's CCD simulator and the SatTrack Mount Simulator (built separately, see
-ARCHITECTURE.md)::
+To try it without hardware, use INDI's CCD simulator and the SatTrack Mount Simulator (built separately from
+qrbit-labs/indi-sattrack-simulator; see "Trying INDI without hardware" in docs/installation.rst)::
 
     indiserver indi_simulator_ccd /path/to/indi_sattrack_simulator
     python indi_GUI.py --coarse "CCD Simulator" --mount "SatTrack Mount Simulator" --location 37.98 23.73 100
+
+If indiserver stops with "bind: Address already in use", another INDI server is running: start this one with its
+own port and socket (indiserver -p 7625 -u /tmp/openpogs-indi.sock ...) and add --server localhost:7625.
 """
 import argparse
 import sys
