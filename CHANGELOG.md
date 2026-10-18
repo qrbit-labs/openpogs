@@ -1,0 +1,64 @@
+# Changelog
+
+OpenPOGS is a fork of ESA's [pypogs](https://github.com/esa/pypogs), taken from its `master` branch at commit
+`a0340bf` (11 March 2022). This file lists what has changed since then. [ARCHITECTURE.md](ARCHITECTURE.md) explains
+the design and the reasons in more detail.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There is no release yet; version
+numbers start with the first one. Each pull request adds its changes under **Unreleased**, with its Jira key.
+
+## Unreleased
+
+### Upgrading from pypogs
+
+Scripts and the GUI work as before: `pypogs.Mount`, `pypogs.Camera` and `pypogs.Receiver`, the models
+`celestron`, `ptgrey` and `ni_daq`, and their settings are unchanged (`tests/test_pypogs_equivalence.py` compares
+them with the original code). Check your scripts for these differences:
+
+- `pypogs/hardware.py` is now the package `pypogs/hardware/`. `from pypogs.hardware import Mount, Camera, Receiver`
+  still works; the drivers are in their own modules (`celestron.CelestronMount`, `ptgrey.PtGreyCamera`). The lists
+  of models are `Mount.supported_models()` and `Camera.supported_models()` instead of `_supported_models`
+  (`Receiver` is unchanged). (KAN-14)
+- Image timestamps are timezone-aware UTC `datetime`s; they were naive UTC. Comparing them with naive `datetime`s
+  raises TypeError. (KAN-14)
+- An unknown or missing mount or camera model raises ValueError; it was AssertionError, or an empty, unusable
+  device when no model was given. (KAN-14)
+- A mount that stops answering raises AssertionError from `get_alt_az()` and `is_moving`. Before, `get_alt_az()`
+  raised TypeError, which the alignment routine doesn't catch, and `is_moving` returned True, so waiting for a
+  move ran into its 120 s timeout. (KAN-14)
+- `max_rate` can't be set above the mount's `rate_limit` (Celestron: 4.55°/s). (KAN-14)
+- tetra3 is part of the repository instead of a git submodule, so `git submodule` commands aren't needed.
+  (KAN-13)
+- `requirements.txt` gives minimum versions instead of exact pins. (KAN-13)
+
+### Added
+
+- Common `Mount` and `Camera` interfaces (`pypogs/hardware/base.py`). A driver is a subclass in its own module,
+  registered by its model name; ARCHITECTURE.md lists what a driver implements. (KAN-14)
+- `Mount.rate_limit`: the fastest rate the driver allows. (KAN-14)
+- Simulated mount and camera, model `sim` (`SimMount`, `SimCamera`), to run pypogs and its GUI without hardware.
+  The camera draws the System's target and the tetra3 stars where the mount points, with motion blur, noise and
+  configurable errors (mount misalignment, TLE timing, camera offset). `attach(system)` connects them. (KAN-20)
+- `pypogs.sim`: sky and exposure simulation (satellite and star positions, image rendering) and a simulation clock
+  that can start at any time, e.g. at a satellite pass. It doesn't depend on the rest of pypogs. (KAN-20)
+- Tests, run with `python -m unittest discover -s tests -t .`: unit tests with fake Celestron and FLIR hardware,
+  comparisons with the original pypogs code, the simulator, and closed-loop tracking of a simulated pass. Scripts in
+  `tests/regression/` compare open-loop tracking with the original code and run the simulated pass. (KAN-14, KAN-20)
+- ARCHITECTURE.md, describing the inherited code and the changes. (KAN-13)
+
+### Changed
+
+- Celestron serial exchanges are serialised, so commands from the control loop and the GUI can't interleave on the
+  serial line. (KAN-14)
+- The GUI lists the mount's `zero_altitude` setting last instead of first. (KAN-14)
+- tetra3 is patched for numpy 1.24 and later and for current scipy. Tested on Python 3.14. (KAN-13)
+
+### Fixed
+
+- `set_rate_alt_az` checked the azimuth rate against the altitude limit; each axis is now checked against its own.
+  (KAN-14)
+- Rates above the Celestron's 16-bit limit wrapped around (4.6°/s became 0.01°/s); they are now clamped. (KAN-14)
+- `Mount(..., auto_init=False)` was ignored. (KAN-14)
+- `azi_limit = None` failed with AssertionError; it now clears the limits, as `alt_limit = None` did. (KAN-14)
+- Warnings from current Python and astropy (an invalid escape sequence in a docstring, astropy's deprecated
+  `in_units`). (KAN-13)
