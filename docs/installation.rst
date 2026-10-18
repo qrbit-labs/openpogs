@@ -3,150 +3,120 @@ Installation
 
 Getting Python
 --------------
-pypogs is written for Python 3.7 (and therefore runs on almost any platform) and should work with
-most modern Python 3 installations. However, it is strongly recommended to use a separate Python
-environment for pypogs to avoid issues with clashing or out-of-date requirments as well as keeping
-your environment clean. Therefore the preferred method of getting Python is by
-`downloading Miniconda for Python 3+ <https://docs.conda.io/en/latest/miniconda.html>`_. If you are
-on Windows you will be given the option to `add conda to PATH` during installation. If you do not
-select this option, the instructions (including running Python and pypogs) which refer to the
-terminal/CMD window will need to be carried out in the `Anaconda Prompt` instead.
+OpenPOGS is tested on Python 3.14. ``requirements.txt`` gives the minimum
+versions of the packages it needs. It is recommended to use a separate Python environment for OpenPOGS, to avoid
+clashing or out-of-date requirements and to keep your other environments clean. With the ``venv`` module that comes
+with Python::
 
-Now, open a terminal/CMD window and test that you have conda and python by typing::
+    python -m venv openpogs_env
 
-    conda
-    python
-    exit()
-    
-(On Windows you may be sent to the Windows Store to download Python on the second line. Do not do
-this, instead go to `Manage app execution aliases` in the Windows settings and disable the python
-and python3 aliases to use the version installed with miniconda.)
+and activate it each time you open a new terminal window, on Linux and macOS::
 
-Now ensure you are up to date::
+    source openpogs_env/bin/activate
 
-    conda update conda
-    
-You can now run any Python script by typing ``python script_name.py``.
+or on Windows::
 
-Create environment for pypogs
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Now create an environment specific for pypogs by::
+    openpogs_env\Scripts\activate
 
-    conda create --name pypogs_env python=3.7 pip
-    conda activate pypogs_env
-    
-You will need to activate the environment each time you restart the terminal/CMD window. (To go to
-your base environment type ``conda deactivate``.)
+A conda environment (``conda create --name openpogs_env python pip``, then ``conda activate openpogs_env``) works
+as well.
 
-Getting pypogs
---------------
-pypogs is not available on PIP/PyPI (the Python Package Index). Instead you need to get the software
-repository from GitHub and place it in the directory where you wish to use it. (I.e. as a folder
-next to the Python project you are writing, or alone if you will just use the provided Graphical
-User Interface).
+Getting OpenPOGS
+----------------
+OpenPOGS is not available on PyPI (the Python Package Index). Get the repository from GitHub with Git (see
+`installing Git <https://git-scm.com/downloads>`_) and place it where you wish to use it, for example as a folder
+next to the Python project you are writing, or alone if you will just use the Graphical User Interface::
 
-The quick way
-^^^^^^^^^^^^^
-Go to `the GitHub repository <https://github.com/esa/pypogs>`_, click `Clone or Download` and
-`Download ZIP` and extract the pypogs directory to where you want to use it. You will notice that
-the `pypogs/tetra3` directory is empty (thus pypogs will not work). Therefore also follow the link
-to tetra3 in the GitHub repository, download it the same way and place the contents in the
-`pypogs/tetra3` directory.
+    git clone https://github.com/qrbit-labs/openpogs.git
+    cd openpogs
 
-The good way
-^^^^^^^^^^^^
-To be able to easily download and contribute updates to pypogs you should install Git. Follow the
-instructions for your platform `over here <https://git-scm.com/downloads>`_.
+The default branch is ``main``. tetra3, the plate solver used for star alignment, is included in the repository
+(``tetra3/``), so no submodules or separate downloads are needed. To update later, type::
 
-Now open a terminal/CMD window in the directory where you wish to use pypogs and clone the
-GitHib repository::
+    git pull
 
-    git clone --recurse-submodules "https://github.com/esa/pypogs.git"
-    
-You should see the `pypogs` directory created for you with all neccessary files, including that the
-`pypogs/tetra3` directory Check the status of your repository by typing::
+Changes to tetra3 are made in this repository: the copy here is a pinned version patched for current numpy and
+scipy.
 
-    cd pypogs
-    git status
-    
-which should tell you that you are on the branch "master" and are up to date with the origin (which
-is the GitHub version of pypogs).
+The Python package is still called ``pypogs``: scripts use ``import pypogs``.
 
-If you find that `pypogs/tetra3` is empty (due to cloning without recursion), get it by::
-
-    git submodule update --init
-
-If a new update has come to GitHub you can update yourself by
-typing::
-
-    git pull --recurse-submodules
-
-If you wish to contribute (please do!) and are not familiar with Git and GitHub, start by creating
-a user on GitHub and setting you username and email::
-
-    git config --global user.name "your_username_here"
-    git config --global user.email "email@domain.com"
-
-You will now also be able to push proposed changes to the software. There are many good resources
-for learning about Git, `the documentation <https://git-scm.com/doc>`_ which includes the reference,
-a free book on Git, and introductory videos is a good place to start. Note that if you contribute
-to tetra3 you should push those changes to <https://github.com/esa/tetra3.git>.
-
-Installing pypogs
------------------
-To install the requirements open a terminal/CMD window in the pypogs directory and run::
+Installing OpenPOGS
+-------------------
+In the ``openpogs`` directory, with your environment activated, install the requirements::
 
     pip install -r requirements.txt
-    
-to install all requirements. Test that everything works by running an example::
+
+Test that everything works by running the unit tests (about a minute and a half, no hardware needed)::
+
+    python -m unittest discover -s tests -t .
+
+and start the Graphical User Interface with::
 
     cd examples
     python run_pypogsGUI.py
-    
-which should create an instace of pypogs and open the Graphical User Interface for you.
 
 Adding hardware support
 -----------------------
-To connect hardware devices you need to download and install both drivers and Python packages for
-the respective device.
+To connect hardware devices you need to install the drivers and Python packages for each device. The models are
+listed by ``pypogs.Mount.supported_models()`` and ``pypogs.Camera.supported_models()``.
 
-Missing support for your hardware? `File an issue <https://github.com/esa/pypogs/issues>`_ and we
-will work together to expand pypogs hardware support!
+Missing support for your hardware? `File an issue <https://github.com/qrbit-labs/openpogs/issues>`_.
 
 Mount: Celestron, Orion, or SkyWatcher
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Use `model='celestron'` in pypogs. No extra drivers or packages are neccessary.
+Use ``model='celestron'``. The mount is controlled through its hand controller with the NexStar serial protocol;
+pyserial (in ``requirements.txt``) is all that's needed. The identity is the serial port, e.g. ``'COM3'`` or
+``'/dev/ttyUSB0'``, or a number to pick one of the available ports (``0`` for the first).
 
 Camera: FLIR/PointGrey
 ^^^^^^^^^^^^^^^^^^^^^^
-Use `model='ptgrey'` in pypogs. You will need both the `FLIR Spinnaker` drivers and the `pyspin`
-Python package. How to install:
-	
-    1. Go to `FLIR's Spinnaker page <https://www.flir.com/products/spinnaker-sdk/>`_, and click
-       `Download Now` to go to their "download box". Download 
-       `Latest Spinnaker Full SDK/SpinnakerSDK_FULL_{...}.exe` for your system
-       (most likely Windows x64), and `Latest Python Spinnaker/spinnaker_python-{....}.zip`. Take 
-       note that the python .zip should say `cp37` (for Python 3.7) and `amd64` for x64 system or
-       `win32` for x86 system (matching the SpinnakerSDK you downloaded previously).  
-    2. Run the Spinnaker SDK installer, "Camera Evaluation" mode is sufficient for our needs.
+Use ``model='ptgrey'``. You will need both the FLIR Spinnaker drivers and the PySpin Python package. How to install:
+
+    1. Go to `FLIR's Spinnaker page <https://www.flir.com/products/spinnaker-sdk/>`_ and download the Spinnaker
+       SDK for your system, and the Spinnaker Python package (``spinnaker_python-{...}``) for your Python version
+       and system. FLIR publishes PySpin only for some Python versions: if there is none for yours, create your
+       environment with a Python version that FLIR supports.
+    2. Run the Spinnaker SDK installer; "Camera Evaluation" mode is sufficient.
     3. Run the newly installed SpinView program and make sure your camera(s) work as expected.
-    4. Extract the contents of the spinnaker_python .zip archive.
-    5. Open a terminal/CMD window (or Anaconda Prompt); activate your pypogs_env environment. Go to
-       the extracted .zip archive, where the file `spinnaker_python-{...}.whl` is located.
-    6. Install the package by::
-           
+    4. Extract the Spinnaker Python archive.
+    5. With your environment activated, go to the extracted archive, where the file ``spinnaker_python-{...}.whl``
+       is, and install it::
+
            pip install spinnaker_python-{...}.whl
-	
-You should now be ready to load and use your FLIR/PointGrey camera! Try running the GUI and add the
-camera with model `ptgrey` and the serial number printed on the camera (and shown in SpinView).
+
+You should now be ready to use your FLIR/PointGrey camera. Run the GUI and add the camera with model ``ptgrey`` and
+the serial number printed on the camera (and shown in SpinView).
+
+INDI cameras and mounts
+^^^^^^^^^^^^^^^^^^^^^^^
+Use ``model='indi'`` for devices controlled through an `INDI <https://www.indilib.org>`_ server. Install INDI and the
+driver for your device (on Debian and Ubuntu, ``indiserver`` is in the ``indi-bin`` package; drivers such as
+``indi_asi_ccd`` for ZWO cameras come in their own packages). Start the server with the device's driver first, e.g.::
+
+    indiserver indi_asi_ccd
+
+The identity is the INDI device name, optionally followed by the server: ``'ZWO CCD ASI662MC'`` or
+``'ZWO CCD ASI662MC@localhost:7624'`` (the default server is ``localhost:7624``). No extra Python packages are
+needed.
+
+Cameras work with INDI CCD drivers (ZWO, QHY, …). Mounts need a driver whose ``TELESCOPE_TRACK_RATE`` sets signed
+axis rates; INDI's standard mount drivers can't do the continuous rate control that tracking needs. See the *INDI*
+section of ``ARCHITECTURE.md`` for details and for how to test with INDI's simulators.
+
+Simulated mount and cameras
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Use ``model='sim'`` to try OpenPOGS without hardware: a simulated mount (any identity) and cameras (identity
+``'coarse'``, ``'fine'`` or ``'star'``) that draw the target satellite and the stars where the mount points. No extra
+packages are needed. The cameras are connected to the System's mount, location and target with
+``pypogs.hardware.simulated.attach(system)``, and a pass is flown at any time with the simulation clock, so this is
+done from a script: see ``tests/regression/closed_loop_sim.py`` and the *Simulator* section of ``ARCHITECTURE.md``.
 
 Receiver: National Instruments DAQ
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Use `model='ni_daq'` in pypogs. Yoy will need both the `NI DAQmx` drivers and the `nidaqmx` Python
-package.
-
-TODO: Detailed steps.
+Use ``model='ni_daq'``. You will need both the NI-DAQmx drivers from National Instruments and the ``nidaqmx`` Python
+package (``pip install nidaqmx``). The identity is ``'device/input'``, e.g. ``'Dev1/ai1'`` for analog input 1 of
+device Dev1; only differential input is supported.
 
 If problems arise
 -----------------
-Please get in touch by `filing an issue <https://github.com/esa/pypogs/issues>`_.
+Please get in touch by `filing an issue <https://github.com/qrbit-labs/openpogs/issues>`_.

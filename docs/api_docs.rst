@@ -2,8 +2,8 @@ API reference
 =============
 
 This reference is auto-generated from the source code in the
-`pypogs GitHub repository <https://github.com/esa/pypogs>`_. General instructions are avilable at
-the `pypogs ReadTheDocs website <https://pypogs.readthedocs.io/en/latest/>`_.
+`OpenPOGS GitHub repository <https://github.com/qrbit-labs/openpogs>`_. The Python package is called ``pypogs``.
+Installation and use of the GUI are described in the other pages of this documentation.
 
 .. automodule:: pypogs.system
 .. autoclass:: pypogs.System
@@ -45,9 +45,9 @@ Drivers
 .. autofunction:: pypogs.hardware.simulated.attach
 .. automodule:: pypogs.hardware.indi
 .. autoclass:: pypogs.hardware.indi.IndiCamera
-   :members: exposure_time_limit, gain, bayer_bin, decode, indi_client
+   :members: exposure_time_limit, gain, decode, indi_client
 .. autoclass:: pypogs.hardware.indi.IndiMount
-   :members: position_source, reversals, indi_client
+   :members: position_source, indi_client
 .. automodule:: pypogs.hardware.indi_client
    :members: IndiClient, Vector, IndiError
 

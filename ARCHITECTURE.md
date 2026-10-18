@@ -1,7 +1,8 @@
-# OpenPOGS architecture (baseline)
+# OpenPOGS architecture
 
-This describes the code inherited from ESA's pypogs (the `main` branch, released March 2022), with the baseline
-work of KAN-13 and the hardware abstraction layer of KAN-14.
+This describes the code inherited from ESA's pypogs (the `master` branch at commit `a0340bf`, March 2022) and the
+work on it since: the baseline (KAN-13), the hardware abstraction layer (KAN-14), the simulator (KAN-20), INDI
+support (KAN-15) and the INDI mount simulator (KAN-24).
 [CHANGELOG.md](CHANGELOG.md) lists every change from pypogs, including what may need changing in existing scripts.
 
 ## Repository layout
@@ -10,12 +11,12 @@ work of KAN-13 and the hardware abstraction layer of KAN-14.
 |---|---|---|
 | `pypogs/system.py` | ~1,900 | `System` (the top-level object), `Alignment` (location and mount orientation), `Target` (TLE or RA/Dec target) |
 | `pypogs/tracking.py` | ~3,200 | `ControlLoopThread` (the closed-loop controller), `TrackingThread` (one per camera), `SpotTracker` (finds and follows the spot in images) |
-| `pypogs/hardware/` | ~2,500 | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
-| `pypogs/sim/` | ~500 | Sky and camera simulation, see [Simulator](#simulator) |
+| `pypogs/hardware/` | ~3,600 | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
+| `pypogs/sim/` | ~400 | Sky and camera simulation, see [Simulator](#simulator) |
 | `pypogs/gui.py` | ~1,800 | The Tkinter GUI (`GUI` and its frames) |
 | `tetra3/` | ~1,350 | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | | `run_pypogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI) |
-| `docs/` | | Sphinx documentation from pypogs (installation, optics build, GUI guide, API) |
+| `docs/` | | Sphinx documentation: installation and API reference (updated for OpenPOGS), optics build and GUI guide (from pypogs) |
 
 ## How the pieces fit
 
@@ -53,14 +54,20 @@ work of KAN-13 and the hardware abstraction layer of KAN-14.
 | Camera | `ptgrey` | FLIR / Point Grey machine-vision cameras (tested: Blackfly S BFS-U3-31S4M) | Spinnaker SDK + PySpin (proprietary, installed by the user) |
 | Mount | `celestron` | Celestron, Orion, SkyWatcher via the NexStar serial protocol (tested: Celestron CPC800) | pyserial |
 | Receiver | `ni_daq` | National Instruments DAQ cards (tested: USB-6211) | NI-DAQmx + nidaqmx (proprietary, installed by the user) |
+| Camera | `indi` | Any INDI CCD driver (so far measured with INDI's CCD simulator, see [INDI](#indi)) | indiserver and the device's INDI driver |
+| Mount | `indi` | INDI mount drivers with signed axis rates through `TELESCOPE_TRACK_RATE` (see [INDI](#indi)) | indiserver and the device's INDI driver |
+| Mount, Camera | `sim` | Simulated mount and cameras (see [Simulator](#simulator)) | Nothing extra |
+
+The `ptgrey`, `celestron` and `ni_daq` hardware was tested by ESA with pypogs; OpenPOGS hasn't been tested on real
+hardware yet (KAN-17).
 
 In pypogs each class selected the model with `if self._model == ...` branches inside its methods. Since KAN-14
 each model is a separate driver class (see below).
 
 ## What the rest of the code uses from the devices
 
-This is the de facto interface that a new backend (INDI, Alpaca) must provide. It was found by searching
-`system.py`, `tracking.py` and `gui.py` for every use of a device.
+This is the de facto interface that a backend (such as INDI, or Alpaca in KAN-16) must provide. It was found by
+searching `system.py`, `tracking.py` and `gui.py` for every use of a device.
 
 **Mount** (`hardware.Mount`)
 
@@ -151,13 +158,14 @@ A camera driver delivers each image by calling `self._new_image(image, timestamp
 ### Changes in behaviour
 
 Everything else behaves as in pypogs (see [Testing](#testing)). These changes are deliberate, and each is tested in
-`TestIntendedDifferences` (`tests/test_pypogs_equivalence.py`):
+`TestIntendedDifferences` (`tests/test_pypogs_equivalence.py`), except the Celestron serial lock, which has no test
+yet:
 
 - `set_rate_alt_az` checked the azimuth rate against the altitude limit; each axis is now checked against its own.
 - `Mount(..., auto_init=False)` was ignored; it's now respected.
 - `azi_limit = None` failed with AssertionError; it now clears the limits (as `alt_limit = None` already did).
 - `max_rate` could be set above the Celestron's 16-bit limit, and faster rates then wrapped around (4.6°/s became
-  0.01°/s). `max_rate` can no longer exceed `rate_limit`.
+  about 0.05°/s). `max_rate` can no longer exceed `rate_limit`.
 - When the mount stopped answering, `get_alt_az()` failed with TypeError (which the alignment routine doesn't catch)
   and `is_moving` returned True, so waiting for a move ran into its 120 s timeout. Both now raise AssertionError.
 - Celestron serial exchanges are serialised with a lock, so commands from the control loop and the GUI can't
@@ -166,17 +174,20 @@ Everything else behaves as in pypogs (see [Testing](#testing)). These changes ar
 - Image timestamps are timezone-aware UTC (were naive UTC).
 - The GUI lists the mount's `zero_altitude` setting last instead of first.
 
-### Open questions (for KAN-15, KAN-16 and field testing)
+### Open questions (for KAN-16 and field testing)
 
-- **What INDI and Alpaca report as position.** pypogs wants the gimbal's own axis angles and does its own
-  alignment. Alpaca and INDI report alt/az or RA/Dec computed with the mount's own model. For an alt-az mount
-  without a pointing model these are close to the axis angles; for equatorial mounts the driver will have to
-  convert RA/Dec to hour angle/Dec.
+KAN-15 answered these for INDI (see [INDI](#indi)): `IndiMount` takes positions from `MOUNT_AXES`,
+`HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD`, `IndiCamera` timestamps are `DATE-OBS` plus half the exposure, and the
+rate limit comes from the `TELESCOPE_TRACK_RATE` limits. Still open:
+
+- **What Alpaca reports as position.** pypogs wants the gimbal's own axis angles and does its own alignment.
+  Alpaca reports alt/az or RA/Dec computed with the mount's own model. For an alt-az mount without a pointing model
+  these are close to the axis angles; for equatorial mounts the driver will have to convert RA/Dec to hour
+  angle/Dec.
 - **Equatorial mounts**: check pypogs' alignment maths with a tilted (equatorial) mount frame, in simulation first.
-- **Timestamps**: a camera with hardware timestamps (or a known exposure start) should report mid-exposure; check
-  what INDI and Alpaca give.
-- **Rate limits for INDI/Alpaca**: Alpaca reports `AxisRates`; INDI has no standard property, so it may need to be
-  set per mount.
+- **Timestamps**: check what Alpaca cameras give; a camera with hardware timestamps (or a known exposure start)
+  should report mid-exposure.
+- **Rate limits for Alpaca**: Alpaca reports `AxisRates`.
 
 ## Simulator
 
@@ -194,10 +205,11 @@ KAN-20 added a simulator so that closed-loop satellite tracking can be tested wi
 **SimMount** moves at exactly the commanded rates (no acceleration limit, 6°/s maximum) and remembers its path, so
 the camera can draw exactly what it saw during each exposure.
 
-**SimCamera** has presets `coarse` (1280×960, 40.6″/px, 14.4°×10.8°) and `fine` (1920×1080, 0.6″/px,
-19′×11′). Each frame covers *t* to *t* + exposure on the simulation clock and is delivered with the mid-exposure
-timestamp. It draws the System's target (`attach(system)`) and the tetra3 stars where the mount points. Coarse frames
-take about 55 ms to draw and full fine frames about 80 ms; a smaller `size_readout` is faster.
+**SimCamera** has presets `coarse` (1280×960, 40.6″/px, 14.4°×10.8°), `fine` (1920×1080, 0.6″/px,
+19′×11′) and `star` (the same as `coarse`). Each frame covers *t* to *t* + exposure on the simulation clock and
+is delivered with the mid-exposure timestamp. It draws the System's target (`attach(system)`) and the tetra3 stars
+where the mount points. Coarse frames take about 55 ms to draw and full fine frames about 80 ms; a smaller
+`size_readout` is faster.
 
 **Deliberate errors** for testing acquisition and the controllers: `SimMount.sky_offset` (alignment error),
 `SimCamera.boresight_offset` (camera not parallel to the mount axis), `SimCamera.tle_time_offset` (satellite ahead
@@ -213,13 +225,14 @@ field), and use from the GUI without a script.
 ### What the simulator showed
 
 `tests/regression/closed_loop_sim.py` tracks a 58° pass with a misaligned mount (180″, −360″), the satellite 0.2 s
-ahead of its TLE and the fine camera 25″ off the mount axis:
+ahead of its TLE and the fine camera 25″ off the mount axis. The control loop runs on the real clock, so the times
+vary a little from run to run:
 
 | Time | Mode | True fine-camera error |
 |---|---|---|
 | 0 s | OL (open loop) | ~730″ (the deliberate errors) |
-| 7.8 s | CCL (coarse camera) | down to ~60″ |
-| 17.3 s | FCL (fine camera) | median 7″, final 5″ |
+| ~7.6–8 s | CCL (coarse camera) | down to ~60″ |
+| ~17.3–17.9 s | FCL (fine camera) | median 7″, final 5″ |
 
 On the coarse camera the stars streak (about 8 px: 1.6°/s in azimuth is 0.85°/s on the sky at 58°) while the satellite stays round, which is what lets
 pypogs' shape filter pick it out. With pypogs' default gains, fine tracking lags by 5–8″ near culmination, where
@@ -258,8 +271,8 @@ polling period):
 | 1280×1024 | 10 ms | 1.5 | 152 ms (the simulator draws catalogue stars slowly) |
 
 The simulator's own limits: its fast mode stalls at its 10 ms minimum exposure, and its `POLLING_PERIOD` (default
-1 s) delays single exposures. The real cameras (ASI662MC, ASI120 Mini, QHY) still need measuring with the same script
-(KAN-15 check):
+1 s) delays single exposures. The real cameras (ASI662MC, ASI120 Mini, QHY) still need measuring with the same
+script, as part of testing on real hardware (KAN-17):
 
     indiserver indi_asi_ccd &
     python tests/regression/indi_camera_rates.py "ZWO CCD ASI662MC" --exposures 1,10,50
@@ -285,7 +298,8 @@ extrapolated with the commanded rates between the driver's updates, which may co
 limit comes from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
 
 `closed_loop_sim.py --mount indi` runs the closed-loop pass with pypogs driving the fake axis-rate INDI mount through
-`IndiMount` (positions reported every 0.5 s, reversals refused while tracking). It performs like `SimMount`:
+`IndiMount` (positions reported every 0.5 s, reversals refused while tracking). It performs like `SimMount` (one run
+each; times vary a little between runs):
 
 | Mount | Coarse camera from | Fine camera from | Final true error |
 |---|---|---|---|
@@ -328,7 +342,9 @@ speeds up from standstill to the satellite's 1.6°/s; the cameras still find the
 
 ## Testing
 
-Run all unit tests with `python -m unittest discover -s tests -t .` (about 5 s, no hardware needed).
+Run all unit tests with `python -m unittest discover -s tests -t .` (about 1.5 minutes, no hardware needed). Most of
+the time is the INDI tests, two of which wait out 10 s timeouts; the mount, camera and equivalence tests take about
+5 s. The SatTrack Mount Simulator tests run only with `INDI_SATTRACK_SIM` set (about 17 s more).
 
 | Test | What it checks |
 |---|---|
@@ -337,7 +353,7 @@ Run all unit tests with `python -m unittest discover -s tests -t .` (about 5 s, 
 | `tests/test_pypogs_equivalence.py` | **Old vs new**: each scenario runs through pypogs' original `hardware.py` (read from git at the KAN-13 baseline) and the new drivers, against the same simulated hardware |
 | `tests/regression/compare_open_loop.py` | **Old vs new, whole system**: open-loop tracking of simulated satellite passes (about 1.5 minutes, run by hand) |
 | `tests/test_simulator.py` | The simulator: geometry, flux, motion blur (the KAN-20 streak cases), noise, sky positions vs pypogs and astropy, the simulated mount and camera, and that pypogs' tracker reads the images with the right signs |
-| `tests/test_indi.py` | The INDI client and drivers against a fake INDI server (`tests/fake_indi.py`), against INDI's own simulators when installed, and `IndiMount` against the SatTrack Mount Simulator when `INDI_SATTRACK_SIM` is set |
+| `tests/test_indi.py` | The INDI client and drivers against a fake INDI server (`tests/fake_indi.py`), against INDI's own simulators when installed (`indiserver`, `indi_simulator_ccd` and `indi_simulator_telescope` on the `PATH`), and `IndiMount` against the SatTrack Mount Simulator when `INDI_SATTRACK_SIM` is set |
 | `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand). `--mount indi` drives the mount through `IndiMount` and the fake INDI mount, `--mount indi-server` through indiserver and the SatTrack Mount Simulator |
 
 **`test_pypogs_equivalence.py`** compares everything observable. For the mount, that's every byte sent, the final
@@ -368,6 +384,10 @@ simulated camera driver, so `closed_loop_sim.py` only runs the current code).
 
 ## Not merged from ESA
 
-ESA's repository has unmerged work, kept in this repository as the branch `pypogs/hw_ascom`: hardware split into
-separate files, native ZWO ASI camera support (`zwoasi`), an iOptron AZ Mount Pro driver, frame-rate measurement
-and a newer tetra3. Despite its name it contains no ASCOM code. Useful parts can be taken from it deliberately.
+ESA's repository has unmerged work, kept in this repository as two branches. Useful parts can be taken from them
+deliberately.
+
+- `pypogs/hw_ascom`: hardware split into separate files, native ZWO ASI camera support (`zwoasi`), an iOptron AZ
+  Mount Pro driver, frame-rate measurement and a newer tetra3. Despite its name it contains no ASCOM code.
+- `pypogs/tetra3_update`: a `System.tetra3_parameters` property to set the plate-solving parameters (by default
+  the star camera's field of view from its plate scale, with a 10% maximum error).

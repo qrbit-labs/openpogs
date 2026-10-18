@@ -27,8 +27,9 @@ Hardware is loaded and settings are controlled here. Clicking `Mount` will open 
 .. image:: ./Figures/GUI_add_mount.png
    :target: _images/GUI_add_mount.png
    
-Here, type the `Model` and `Identity` appropriate for the hardware device you want to add. See the
-API documentation for specific allowed values. Clicking `Add` will connect to the device.
+Here, type the `Model` and `Identity` appropriate for the hardware device you want to add, and
+optionally a `Name`. The installation page lists the models (``celestron``, ``ptgrey``, ``indi``,
+``sim``, ...) and their identities. Clicking `Add` will connect to the device.
 
 You should now see two things: 1) the `Mount` button in the main window says `Ready` and gets a 
 green border; 2) the window changes to this:
@@ -36,8 +37,9 @@ green border; 2) the window changes to this:
 .. image:: ./Figures/GUI_mount_settings.png
    :target: _images/GUI_mount_settings.png
    
-Where you can now change the hardware settings. For the mount these are typically just left to 
-default.
+Where you can now change the hardware settings. For the mount these are typically just left to
+default. (This screenshot is from pypogs: OpenPOGS lists the Celestron's `zero_altitude` setting
+last instead of first.)
 
 The cameras are added similarily, with one important distinction. When adding either coarse or star
 camera a checkbox labelled `Link Star and Coarse` appears. Check this box if you are using the same
@@ -91,7 +93,7 @@ Clicking `Set Alignment` opens this window:
    
 Here, you may click `Do auto-align` to do the star-camera based auto alignment procedure (takes c.
 3min 15s). If you have physically aligned your telescope to the traditional ENU coordinates you may
-instead click `EastNorthUp`. The text in the main window should change to read "Is Aligned" when
+instead click `EastNorthUp`. The text in the main window should change to read "Is aligned" when
 finished. (`Load from file` is not yet implemented.)
 
 Target
@@ -149,8 +151,8 @@ this:
 
 The top right corner allows the live view to be zoomed in.
 
-The first row below the live view controls what is displayed. The checkboxes `None`, `Star`, 
-`Coarse`, and `Fine` show the corresponding camera. *The chosen camera also determines which tracker
+The first row below the live view controls what is displayed. The options `None`, `Star (OL)`,
+`Coarse (CCL)`, and `Fine (FCL)` show the corresponding camera. *The chosen camera also determines which tracker
 is controlled when interacting.* `Max Value` sets the scaling of the live view (the value which is
 mapped to white), it may also be set to `Auto`. `Annotate` selects if the tracking overlay is shown
 on the live view.
