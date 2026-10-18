@@ -117,7 +117,8 @@ Trying INDI without hardware
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 INDI's CCD simulator and the SatTrack Mount Simulator (an INDI driver of an alt-az mount with signed axis rates,
 kept in the private repository `qrbit-labs/indi-sattrack-simulator
-<https://github.com/qrbit-labs/indi-sattrack-simulator>`_) stand in for a camera and a mount. On Ubuntu:
+<https://github.com/qrbit-labs/indi-sattrack-simulator>`_) stand in for a camera and a mount. On Ubuntu, starting
+in the folder that contains ``openpogs`` (``cd ..`` from inside it):
 
 1. Install INDI 2 with its simulators and development files. OpenPOGS is tested with INDI 2.2.5 from the INDI
    project's PPA; the older INDI in Ubuntu's own archive hasn't been tried::

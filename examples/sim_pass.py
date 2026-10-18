@@ -7,9 +7,11 @@ over Athens. Run this script, then click Start Tracking in the GUI. Select Coars
 view to watch the cameras, and the Status panel to follow the mode: open loop (OL), then coarse camera (CCL), then
 fine camera (FCL).
 
-The simulation clock starts WAIT seconds before the pass and runs at real speed. Tracking waits for the pass if you
-click Start Tracking early; if you click later, it starts from that point of the pass. The pass lasts DURATION
-seconds around its culmination (58 degrees). To run it again, restart the script.
+The simulation clock starts WAIT seconds before the pass and runs at real speed, and the mount starts pointing at
+the start of the pass. Click Start Tracking within WAIT seconds: tracking then waits for the pass. If you click
+during the pass, the mount first slews to the satellite and tracking starts from there, with a larger error at
+first; after the end of the pass there is nothing left to track. The pass lasts DURATION seconds around its
+culmination (58 degrees). To run it again, restart the script.
 
 So that the cameras have something to correct, the mount is misaligned, the satellite runs ahead of its TLE and
 the fine camera is off the mount axis (see ERRORS; set them to zero for a perfect system). See the Simulator section
@@ -18,7 +20,7 @@ of ARCHITECTURE.md for what the simulation includes.
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-sys.path.append(str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from astropy.time import Time
 
@@ -66,4 +68,4 @@ with clock.patch_astropy():  # pypogs uses the simulation clock too
         pypogs.GUI(system, 500)
     finally:
         system.deinitialize()
-clock.reset()
+        clock.reset()

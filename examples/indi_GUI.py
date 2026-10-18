@@ -26,12 +26,12 @@ own port and socket (indiserver -p 7625 -u /tmp/openpogs-indi.sock ...) and add 
 import argparse
 import sys
 from pathlib import Path
-sys.path.append(str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pypogs
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument('--server', default='localhost:7624', help='INDI server host:port (default localhost:7624)')
+parser.add_argument('--server', help='INDI server host:port (default localhost:7624)')
 parser.add_argument('--mount', help='INDI device name of the mount')
 parser.add_argument('--coarse', help='INDI device name of the coarse camera (also used as the star camera)')
 parser.add_argument('--fine', help='INDI device name of the fine camera')
@@ -39,17 +39,27 @@ parser.add_argument('--location', nargs=3, type=float, metavar=('LAT', 'LON', 'H
                     help='latitude and longitude (degrees) and height (m) of the telescope')
 args = parser.parse_args()
 
+
+def add(add_device, name):
+    """Add an INDI device; if it can't be reached, say so and leave it for the GUI's hardware window."""
+    identity = name if args.server is None else '{}@{}'.format(name, args.server)
+    try:
+        return add_device(model='indi', identity=identity)
+    except Exception as err:
+        print('Could not connect to {!r}: {}. Add it in the GUI once the INDI server and device are '
+              'available.'.format(identity, err))
+
+
 system = pypogs.System()
 try:
     if args.location:
         system.alignment.set_location_lat_lon(*args.location)
     if args.mount:
-        system.add_mount(model='indi', identity='{}@{}'.format(args.mount, args.server))
-    if args.coarse:
-        system.add_coarse_camera(model='indi', identity='{}@{}'.format(args.coarse, args.server))
+        add(system.add_mount, args.mount)
+    if args.coarse and add(system.add_coarse_camera, args.coarse):
         system.add_star_camera_from_coarse()
     if args.fine:
-        system.add_fine_camera(model='indi', identity='{}@{}'.format(args.fine, args.server))
+        add(system.add_fine_camera, args.fine)
 
     pypogs.GUI(system, 500)
 finally:

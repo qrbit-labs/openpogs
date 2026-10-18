@@ -7,7 +7,7 @@ are saved in the folder saved_images next to this script.
 """
 import sys
 from pathlib import Path
-sys.path.append(str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pypogs
 
@@ -92,7 +92,5 @@ try:
     system.control_loop_thread.CTFSP_disable_after_goal_update = True
 
     pypogs.GUI(system, 500)
-except Exception:
-    raise
 finally:
     system.deinitialize()
