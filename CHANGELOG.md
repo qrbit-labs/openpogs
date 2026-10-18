@@ -61,6 +61,8 @@ Check your scripts for these differences:
 - *Trying INDI without hardware* in the installation guide: installing INDI, building the SatTrack Mount Simulator
   (now in the private repository qrbit-labs/indi-sattrack-simulator), running the GUI and the INDI tests with
   INDI's simulators. (KAN-18)
+- An optional step in *Trying INDI without hardware*: watching the mount in KStars, as a second INDI client, while
+  OpenPOGS drives it. (KAN-18)
 
 ### Changed
 
