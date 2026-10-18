@@ -291,6 +291,40 @@ limit comes from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
 |---|---|---|---|
 | `SimMount` | 8.0 s | 17.9 s | 5.1″ |
 | `IndiMount` + fake INDI mount | 8.0 s | 17.4 s | 4.8″ |
+| `IndiMount` + indiserver + SatTrack Mount Simulator | 7.6 s | 17.1 s | 4.8″ |
+| the same, 2°/s² acceleration and 50 ms command delay | 10.0 s | 19.9 s | 6.0″ |
+
+### INDI mount simulator (KAN-24)
+
+The **SatTrack Mount Simulator** is a C++ INDI driver (`indi_sattrack_simulator`, kept in its own repository
+`indi-sattrack-simulator`, not yet published) that simulates an alt-az mount with the interface `IndiMount` expects:
+signed axis rates through `TELESCOPE_TRACK_RATE` in custom tracking mode, positions in `HORIZONTAL_COORD` every
+second. It is built on INDI's `INDI::Telescope` base class, like the modified Celestron driver will be, so pypogs is
+tested against INDI's own behaviour (refusing reversals while tracking, property states) through a real
+`indiserver`. Its `SIM_SETTINGS` add an acceleration limit, a delay before rate commands take effect, the 0.25″/s
+rate step of the NexStar protocol and a misalignment; `SIM_TRUTH` gives its exact motion, which
+`tests/sattrack_sim.py` reads to check pypogs' positions and to draw the simulated camera images. INDI's CCD
+simulator can follow it (its `ACTIVE_TELESCOPE`), drawing stars where it really points.
+
+Build it (needs `libindi-dev libnova-dev cmake`) and point openpogs at it:
+
+    cmake -B build && cmake --build build      # in indi-sattrack-simulator
+    export INDI_SATTRACK_SIM=$PWD/build/indi_sattrack_simulator
+    python -m unittest tests.test_indi.TestSatTrackSimulator     # in openpogs
+    python tests/regression/closed_loop_sim.py --mount indi-server [--acceleration 2 --rate-delay 50]
+
+What it found in `IndiMount` and the INDI client (fixed):
+
+- **40 ms per command.** indiserver sends its answers in several small writes without `TCP_NODELAY`; with the
+  client's delayed TCP acknowledgements, each answer waited 40 ms. A rate command took 42 ms and a reversal 130 ms.
+  The client now acknowledges at once (`TCP_QUICKACK`, Linux): 1.1 ms per rate command, 3.3 ms per reversal. Camera
+  images were not affected (same latency with and without).
+- **Position during a reversal.** While tracking is switched off to reverse a rate, the mount stops; the position
+  extrapolation now knows this. With reversals every 0.5 s at 1°/s, the worst position error went from 450″ to 7″
+  (it lasted until the next position report).
+
+With acceleration limited to 2°/s², the open-loop error briefly reaches about 1400″ at the start, while the mount
+speeds up from standstill to the satellite's 1.6°/s; the cameras still find the satellite.
 
 ## Testing
 
@@ -303,8 +337,8 @@ Run all unit tests with `python -m unittest discover -s tests -t .` (about 5 s, 
 | `tests/test_pypogs_equivalence.py` | **Old vs new**: each scenario runs through pypogs' original `hardware.py` (read from git at the KAN-13 baseline) and the new drivers, against the same simulated hardware |
 | `tests/regression/compare_open_loop.py` | **Old vs new, whole system**: open-loop tracking of simulated satellite passes (about 1.5 minutes, run by hand) |
 | `tests/test_simulator.py` | The simulator: geometry, flux, motion blur (the KAN-20 streak cases), noise, sky positions vs pypogs and astropy, the simulated mount and camera, and that pypogs' tracker reads the images with the right signs |
-| `tests/test_indi.py` | The INDI client and drivers against a fake INDI server (`tests/fake_indi.py`), and against INDI's own simulators when installed |
-| `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand). `--mount indi` drives the mount through `IndiMount` and the fake INDI mount |
+| `tests/test_indi.py` | The INDI client and drivers against a fake INDI server (`tests/fake_indi.py`), against INDI's own simulators when installed, and `IndiMount` against the SatTrack Mount Simulator when `INDI_SATTRACK_SIM` is set |
+| `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand). `--mount indi` drives the mount through `IndiMount` and the fake INDI mount, `--mount indi-server` through indiserver and the SatTrack Mount Simulator |
 
 **`test_pypogs_equivalence.py`** compares everything observable. For the mount, that's every byte sent, the final
 position and rates, and the result or exception of every call (connect, positions, rates, gotos, rate-controlled

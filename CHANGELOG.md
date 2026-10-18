@@ -47,6 +47,8 @@ them with the original code). Check your scripts for these differences:
   Celestron driver; INDI's standard drivers and its telescope simulator can't do continuous rate control.
   (KAN-15)
 - `pypogs.hardware.indi_client`: a small INDI client using only the standard library. (KAN-15)
+- Tests of `IndiMount` through indiserver with the SatTrack Mount Simulator, a C++ INDI driver of an alt-az mount with
+  signed axis rates (built separately; see ARCHITECTURE.md), and `closed_loop_sim.py --mount indi-server`. (KAN-24)
 - Tests, run with `python -m unittest discover -s tests -t .`: unit tests with fake Celestron and FLIR hardware,
   comparisons with the original pypogs code, the simulator, the INDI drivers against a fake INDI server, and
   closed-loop tracking of a simulated pass. Scripts in `tests/regression/` compare open-loop tracking with the
