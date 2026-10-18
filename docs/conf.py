@@ -7,17 +7,18 @@
 # -- Path setup --------------------------------------------------------------
 
 import sys
-sys.path.append('..')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # The repository: pypogs and tetra3
 master_doc = 'index'
 
 # -- Project information -----------------------------------------------------
 
-project = 'pypogs'
+project = 'OpenPOGS'
 copyright = '2019 the European Space Agency'
 author = 'Gustav Pettersson @ ESA'
 
 # The full version, including alpha/beta/rc tags
-release = '0.1'
+release = ''  # No release yet, see CHANGELOG.md
 
 # -- General configuration ---------------------------------------------------
 
@@ -44,6 +45,7 @@ exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
 # html_theme = 'alabaster'
 html_theme = "sphinx_rtd_theme"
 html_theme_options = {'navigation_depth': 3}
+html_title = 'OpenPOGS documentation'
 
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,

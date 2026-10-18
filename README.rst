@@ -8,7 +8,7 @@ first in open loop from its TLE and then with closed-loop feedback from a coarse
 alignment, tracking and hardware settings, and everything can also be scripted.
 
 OpenPOGS is a fork of ESA's `pypogs <https://github.com/esa/pypogs>`_ (see `Based on pypogs`_). The Python package
-is still called ``pypogs``, so existing scripts keep working.
+is still called ``pypogs``, so most existing scripts keep working; the changelog lists the differences.
 
 What OpenPOGS adds
 ------------------
@@ -21,8 +21,10 @@ What OpenPOGS adds
 - **Tests**: unit tests, comparisons with the original pypogs code, and end-to-end runs of simulated passes.
 - Runs on current Python and libraries (tested on Python 3.14).
 
-`CHANGELOG.md <CHANGELOG.md>`_ lists every change from pypogs, including what may need changing in existing
-scripts. `ARCHITECTURE.md <ARCHITECTURE.md>`_ explains the design and the reasons.
+`CHANGELOG.md <https://github.com/qrbit-labs/openpogs/blob/main/CHANGELOG.md>`_ lists every change from pypogs,
+including what may need changing in existing scripts.
+`ARCHITECTURE.md <https://github.com/qrbit-labs/openpogs/blob/main/ARCHITECTURE.md>`_ explains the design and the
+reasons.
 
 Supported hardware
 ------------------
@@ -44,6 +46,8 @@ Installation
 
 ::
 
+    git clone https://github.com/qrbit-labs/openpogs.git
+    cd openpogs
     pip install -r requirements.txt
 
 Hardware drivers need their own packages (for example the Spinnaker SDK, or an INDI server with the device's
@@ -52,8 +56,8 @@ driver). Then start the GUI::
     cd examples
     python run_pypogsGUI.py
 
-The ``docs/`` folder has pypogs' user documentation (the GUI, installation, building the Focal Plane Assembly), which
-still applies.
+The ``docs/`` folder has the full documentation: installation (including hardware drivers), the GUI guide, building
+the Focal Plane Assembly, and the API reference. The GUI and Focal Plane Assembly guides come from pypogs.
 
 Testing
 -------
@@ -66,14 +70,17 @@ Track a simulated satellite pass end to end, from open loop to fine tracking (ab
 
     python tests/regression/closed_loop_sim.py
 
-The *Testing* and *Simulator* sections of `ARCHITECTURE.md <ARCHITECTURE.md>`__ describe every test, the expected
-results, and how to run the INDI tests against INDI's own simulators.
+The *Testing* and *Simulator* sections of
+`ARCHITECTURE.md <https://github.com/qrbit-labs/openpogs/blob/main/ARCHITECTURE.md>`__ describe every test and the
+expected results; its *INDI* section explains how to run the INDI tests against INDI's own simulators and the
+SatTrack Mount Simulator.
 
 Based on pypogs
 ---------------
 
 OpenPOGS started from ESA's pypogs (``master`` at commit ``a0340bf``, March 2022). pypogs was written by the European
-Space Agency and released under the Apache License 2.0; see `NOTICE.txt <NOTICE.txt>`_ for the license, and the
+Space Agency and released under the Apache License 2.0; see
+`NOTICE.txt <https://github.com/qrbit-labs/openpogs/blob/main/NOTICE.txt>`_ for the license, and the
 headers of the original source files for their copyright notices. OpenPOGS is not affiliated with or endorsed by
 ESA.
 

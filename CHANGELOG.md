@@ -13,7 +13,8 @@ numbers start with the first one. Each pull request adds its changes under **Unr
 
 Scripts and the GUI work as before: `pypogs.Mount`, `pypogs.Camera` and `pypogs.Receiver`, the models
 `celestron`, `ptgrey` and `ni_daq`, and their settings are unchanged (`tests/test_pypogs_equivalence.py` compares
-them with the original code). Check your scripts for these differences:
+the mount and camera with the original code; `Receiver` is the original code, moved to `pypogs/hardware/receiver.py`).
+Check your scripts for these differences:
 
 - `pypogs/hardware.py` is now the package `pypogs/hardware/`. `from pypogs.hardware import Mount, Camera, Receiver`
   still works; the drivers are in their own modules (`celestron.CelestronMount`, `ptgrey.PtGreyCamera`). The lists
@@ -42,18 +43,18 @@ them with the original code). Check your scripts for these differences:
 - `pypogs.sim`: sky and exposure simulation (satellite and star positions, image rendering) and a simulation clock
   that can start at any time, e.g. at a satellite pass. It doesn't depend on the rest of pypogs. (KAN-20)
 - INDI cameras and mounts, model `indi` (`IndiCamera`, `IndiMount`), with identity `'Device name'` or
-  `'Device name@host:port'`. Cameras work with any INDI CCD driver (ZWO, QHY, …), with mid-exposure timestamps from
-  `DATE-OBS`. Mounts need a driver whose `TELESCOPE_TRACK_RATE` sets signed axis rates, such as the modified
-  Celestron driver; INDI's standard drivers and its telescope simulator can't do continuous rate control.
-  (KAN-15)
+  `'Device name@host:port'`. Cameras are written for any INDI CCD driver (ZWO, QHY, …; so far measured with INDI's
+  CCD simulator), with mid-exposure timestamps from `DATE-OBS`. Mounts need a driver whose `TELESCOPE_TRACK_RATE`
+  sets signed axis rates, such as the modified Celestron driver; INDI's standard drivers and its telescope simulator
+  can't do continuous rate control. (KAN-15)
 - `pypogs.hardware.indi_client`: a small INDI client using only the standard library. (KAN-15)
 - Tests of `IndiMount` through indiserver with the SatTrack Mount Simulator, a C++ INDI driver of an alt-az mount with
   signed axis rates (built separately; see ARCHITECTURE.md), and `closed_loop_sim.py --mount indi-server`. (KAN-24)
 - Tests, run with `python -m unittest discover -s tests -t .`: unit tests with fake Celestron and FLIR hardware,
-  comparisons with the original pypogs code, the simulator, the INDI drivers against a fake INDI server, and
-  closed-loop tracking of a simulated pass. Scripts in `tests/regression/` compare open-loop tracking with the
-  original code, run the simulated pass (with `SimMount` or through INDI), and measure an INDI camera's frame rate
-  and latency. (KAN-14, KAN-20, KAN-15)
+  comparisons with the original pypogs code, the simulator, and the INDI drivers against a fake INDI server. Scripts
+  in `tests/regression/`, run by hand, compare open-loop tracking with the original code, run a simulated pass
+  closed loop (with `SimMount` or through INDI), and measure an INDI camera's frame rate and latency. (KAN-14,
+  KAN-20, KAN-15)
 - ARCHITECTURE.md, describing the inherited code and the changes. (KAN-13)
 
 ### Changed
@@ -65,13 +66,19 @@ them with the original code). Check your scripts for these differences:
 - README.rst describes OpenPOGS instead of pypogs: what it adds, supported hardware, installation and testing, with
   pypogs' attribution and citation under *Based on pypogs*. pypogs' performance figures are left out, as they were
   measured with ESA's hardware and haven't been repeated with OpenPOGS. (KAN-18)
+- The installation guide (`docs/installation.rst`) is for OpenPOGS: its repository, tetra3 included, current
+  Python, and INDI and simulator setup. The Sphinx documentation builds from any directory and is titled OpenPOGS.
+  (KAN-18)
 
 ### Fixed
 
 - `set_rate_alt_az` checked the azimuth rate against the altitude limit; each axis is now checked against its own.
   (KAN-14)
-- Rates above the Celestron's 16-bit limit wrapped around (4.6°/s became 0.01°/s); they are now clamped. (KAN-14)
+- Rates above the Celestron's 16-bit limit wrapped around (4.6°/s became about 0.05°/s); they are now clamped.
+  (KAN-14)
 - `Mount(..., auto_init=False)` was ignored. (KAN-14)
 - `azi_limit = None` failed with AssertionError; it now clears the limits, as `alt_limit = None` did. (KAN-14)
 - Warnings from current Python and astropy (an invalid escape sequence in a docstring, astropy's deprecated
   `in_units`). (KAN-13)
+- Wrong figures in ARCHITECTURE.md and this file (the Celestron wrap-around, the unit-test time, line counts), and
+  ARCHITECTURE.md brought up to date with INDI and the simulator. (KAN-18)
