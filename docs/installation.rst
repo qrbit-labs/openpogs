@@ -148,7 +148,17 @@ in the folder that contains ``openpogs`` (``cd ..`` from inside it):
        python examples/indi_GUI.py --coarse "CCD Simulator" --mount "SatTrack Mount Simulator" --location 37.98 23.73 100
 
    The Mount and Coarse Cam buttons say *Ready*, the Status panel shows the mount's position, and selecting
-   *Coarse (CCL)* under the live view shows the CCD simulator's images.
+   *Coarse (CCL)* under the live view shows the CCD simulator's images: sky background and noise, because INDI's CCD
+   simulator only draws stars for a telescope it is set to follow, and never draws a satellite.
+
+   To track a satellite through the INDI mount, use OpenPOGS' simulated cameras instead, which draw the satellite
+   and the stars where the mount points. Close the GUI and run::
+
+       python examples/sim_pass.py --indi-mount "SatTrack Mount Simulator"
+
+   (with ``--server localhost:7625`` if you used ``-p 7625``), then click *Start Tracking* within a minute:
+   OpenPOGS slews the mount to the start of a simulated pass and tracks it through INDI, from open loop to the
+   coarse and fine cameras.
 
 5. To run OpenPOGS' tests against the simulators (they start their own INDI servers on free ports, so the one from
    step 3 can keep running)::
@@ -171,7 +181,8 @@ in the folder that contains ``openpogs`` (``cd ..`` from inside it):
    - Connect: *Tools → Devices → Device Manager...* (KStars warns that it is for advanced users and can't be used
      with Ekos), then in the client tab *Add Host* with ``localhost`` and the server's port (7624, or 7625 if you
      used ``-p 7625``), select it and *Connect*. The telescope marker, labelled with the mount's name, appears on
-     the sky map and follows the mount; the *INDI Control Panel* shows the devices' properties.
+     the sky map and follows the mount (with ``sim_pass.py --indi-mount``, along the satellite's path); the *INDI
+     Control Panel* shows the devices' properties.
    - Use KStars to watch and OpenPOGS to drive: don't start captures, GoTos or parking from KStars on these devices
      while OpenPOGS uses them, or the two will fight over the camera settings and the mount's motion.
 
