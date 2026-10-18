@@ -2,6 +2,7 @@
 
 This describes the code inherited from ESA's pypogs (the `main` branch, released March 2022), with the baseline
 work of KAN-13 and the hardware abstraction layer of KAN-14.
+[CHANGELOG.md](CHANGELOG.md) lists every change from pypogs, including what may need changing in existing scripts.
 
 ## Repository layout
 
@@ -9,7 +10,8 @@ work of KAN-13 and the hardware abstraction layer of KAN-14.
 |---|---|---|
 | `pypogs/system.py` | ~1,900 | `System` (the top-level object), `Alignment` (location and mount orientation), `Target` (TLE or RA/Dec target) |
 | `pypogs/tracking.py` | ~3,200 | `ControlLoopThread` (the closed-loop controller), `TrackingThread` (one per camera), `SpotTracker` (finds and follows the spot in images) |
-| `pypogs/hardware/` | ~2,100 | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
+| `pypogs/hardware/` | ~2,500 | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
+| `pypogs/sim/` | ~500 | Sky and camera simulation, see [Simulator](#simulator) |
 | `pypogs/gui.py` | ~1,800 | The Tkinter GUI (`GUI` and its frames) |
 | `tetra3/` | ~1,350 | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | | `run_pypogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI) |
@@ -99,6 +101,7 @@ Alpaca) without the tracking code knowing which.
 | `pypogs/hardware/celestron.py` | `CelestronMount`, model `celestron` (NexStar serial protocol) |
 | `pypogs/hardware/ptgrey.py` | `PtGreyCamera`, model `ptgrey` (Spinnaker/PySpin) |
 | `pypogs/hardware/receiver.py` | `Receiver`, unchanged from pypogs (optional photodetector, not part of this work) |
+| `pypogs/hardware/simulated.py` | `SimMount` and `SimCamera`, model `sim` (see [Simulator](#simulator)) |
 | `tests/` | Unit tests and comparisons with the original pypogs code, see [Testing](#testing) |
 
 **Creating devices is unchanged.** `Mount(model='celestron', identity=...)` returns a `CelestronMount`, so
@@ -174,6 +177,54 @@ Everything else behaves as in pypogs (see [Testing](#testing)). These changes ar
 - **Rate limits for INDI/Alpaca**: Alpaca reports `AxisRates`; INDI has no standard property, so it may need to be
   set per mount.
 
+## Simulator
+
+KAN-20 added a simulator so that closed-loop satellite tracking can be tested without hardware or a clear night.
+
+| File | Contents |
+|---|---|
+| `pypogs/sim/render.py` | Draws an exposure of moving point sources: Gaussian PSF, **motion blur** (each source is drawn along its path during the exposure), sky background, shot and read noise, digitisation. numpy/scipy only. |
+| `pypogs/sim/sky.py` | Satellite positions from a TLE (Skyfield, matches pypogs' target to 0.05″) and star positions from a catalogue (tetra3's database by default, or random stars). |
+| `pypogs/sim/clock.py` | The simulation clock: real speed, settable start time, and a patch so pypogs (astropy `Time.now`) uses it too. |
+| `pypogs/hardware/simulated.py` | The pypogs drivers: `SimMount` and `SimCamera` (model `sim`), and `attach(system)`. |
+
+`pypogs/sim/` doesn't import the rest of pypogs, so it can become the separate `openpogs-sim` package (KAN-23).
+
+**SimMount** moves at exactly the commanded rates (no acceleration limit, 6°/s maximum) and remembers its path, so
+the camera can draw exactly what it saw during each exposure.
+
+**SimCamera** has presets `coarse` (1280×960, 40.6″/px, 14.4°×10.8°) and `fine` (1920×1080, 0.6″/px,
+19′×11′). Each frame covers *t* to *t* + exposure on the simulation clock and is delivered with the mid-exposure
+timestamp. It draws the System's target (`attach(system)`) and the tetra3 stars where the mount points. Coarse frames
+take about 55 ms to draw and full fine frames about 80 ms; a smaller `size_readout` is faster.
+
+**Deliberate errors** for testing acquisition and the controllers: `SimMount.sky_offset` (alignment error),
+`SimCamera.boresight_offset` (camera not parallel to the mount axis), `SimCamera.tle_time_offset` (satellite ahead
+of or behind its TLE), `SimCamera.timestamp_error`.
+
+Image geometry follows pypogs: x right with azimuth, y up with altitude, rotated by the camera's rotation, centred on
+`shape/2`. `tests/test_simulator.py` checks this with pypogs' own `TrackingThread`, at several rotations.
+
+**Not included yet:** acceleration limits and backlash in `SimMount`, binning, hot pixels, clouds, Earth shadow
+(the satellite always has the same brightness), annual aberration of the stars (up to 20″, the same for a whole
+field), and use from the GUI without a script.
+
+### What the simulator showed
+
+`tests/regression/closed_loop_sim.py` tracks a 58° pass with a misaligned mount (180″, −360″), the satellite 0.2 s
+ahead of its TLE and the fine camera 25″ off the mount axis:
+
+| Time | Mode | True fine-camera error |
+|---|---|---|
+| 0 s | OL (open loop) | ~730″ (the deliberate errors) |
+| 7.8 s | CCL (coarse camera) | down to ~60″ |
+| 17.3 s | FCL (fine camera) | median 7″, final 5″ |
+
+On the coarse camera the stars streak (about 8 px: 1.6°/s in azimuth is 0.85°/s on the sky at 58°) while the satellite stays round, which is what lets
+pypogs' shape filter pick it out. With pypogs' default gains, fine tracking lags by 5–8″ near culmination, where
+the azimuth rate changes fastest; the integral term (10 s time constant) follows slowly. This is a candidate for
+tuning before field tests.
+
 ## Testing
 
 Run all unit tests with `python -m unittest discover -s tests -t .` (about 5 s, no hardware needed).
@@ -184,6 +235,8 @@ Run all unit tests with `python -m unittest discover -s tests -t .` (about 5 s, 
 | `tests/test_celestron.py` | The Celestron driver against a simulated NexStar hand controller (`tests/fake_nexstar.py`) |
 | `tests/test_pypogs_equivalence.py` | **Old vs new**: each scenario runs through pypogs' original `hardware.py` (read from git at the KAN-13 baseline) and the new drivers, against the same simulated hardware |
 | `tests/regression/compare_open_loop.py` | **Old vs new, whole system**: open-loop tracking of simulated satellite passes (about 1.5 minutes, run by hand) |
+| `tests/test_simulator.py` | The simulator: geometry, flux, motion blur (the KAN-20 streak cases), noise, sky positions vs pypogs and astropy, the simulated mount and camera, and that pypogs' tracker reads the images with the right signs |
+| `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand) |
 
 **`test_pypogs_equivalence.py`** compares everything observable. For the mount, that's every byte sent, the final
 position and rates, and the result or exception of every call (connect, positions, rates, gotos, rate-controlled
@@ -200,7 +253,8 @@ current code once. The control loop runs on the real clock, so runs never match 
 two original runs is the normal variation, and the current code must stay within it (commanded rates, RMS and
 maximum pointing error, control modes). Making the Celestron rates 1% too fast makes it fail.
 
-Not covered yet: the closed-loop camera modes (needs the camera simulator, KAN-20) and real hardware (KAN-17).
+Not covered yet: real hardware (KAN-17), and comparing the closed-loop modes old vs new (the original pypogs has no
+simulated camera driver, so `closed_loop_sim.py` only runs the current code).
 
 ## Baseline changes (KAN-13)
 
