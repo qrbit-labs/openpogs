@@ -62,6 +62,9 @@ them with the original code). Check your scripts for these differences:
   serial line. (KAN-14)
 - The GUI lists the mount's `zero_altitude` setting last instead of first. (KAN-14)
 - tetra3 is patched for numpy 1.24 and later and for current scipy. Tested on Python 3.14. (KAN-13)
+- README.rst describes OpenPOGS instead of pypogs: what it adds, supported hardware, installation and testing, with
+  pypogs' attribution and citation under *Based on pypogs*. pypogs' performance figures are left out, as they were
+  measured with ESA's hardware and haven't been repeated with OpenPOGS. (KAN-18)
 
 ### Fixed
 
