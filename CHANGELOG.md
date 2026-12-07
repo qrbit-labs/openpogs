@@ -103,5 +103,8 @@ Check your scripts for these differences:
 - A rate-controlled slew of an INDI mount sent thousands of rate commands a second, each passed on by the driver
   to the mount (a Celestron hand controller at 9600 baud). `IndiMount` slews now send them at 5 Hz, as the tracking
   loop does; the new `Mount.slew_update_period` sets the period (0, as before, for the other drivers). (KAN-17)
+- INDI cameras whose driver refuses fast exposure (INDI does when the exposure is shorter than the upload time, e.g.
+  a ZWO ASI662MC under 0.18 s) got one frame per retry, about 1 frame/s, or none after a settings change. They now
+  switch to single exposures (about 5 frames/s with the ASI662MC). (KAN-17)
 - Wrong figures in ARCHITECTURE.md and this file (the Celestron wrap-around, the unit-test time, line counts), and
   ARCHITECTURE.md brought up to date with INDI and the simulator. (KAN-18)

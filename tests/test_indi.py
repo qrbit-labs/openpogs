@@ -226,6 +226,30 @@ class TestIndiCamera(unittest.TestCase):
             self.assertLess(info['latency'], 0.2)
         self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_EXPOSURE']), 1)  # One fast run
 
+    def test_fast_exposure_refused_falls_back_to_loop(self):
+        """INDI refuses fast exposure shorter than the upload time (ZWO ASI662MC: 0.18 s, KAN-17). The camera then
+        takes single exposures instead of retrying fast exposure after every failure."""
+        camera = self.make(upload_time=0.1)
+        camera.exposure_time = 10
+        t0 = time.time()
+        frames = self.collect(camera, 10)
+        self.assertLess(time.time() - t0, 2)  # Retrying fast exposure got one frame per retry (0.5 s each)
+        self.assertEqual(len(frames), 10)
+        fast_runs = [r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE' and r[1].get('INDI_ENABLED') == 'On']
+        self.assertEqual(len(fast_runs), 1)
+        # Still refused at the same exposure: loop mode from the start
+        self.collect(camera, 3)
+        self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE'
+                              and r[1].get('INDI_ENABLED') == 'On']), 1)
+        # Longer, but still refused, right after the previous run's abort: not mistaken for that abort
+        camera.exposure_time = 50
+        self.collect(camera, 5, timeout=3)
+        # Longer than the upload time: fast exposure again
+        camera.exposure_time = 150
+        self.collect(camera, 3)
+        self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE'
+                              and r[1].get('INDI_ENABLED') == 'On']), 3)
+
     def test_loop_mode_with_frame_rate_cap(self):
         camera = self.make(fast=False)
         camera.exposure_time = 10

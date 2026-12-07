@@ -214,11 +214,14 @@ class FakeCamera(FakeDevice):
     """A CCD. Each image has background 100 and a bright spot (peak ~1000) at spot_xy (column, row)."""
 
     def __init__(self, name='Fake CCD', size=(640, 480), fast=True, roworder='TOP-DOWN', bayer=None, planes=1,
-                 date_obs=True, readout_time=0.005):
+                 date_obs=True, readout_time=0.005, upload_time=None):
         super().__init__(name)
         self.size = size
         self.roworder, self.bayer, self.planes, self.date_obs = roworder, bayer, planes, date_obs
         self.readout_time = readout_time
+        # If set (seconds), fast exposure is refused after the first frame when the exposure is shorter, as INDI's
+        # CCD base class does ("Rapid exposure not possible since upload time is ..."), e.g. with ZWO cameras
+        self.upload_time = upload_time
         self.spot_xy = (size[0] / 2 + 40.5, size[1] / 2 - 20.5)
         self.exposures = []  # (start posix, exposure s) of every exposure taken
         self.fail_next = 0  # Number of next exposures to fail with Alert
@@ -295,6 +298,13 @@ class FakeCamera(FakeDevice):
                     self.props['CCD_FAST_COUNT'].values['FRAMES'] -= 1
                     self.set('CCD_FAST_COUNT', state='Ok')
                 self.set('CCD_EXPOSURE', {'CCD_EXPOSURE_VALUE': 0.0}, 'Ok')
+                if fast and self.upload_time is not None and exposure < self.upload_time and count > 1:
+                    self.message('[ERROR] Rapid exposure not possible since upload time is {:.2f} seconds while '
+                                 'exposure time is {:.2f} seconds.'.format(self.upload_time, exposure))
+                    self.set('CCD_EXPOSURE', {'CCD_EXPOSURE_VALUE': 0.0}, 'Alert')
+                    self.props['CCD_FAST_COUNT'].values['FRAMES'] = 1.0
+                    self.set('CCD_FAST_COUNT', state='Idle')
+                    return
 
     def handle_new(self, name, values):
         self.received.append((name, dict(values)))
