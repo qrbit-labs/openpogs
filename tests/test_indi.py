@@ -414,6 +414,20 @@ class TestIndiMount(unittest.TestCase):
         time.sleep(0.3)
         np.testing.assert_allclose(self.fake.axes, (46, 121), atol=0.01)
 
+    def test_slew_rate_commands_are_paced(self):
+        """Each rate command goes on to the mount (a Celestron's serial line): a slew sends them at 5 Hz, not as fast
+        as the server answers (thousands a second, KAN-17)."""
+        mount = self.make()
+        sent = []
+        send = mount._send_rates
+        mount._send_rates = lambda alt, azi: (sent.append(time.time()), send(alt, azi))[1]
+        alt, azi = mount.get_alt_az()
+        t0 = time.time()
+        mount.move_to_alt_az(alt, azi + 5)
+        elapsed = time.time() - t0
+        np.testing.assert_allclose(mount.get_alt_az()[1], azi + 5, atol=0.01)
+        self.assertLessEqual(len(sent), elapsed / mount.slew_update_period + 3)
+
     def test_equatorial_position(self):
         mount = self.make(position='equatorial')
         self.assertEqual(mount.position_source, 'EQUATORIAL_EOD_COORD')

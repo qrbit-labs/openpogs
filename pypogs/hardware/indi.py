@@ -434,6 +434,10 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         From the TELESCOPE_TRACK_RATE limits (often 16384 arcsec/s, about 4.55 deg/s).
     """
     answer_timeout = 2.0  # Seconds to wait for the driver to react to a rate command
+    # A rate command returns as soon as the driver answers, but the driver then passes it on to the mount (for a
+    # Celestron, over a 9600 baud serial line). Without a period a 5 degree slew sent thousands of commands a second.
+    # 5 Hz, as the tracking loop.
+    slew_update_period = 0.2
     def __init__(self, *args, **kwargs):
         self._client = None
         self._device = None

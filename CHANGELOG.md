@@ -100,5 +100,8 @@ Check your scripts for these differences:
 - `from pypogs import *` failed with AttributeError, because of missing commas in `__all__`; it now also exports
   `GUI`. (KAN-26)
 - Setting `System.tetra3` raised NameError (a typo, after the instance was already set). (KAN-26)
+- A rate-controlled slew of an INDI mount sent thousands of rate commands a second, each passed on by the driver
+  to the mount (a Celestron hand controller at 9600 baud). `IndiMount` slews now send them at 5 Hz, as the tracking
+  loop does; the new `Mount.slew_update_period` sets the period (0, as before, for the other drivers). (KAN-17)
 - Wrong figures in ARCHITECTURE.md and this file (the Celestron wrap-around, the unit-test time, line counts), and
   ARCHITECTURE.md brought up to date with INDI and the simulator. (KAN-18)

@@ -297,6 +297,14 @@ tracking switched on and the rate sent again (one reversal takes a few ms locall
 extrapolated with the commanded rates between the driver's updates, which may come only once a second. The rate
 limit comes from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
 
+**Slews are paced.** pypogs' rate-controlled slew (`move_to_alt_az`, used by the GUI, *Start Tracking* and the star
+alignment) sends a new rate as soon as the previous one returns. With the native Celestron driver each pass waited
+for the serial answer; with `IndiMount` a rate command returns in about a millisecond and the position is
+extrapolated locally, so a 5° slew of the modified Celestron driver in simulation sent about 90,000 rate commands,
+each of which the driver passes on to the hand controller at 9600 baud. `Mount.slew_update_period` sets the time
+between rate commands in a slew: 0 (as in pypogs) for the native drivers, 0.2 s (5 Hz, as the tracking loop) for
+`IndiMount`, which brought the same slew down to about 90 commands (KAN-17).
+
 `closed_loop_sim.py --mount indi` runs the closed-loop pass with pypogs driving the fake axis-rate INDI mount through
 `IndiMount` (positions reported every 0.5 s, reversals refused while tracking). It performs like `SimMount` (one run
 each; times vary a little between runs):
