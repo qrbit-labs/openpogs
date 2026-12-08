@@ -257,7 +257,11 @@ resolution (each update is also stamped with its arrival time).
   or binned 2×2 (`bayer_bin`).
 - **Timestamps** are mid-exposure: `DATE-OBS` (exposure start, set by the driver) plus half of `EXPTIME`.
 - **Fast exposure** (`CCD_FAST_TOGGLE`, offered by ZWO and the CCD simulator): the driver exposes back to back.
-  Otherwise, or with a `frame_rate` cap, each exposure starts when the previous image arrives.
+  Otherwise, or with a `frame_rate` cap, each exposure starts when the previous image arrives. INDI's CCD base
+  class refuses fast exposure after the first frame when the exposure is shorter than the upload time ("Rapid
+  exposure not possible since upload time is 0.18 seconds while exposure time is 0.01 seconds", ASI662MC); the
+  camera then switches to single exposures, and tries fast exposure again only for exposures longer than the
+  image latency (KAN-17).
 - Centred region of interest (`CCD_FRAME`), binning that keeps the sensor area, gain (`CCD_GAIN` or ZWO's
   `CCD_CONTROLS`).
 
@@ -271,8 +275,21 @@ polling period):
 | 1280×1024 | 10 ms | 1.5 | 152 ms (the simulator draws catalogue stars slowly) |
 
 The simulator's own limits: its fast mode stalls at its 10 ms minimum exposure, and its `POLLING_PERIOD` (default
-1 s) delays single exposures. The real cameras (ASI662MC, ASI120 Mini, QHY) still need measuring with the same
-script, as part of testing on real hardware (KAN-17):
+1 s) delays single exposures.
+
+**ZWO ASI662MC** (USB 3, `indi_asi_ccd` 2.7, ZWO SDK 1.41, INDI 2.2.5, 16-bit raw, 2026-12-07). Fast exposure is
+refused for exposures under 0.18 s, so these are single exposures. ZWO's single-snap overhead dominates: raising the
+USB bandwidth from 40 to 95 % and HighSpeedMode changed little (full frame 4.1 → 4.3 frames/s at 1 ms).
+
+| Readout | 1 ms | 10 ms | 50 ms | 300 ms | Latency (median) |
+|---|---|---|---|---|---|
+| 1920×1080 | 4.1 | 4.3 | 3.7 | 2.0 frames/s | 220-233 ms |
+| 1024×768 | 4.7 | 4.7 | 4.0 | 2.1 | 200-210 ms |
+| 640×480 | 5.1 | 5.0 | 4.2 | 2.1 | 190-195 ms |
+| 320×240 | 5.3 | 5.2 | 4.3 | 2.1 | 182-187 ms |
+
+Faster frames from ZWO cameras would need INDI's video streaming (`CCD_VIDEO_STREAM`) instead of exposures. The
+ASI120 Mini and QHY still need measuring (KAN-17):
 
     indiserver indi_asi_ccd &
     python tests/regression/indi_camera_rates.py "ZWO CCD ASI662MC" --exposures 1,10,50
@@ -296,6 +313,14 @@ tracking switched on and the rate sent again (one reversal takes a few ms locall
 `MOUNT_AXES`, `HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD` (converted with the driver's location), and are
 extrapolated with the commanded rates between the driver's updates, which may come only once a second. The rate
 limit comes from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
+
+**Slews are paced.** pypogs' rate-controlled slew (`move_to_alt_az`, used by the GUI, *Start Tracking* and the star
+alignment) sends a new rate as soon as the previous one returns. With the native Celestron driver each pass waited
+for the serial answer; with `IndiMount` a rate command returns in about a millisecond and the position is
+extrapolated locally, so a 5° slew of the modified Celestron driver in simulation sent about 90,000 rate commands,
+each of which the driver passes on to the hand controller at 9600 baud. `Mount.slew_update_period` sets the time
+between rate commands in a slew: 0 (as in pypogs) for the native drivers, 0.2 s (5 Hz, as the tracking loop) for
+`IndiMount`, which brought the same slew down to about 90 commands (KAN-17).
 
 `closed_loop_sim.py --mount indi` runs the closed-loop pass with pypogs driving the fake axis-rate INDI mount through
 `IndiMount` (positions reported every 0.5 s, reversals refused while tracking). It performs like `SimMount` (one run

@@ -111,7 +111,9 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
 
     Frame rate:
         frame_rate is the most frames per second to take (0, the default, means as fast as the camera can). When it
-        is 0 and the driver supports fast exposure, the driver takes frames back to back.
+        is 0 and the driver supports fast exposure, the driver takes frames back to back. INDI refuses fast exposure
+        when the exposure is shorter than the time to upload an image (with a ZWO ASI662MC about 0.18 s); the camera
+        then takes single exposures, and tries fast exposure again only for a longer exposure.
     """
     _driver_properties = ('exposure_time', 'frame_rate', 'gain', 'binning', 'size_readout', 'bayer_bin')
     fast_count = 100000  # Frames per fast-exposure run; renewed when it runs out
@@ -126,9 +128,11 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         self.bayer_bin = False
         self._running = False
         self._mode = None
+        self._fast_refused = None  # Longest exposure (ms) for which the driver refused fast exposure
         self._lock = Lock()
         self._last_start = 0.0
         self._last_abort = 0.0
+        self._last_blob = 0.0
         self._exposures_sent = 0
         self.dropped_frames = 0  # Images dropped because they were taken with an earlier exposure setting
         self.last_frame_info = {}
@@ -179,6 +183,9 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
                 raise AssertionError('Exposure must be between {} and {} ms'.format(low * 1000, high * 1000))
         self._exposure = ms
         if self._mode == 'fast':  # The fast-exposure run uses the exposure it was started with
+            self._restart()
+        elif self._mode == 'loop' and self._fast_refused is not None and ms > self._fast_refused \
+                and self._frame_rate == 0:  # Long enough to try fast exposure again
             self._restart()
 
     @property
@@ -278,7 +285,8 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         return self.is_init and self._running
 
     def _start(self):
-        fast = self._indi('CCD_FAST_TOGGLE') is not None and self._frame_rate == 0
+        fast = (self._indi('CCD_FAST_TOGGLE') is not None and self._frame_rate == 0
+                and (self._fast_refused is None or self._exposure > self._fast_refused))
         with self._lock:
             self._running = True
             self._mode = 'fast' if fast else 'loop'
@@ -336,8 +344,20 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         if not self._running or vector.state not in ('Alert', 'Ok', 'Idle'):
             return
         if vector.state == 'Alert':
-            if system_time() - self._last_abort < self.abort_grace:
-                return  # The driver reporting our own abort (e.g. a settings change)
+            if system_time() - self._last_abort < self.abort_grace and self._last_blob < self._last_abort:
+                return  # The driver reporting our own abort (e.g. a settings change), before any new image
+            if self._mode == 'fast':
+                # Usually "Rapid exposure not possible since upload time is ...": take single exposures instead, and
+                # try fast exposure again only for exposures longer than the latest image's latency (about the
+                # driver's upload time)
+                latency_ms = 1000 * (self.last_frame_info.get('latency') or 0)
+                with self._lock:
+                    self._mode = 'loop'
+                    self._fast_refused = max(self._exposure, latency_ms, self._fast_refused or 0)
+                self._log_warning('Fast exposure failed at {} ms; taking single exposures'.format(self._exposure))
+                self._client.send(self._device, 'CCD_FAST_TOGGLE', {'INDI_DISABLED': 'On'})
+                Timer(0, self._retry).start()
+                return
             self._log_warning('Exposure failed; trying again')
             Timer(0.5, self._retry).start()  # Not here: this runs in the INDI reader thread
         elif self._mode == 'fast':
@@ -360,6 +380,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
     def _on_blob(self, vector):
         """PRIVATE: A new image (runs in the INDI reader thread)."""
         received = system_time()
+        self._last_blob = received
         if not self._running:
             return
         if self._mode == 'loop':
@@ -434,6 +455,10 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         From the TELESCOPE_TRACK_RATE limits (often 16384 arcsec/s, about 4.55 deg/s).
     """
     answer_timeout = 2.0  # Seconds to wait for the driver to react to a rate command
+    # A rate command returns as soon as the driver answers, but the driver then passes it on to the mount (for a
+    # Celestron, over a 9600 baud serial line). Without a period a 5 degree slew sent thousands of commands a second.
+    # 5 Hz, as the tracking loop.
+    slew_update_period = 0.2
     def __init__(self, *args, **kwargs):
         self._client = None
         self._device = None

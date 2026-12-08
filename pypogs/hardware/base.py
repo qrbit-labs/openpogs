@@ -316,6 +316,11 @@ class Mount(_Device):
     """tuple of float: The fastest rates (degrees per second) the driver can command for (altitude, azimuth), or None
     if unknown. Drivers set this from the protocol or hardware."""
 
+    slew_update_period = 0.0
+    """float: Seconds between rate commands in a rate-controlled move (move_to_alt_az with rate_control=True). 0, as
+    in pypogs, sends them as fast as the driver takes them, which suits drivers that wait for the mount's answer.
+    Drivers whose rate commands return at once set a period, so a move doesn't flood the mount."""
+
     def __init__(self, model=None, identity=None, name=None, auto_init=True, debug_folder=None):
         """Create Mount instance. See class documentation."""
         self._max_rate = tuple(4.0 if lim is None else min(4.0, lim) for lim in self._rate_limit)
@@ -472,6 +477,8 @@ class Mount(_Device):
                         break
                     else:
                         self.set_rate_alt_az(eAlt, eAzi)
+                        if self.slew_update_period > 0:
+                            sleep(self.slew_update_period)
                 self._control_thread_stop = True
             self._control_thread = Thread(target=_loop_slew_to, args=(alt, azi, success))
             self._control_thread.start()
