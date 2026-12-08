@@ -163,6 +163,8 @@ class _Device(ABC):
         self._logger.info(self.name + ': ' + msg, **kwargs)
     def _log_warning(self, msg, **kwargs):
         self._logger.warning(self.name + ': ' + msg, **kwargs)
+    def _log_error(self, msg, **kwargs):
+        self._logger.error(self.name + ': ' + msg, **kwargs)
     def _log_exception(self, msg, **kwargs):
         self._logger.exception(self.name + ': ' + msg, **kwargs)
 

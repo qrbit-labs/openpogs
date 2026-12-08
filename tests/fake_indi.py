@@ -214,7 +214,7 @@ class FakeCamera(FakeDevice):
     """A CCD. Each image has background 100 and a bright spot (peak ~1000) at spot_xy (column, row)."""
 
     def __init__(self, name='Fake CCD', size=(640, 480), fast=True, roworder='TOP-DOWN', bayer=None, planes=1,
-                 date_obs=True, readout_time=0.005, upload_time=None):
+                 date_obs=True, readout_time=0.005, upload_time=None, capture_formats=None):
         super().__init__(name)
         self.size = size
         self.roworder, self.bayer, self.planes, self.date_obs = roworder, bayer, planes, date_obs
@@ -225,6 +225,7 @@ class FakeCamera(FakeDevice):
         self.spot_xy = (size[0] / 2 + 40.5, size[1] / 2 - 20.5)
         self.exposures = []  # (start posix, exposure s) of every exposure taken
         self.fail_next = 0  # Number of next exposures to fail with Alert
+        self.lose_next = 0  # Number of next exposures that never end: stay Busy, no image (seen with a ZWO ASI662MC)
         self._busy = Lock()
         self._abort = Event()
         self.add(_connection())
@@ -239,6 +240,9 @@ class FakeCamera(FakeDevice):
         self.add(Prop('Number', 'CCD_GAIN', {'GAIN': 50.0}, limits={'GAIN': (0, 300, 1)}))
         self.add(Prop('Switch', 'UPLOAD_MODE', {'UPLOAD_CLIENT': 'Off', 'UPLOAD_LOCAL': 'On', 'UPLOAD_BOTH': 'Off'}))
         self.add(Prop('Switch', 'CCD_TRANSFER_FORMAT', {'FORMAT_FITS': 'On', 'FORMAT_NATIVE': 'Off'}))
+        if capture_formats:  # e.g. ('ASI_IMG_RAW8', 'ASI_IMG_RAW16'), the first one selected
+            self.add(Prop('Switch', 'CCD_CAPTURE_FORMAT',
+                          {f: 'On' if i == 0 else 'Off' for i, f in enumerate(capture_formats)}))
         if fast:
             self.add(Prop('Switch', 'CCD_FAST_TOGGLE', {'INDI_ENABLED': 'Off', 'INDI_DISABLED': 'On'}))
             self.add(Prop('Number', 'CCD_FAST_COUNT', {'FRAMES': 1.0}, limits={'FRAMES': (0, 1e6, 1)}))
@@ -285,6 +289,9 @@ class FakeCamera(FakeDevice):
                 if self._abort.wait(exposure):
                     self.set('CCD_EXPOSURE', {'CCD_EXPOSURE_VALUE': 0.0}, 'Alert')
                     return
+                if self.lose_next:
+                    self.lose_next -= 1
+                    return  # Stays Busy, no image, no error
                 if self.fail_next:
                     self.fail_next -= 1
                     self.set('CCD_EXPOSURE', {'CCD_EXPOSURE_VALUE': 0.0}, 'Alert')

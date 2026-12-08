@@ -106,5 +106,12 @@ Check your scripts for these differences:
 - INDI cameras whose driver refuses fast exposure (INDI does when the exposure is shorter than the upload time, e.g.
   a ZWO ASI662MC under 0.18 s) got one frame per retry, about 1 frame/s, or none after a settings change. They now
   switch to single exposures (about 5 frames/s with the ASI662MC). (KAN-17)
+- An INDI camera stopped for good when the driver never answered one exposure (no image, no error; a ZWO ASI662MC
+  in the field test of 2026-12-08). The exposure is now asked for again after the exposure time plus
+  `IndiCamera.stall_timeout` (3 s), counted in `stalled_exposures`; after `max_stall_restarts` (5) in a row the
+  camera is stopped with an error. (KAN-17)
+- An INDI camera kept the capture format the driver had (ZWO drivers keep it between runs); an 8-bit format made
+  the spot trackers miss everything. `IndiCamera` now selects the driver's 16-bit capture format on connect and
+  logs it. (KAN-17)
 - Wrong figures in ARCHITECTURE.md and this file (the Celestron wrap-around, the unit-test time, line counts), and
   ARCHITECTURE.md brought up to date with INDI and the simulator. (KAN-18)

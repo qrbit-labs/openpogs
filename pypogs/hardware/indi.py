@@ -22,9 +22,10 @@ the change. See IndiMount.
 
 # Standard imports:
 import io
+import re
 from datetime import datetime, timezone
-from threading import Lock, Timer
-from time import time as system_time
+from threading import Lock, Thread, Timer
+from time import sleep, time as system_time
 
 # External imports:
 import numpy as np
@@ -114,11 +115,23 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         is 0 and the driver supports fast exposure, the driver takes frames back to back. INDI refuses fast exposure
         when the exposure is shorter than the time to upload an image (with a ZWO ASI662MC about 0.18 s); the camera
         then takes single exposures, and tries fast exposure again only for a longer exposure.
+
+    Stalled exposures:
+        If no image arrives within the exposure time plus stall_timeout seconds of asking for one, the exposure is
+        aborted and asked for again (counted in stalled_exposures). After max_stall_restarts restarts in a row without
+        an image the camera is stopped and an error logged. (A ZWO ASI662MC once stopped this way, with no error from
+        the driver.)
+
+    Capture format:
+        On connect, the camera selects the 16-bit capture format the driver offers (e.g. ZWO's ASI_IMG_RAW16): ZWO
+        drivers keep the format between runs, and the spot trackers' thresholds are set for 16-bit images.
     """
     _driver_properties = ('exposure_time', 'frame_rate', 'gain', 'binning', 'size_readout', 'bayer_bin')
     fast_count = 100000  # Frames per fast-exposure run; renewed when it runs out
     settle_time = 0.3  # Seconds without updates before a frame or binning change counts as done
     abort_grace = 1.0  # Seconds after starting or stopping in which exposure failures are from our own abort
+    stall_timeout = 3.0  # Seconds beyond the exposure time to wait for an image before asking again
+    max_stall_restarts = 5  # Restarts in a row without an image before the camera is stopped
 
     def __init__(self, *args, **kwargs):
         self._client = None
@@ -134,6 +147,9 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         self._last_abort = 0.0
         self._last_blob = 0.0
         self._exposures_sent = 0
+        self._run = 0  # Incremented on every start, so a monitor thread of an earlier run ends
+        self._stalls_in_a_row = 0
+        self.stalled_exposures = 0  # Exposures asked for again because no image arrived in time
         self.dropped_frames = 0  # Images dropped because they were taken with an earlier exposure setting
         self.last_frame_info = {}
         super().__init__(*args, **kwargs)
@@ -146,15 +162,20 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         try:
             self._indi_wait('CCD_EXPOSURE', 30)
             self._indi_wait('CCD1')
-            # Images to this client, as FITS, monochrome where the driver offers the choice
+            # Images to this client, as FITS, 16-bit (or monochrome) where the driver offers the choice
             for name, element in (('UPLOAD_MODE', 'UPLOAD_CLIENT'), ('CCD_TRANSFER_FORMAT', 'FORMAT_FITS'),
-                                  ('CCD_CAPTURE_FORMAT', 'INDI_MONO'), ('CCD_COMPRESSION', 'INDI_DISABLED')):
+                                  ('CCD_CAPTURE_FORMAT', self._capture_format()),
+                                  ('CCD_COMPRESSION', 'INDI_DISABLED')):
                 vector = self._indi(name)
                 if vector is not None and element in vector.values and vector[element] != 'On':
                     try:
                         client.set_and_wait(self._device, name, {element: 'On'})
                     except IndiError:
                         self._log_warning('Could not set {}.{}'.format(name, element), exc_info=True)
+            fmt = self._indi('CCD_CAPTURE_FORMAT')
+            if fmt is not None:
+                self._log_info('Capture format: {}'.format(next((e for e, v in fmt.values.items() if v == 'On'),
+                                                                 'none selected')))
             client.enable_blob(self._device, 'CCD1', 'Also')
             client.add_callback(self._device, 'CCD1', self._on_blob)
             client.add_callback(self._device, 'CCD_EXPOSURE', self._on_exposure_state)
@@ -167,6 +188,16 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         if self._client is not None:
             self._client.close()
         self._client = None
+
+    def _capture_format(self):
+        """PRIVATE: The CCD_CAPTURE_FORMAT element to select: a 16-bit format (raw or mono first), else INDI_MONO."""
+        fmt = self._indi('CCD_CAPTURE_FORMAT')
+        if fmt is None:
+            return None
+        sixteen = [e for e in fmt.values if re.search(r'16', e)]
+        if sixteen:
+            return sorted(sixteen, key=lambda e: not re.search(r'RAW|MONO|Y16', e, re.I))[0]
+        return 'INDI_MONO'
 
     # Settings
     @property
@@ -290,10 +321,48 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         with self._lock:
             self._running = True
             self._mode = 'fast' if fast else 'loop'
+            self._run += 1
+            run = self._run
+            self._stalls_in_a_row = 0
         if fast:
             self._client.set_and_wait(self._device, 'CCD_FAST_TOGGLE', {'INDI_ENABLED': 'On'})
             self._client.set_and_wait(self._device, 'CCD_FAST_COUNT', {'FRAMES': self.fast_count})
         self._start_exposure()
+        Thread(target=self._monitor, args=(run,), daemon=True, name='IndiCameraMonitor').start()
+
+    def _monitor(self, run):
+        """PRIVATE: Ask again for an exposure that never delivers an image; stop after max_stall_restarts in a row."""
+        while True:
+            sleep(0.2)
+            with self._lock:
+                if not self._running or self._run != run:
+                    return
+                allowed = self._exposure / 1000 + self.stall_timeout + (1 / self._frame_rate if self._frame_rate else 0)
+                quiet = system_time() - max(self._last_blob, self._last_start)
+                if quiet <= allowed:
+                    continue
+                self._stalls_in_a_row += 1
+                self.stalled_exposures += 1
+                stalls = self._stalls_in_a_row
+                self._last_abort = system_time()  # The driver's answer to the abort is not a new failure
+                self._last_start = system_time()  # Re-arm for the new exposure
+            if stalls > self.max_stall_restarts:
+                self._log_error('No image after {} restarts; stopping the camera'.format(self.max_stall_restarts))
+                try:
+                    self.stop()
+                except Exception:
+                    self._log_warning('Could not stop the camera', exc_info=True)
+                return
+            self._log_warning('No image {:.1f} s after asking for it; asking again ({} of {})'.format(
+                quiet, stalls, self.max_stall_restarts))
+            try:
+                self._client.send(self._device, 'CCD_ABORT_EXPOSURE', {'ABORT': 'On'})
+                sleep(0.1)
+                if self._mode == 'fast':
+                    self._client.send(self._device, 'CCD_FAST_COUNT', {'FRAMES': self.fast_count})
+                self._start_exposure()
+            except IndiError:
+                self._log_warning('Could not restart exposures', exc_info=True)
 
     def _stop(self):
         with self._lock:
@@ -383,6 +452,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         self._last_blob = received
         if not self._running:
             return
+        self._stalls_in_a_row = 0
         if self._mode == 'loop':
             # Start the next exposure first, respecting frame_rate
             delay = 0.0 if not self._frame_rate else self._last_start + 1 / self._frame_rate - received
