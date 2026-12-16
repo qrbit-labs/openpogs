@@ -26,8 +26,9 @@ astropy so pypogs uses the same time::
         ...
 
 Errors can be added on purpose to test acquisition and the controllers: SimMount.sky_offset (the mount is not where
-pypogs' alignment thinks), SimCamera.boresight_offset (camera not parallel to the mount axis),
-SimCamera.tle_time_offset (satellite ahead of or behind its TLE), SimCamera.timestamp_error.
+pypogs' alignment thinks), SimMount.periodic_error (a worm error, an openpogs.pec model), SimCamera.boresight_offset
+(camera not parallel to the mount axis), SimCamera.tle_time_offset (satellite ahead of or behind its TLE),
+SimCamera.timestamp_error.
 """
 
 # Standard imports:
@@ -54,6 +55,10 @@ class SimMount(Mount, model='sim'):
     seconds, see encoder_alt_az_at() and sky_alt_az_at().
 
     The mount's own goto (rate_control=False) is not supported.
+
+    periodic_error (openpogs.pec.PeriodicErrorModel or None, default None) adds a periodic (worm) error: where the mount
+    really points is its encoder angles minus periodic_error.error(encoder angles), plus sky_offset. The encoders,
+    and so get_alt_az(), don't see it, like the motor-side encoders of a Celestron CPC.
     """
     _rate_limit = (6.0, 6.0)
     _driver_properties = ('start_alt_az', 'sky_offset', 'command_delay')
@@ -62,6 +67,7 @@ class SimMount(Mount, model='sim'):
         self.clock = clock or default_clock
         self._start_alt_az = (0.0, 0.0)
         self._sky_offset = (0.0, 0.0)
+        self.periodic_error = None
         self.command_delay = 0.005
         self.history_length = 120.0
         self._segments = np.zeros((0, 5))  # rows: start time (POSIX s), alt, az, alt rate, az rate
@@ -106,8 +112,13 @@ class SimMount(Mount, model='sim'):
         return seg[i, 1:3] + seg[i, 3:5] * dt
 
     def sky_alt_az_at(self, posix):
-        """Where the mount really points, (alt, az) in degrees, shape (N, 2): encoder angles plus sky_offset."""
-        return self.encoder_alt_az_at(posix) + np.array(self._sky_offset)
+        """Where the mount really points, (alt, az) in degrees, shape (N, 2): encoder angles plus sky_offset, minus
+        the periodic_error if set."""
+        encoder = self.encoder_alt_az_at(posix)
+        sky = encoder + np.array(self._sky_offset)
+        if self.periodic_error is not None:
+            sky -= self.periodic_error.error(encoder)
+        return sky
 
     def _now(self):
         """PRIVATE: Current clock time (call with the lock held).

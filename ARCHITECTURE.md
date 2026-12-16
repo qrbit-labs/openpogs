@@ -12,6 +12,7 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 | `openpogs/tracking.py` | `ControlLoopThread` (the closed-loop controller), `TrackingThread` (one per camera), `SpotTracker` (finds and follows the spot in images) |
 | `openpogs/hardware/` | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
 | `openpogs/sim/` | Sky and camera simulation, see [Simulator](#simulator) |
+| `openpogs/pec.py` | Periodic error correction: the mount's worm-error model and fitting it from logs, see [Periodic error correction](#periodic-error-correction) |
 | `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` (start the GUI with INDI devices) |
@@ -176,6 +177,7 @@ where the mount points. Coarse frames take about 55 ms to draw and full fine fra
 `size_readout` is faster.
 
 **Deliberate errors** for testing acquisition and the controllers: `SimMount.sky_offset` (alignment error),
+`SimMount.periodic_error` (a worm error, an `openpogs.pec` model that the encoders don't see),
 `SimCamera.boresight_offset` (camera not parallel to the mount axis), `SimCamera.tle_time_offset` (satellite ahead
 of or behind its TLE), `SimCamera.timestamp_error`.
 
@@ -259,11 +261,67 @@ without hardware* walks through the whole setup.
     python -m unittest tests.test_indi.TestSatTrackSimulator     # in openpogs
     python tests/regression/closed_loop_sim.py --mount indi-server [--acceleration 2 --rate-delay 50]
 
+## Periodic error correction
+
+On the Celestron CPC most of the error left in fine closed loop is the worm-period error: up to 25″ peak to peak in
+altitude. The mount reports its axis angles from motor-side encoders, so the error repeats every worm turn (2° of
+axis angle, a 180-tooth wheel) as a function of the **reported** angle. At a satellite's rates a period passes in
+2-7 s, too fast for the loop (5 Hz, with 0.4 s of camera latency). `openpogs/pec.py` models the error and the control
+loop feeds it forward.
+
+**Model.** Per axis E(θ) = Σₖ Aₖ sin(2πkθ/P + φₖ), with θ the reported angle in degrees (azimuth modulo 360), P the
+period (2° by default), harmonics k = 1, 2, Aₖ in arcseconds of axis angle and φₖ in degrees. **E is the reported
+angle minus where the axis really points.** `PeriodicErrorModel.save/load` keep it as JSON (format `openpogs-pec`
+version 1), with the fit's statistics.
+
+**Sign.** For the true pointing θ − E(θ) to move at rate v, the encoder must move at v / (1 − dE/dθ), so the loop adds
+dE/dθ · θ̇ to its command. `feedforward_rate()` takes the change of E along the path over the next loop period, which
+stays right when the axis moves through a good part of the period between commands. `tests/test_pec.py` checks the
+sign three ways: integrating the encoder at the commanded rate keeps the true pointing on its path; the control loop
+on `SimMount` with an injected worm error; and fitting that loop's own log with PEC off gives back the injected error.
+
+**In the control loop** (`ControlLoopThread`, off by default):
+
+| Property | Default | What it does |
+|---|---|---|
+| `PEC_enable` | False | Apply the correction. Needs a model (setting True without one raises AssertionError). |
+| `PEC_file` | None | JSON model to load; None removes the model and disables PEC. In the GUI's feedback properties type it quoted, e.g. `'/home/me/pec.json'`. |
+| `PEC_gain` | 1.0 | Scale of the correction, e.g. 0.5 for a cautious first try. |
+| `PEC_model` | None | The `PeriodicErrorModel` itself, for scripts (not in `available_properties`). |
+
+When it is on, the loop adds the PEC rate to the target rate and the feedback in every mode, after the feedback speed
+limit and before the mount's rate and position limits (`_get_safe_rates`); the saturation logic and the integral are
+unchanged. In open loop it also compares the target with the corrected position (reported angle minus E), otherwise
+open loop would steer the encoders back onto the target and undo the correction. In the closed-loop modes the
+cameras already see the true pointing. The rate fed forward to the trackers (`FF_ALT`/`FF_AZ`) leaves the PEC rate
+out, as it doesn't move the image. The log's `PEC_ERR_*` and `PEC_RATE_*` columns show the correction applied.
+
+On the simulator (an injected 15″ + 3″ worm error per axis, cameras replaced by a tracker that reports the true error
+0.3 s late), the true error in fine closed loop is 16.8″ RMS with PEC off and 1.0″ with it on, against 0.9″ without
+a worm error; with the wrong sign it doubles to 33″.
+
+**Fitting** (`fit_from_csv`, or `python -m openpogs.pec RUN_ControlLoopThread.csv -o pec.json [--check OTHER.csv]`).
+From the fine-closed-loop steps after a 5 s pull-in, the gap (MOUNT − TARG) + FB_ERR per axis is E plus slowly varying
+terms (alignment and TLE errors, lag × rate). The fit models those together with the periodic terms: a polynomial in
+time (never faster than three worm periods), the main pointing-model terms and the rate; outliers beyond 5 robust SDs
+are dropped. Each loop step's camera error comes from an image taken 0.3-1.2 s earlier, while the axis moved up to
+half a period, so the fit takes the gap and the axis angle at the image's time, from the FineTracker log next to the
+control loop log (or a fixed `latency` without it). This also makes logs taken with PEC on usable.
+
+**In the field** (`tests/regression/pec_validation.py` fits field passes and predicts others): within one power
+session a model from one pass halved the altitude error of the next, but across sessions the phase moved by 70-90°
+and a model made things worse. The hand controller's axis counts start somewhere else each time, so **fit the model
+again each session**: after the first fine-closed-loop pass of the night, run `python -m openpogs.pec` on its log,
+load the model with `PEC_file`, set `PEC_enable` (perhaps `PEC_gain` 0.5 first), and compare the next passes' error.
+Still open: whether a new alignment within a session also moves the phase, and how much of the gap reduction shows
+up in the error on the sky.
+
 ## Testing
 
-Run all unit tests with `python -m unittest discover -s tests -t .` (about 1.5 minutes, no hardware needed). Most of
-the time is the INDI tests, two of which wait out 10 s timeouts; the mount, camera and equivalence tests take about
-5 s. The SatTrack Mount Simulator tests run only with `INDI_SATTRACK_SIM` set (about 17 s more).
+Run all unit tests with `python -m unittest discover -s tests -t .` (about 2.5 minutes, no hardware needed). Most of
+the time is the INDI tests, two of which wait out 10 s timeouts, and the control loop runs of `test_pec.py` (about
+55 s, in real time); the mount, camera and equivalence tests take about 5 s. The SatTrack Mount Simulator tests run
+only with `INDI_SATTRACK_SIM` set (about 17 s more).
 
 **CI** (`.github/workflows/ci.yml`, GitHub Actions) runs on every pull request and push to `main`: `ruff check .` and
 the unit tests on Python 3.14 with `requirements.txt`. Ruff checks only for bugs (pyflakes and syntax errors, see
@@ -280,6 +338,8 @@ and the SatTrack Mount Simulator are skipped there; the fake INDI server tests r
 | `tests/regression/compare_open_loop.py` | **Old vs new, whole system**: open-loop tracking of simulated satellite passes (about 1.5 minutes, run by hand) |
 | `tests/test_simulator.py` | The simulator: geometry, flux, motion blur (streak cases), noise, sky positions vs pypogs and astropy, the simulated mount and camera, and that pypogs' tracker reads the images with the right signs |
 | `tests/test_indi.py` | The INDI client and drivers against a fake INDI server (`tests/fake_indi.py`), against INDI's own simulators when installed (`indiserver`, `indi_simulator_ccd` and `indi_simulator_telescope` on the `PATH`), and `IndiMount` against the SatTrack Mount Simulator when `INDI_SATTRACK_SIM` is set |
+| `tests/test_pec.py` | Periodic error correction: the model and its sign, fitting synthetic logs, the simulated mount's worm error, and `ControlLoopThread` with PEC off, on and with the wrong sign, in fine closed loop and open loop |
+| `tests/regression/pec_validation.py` | Fits the worm error on field logs and predicts other passes (run by hand; the logs aren't in the repository) |
 | `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand). `--mount indi` drives the mount through `IndiMount` and the fake INDI mount, `--mount indi-server` through indiserver and the SatTrack Mount Simulator |
 
 **`test_pypogs_equivalence.py`** compares everything observable. For the mount, that's every byte sent, the final

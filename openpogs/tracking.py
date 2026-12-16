@@ -47,6 +47,7 @@ from tifffile import imwrite as tiff_write
 sys.path.append('..')  # Add one directory up to path
 from tetra3 import get_centroids_from_image
 from .hardware import Camera
+from .pec import PeriodicErrorModel
 
 EPS = 10**-6  # Epsilon for use in non-zero check
 DEG = chr(176)  # Degree (unicode) character
@@ -116,6 +117,17 @@ class ControlLoopThread:
 
     The availability of each mode can be controlled by setting CCL_enable, FCL_enable, CTFSP_enable
     to True or False, OL mode may not be disabled.
+
+    Periodic error correction (PEC, see openpogs.pec): with a model loaded (PEC_file or PEC_model)
+    and PEC_enable set to True (default False), the loop feeds forward the mount's periodic (worm)
+    error in every mode. The model gives E, the mount's reported axis angle minus where the axis
+    really points, as a function of the reported angle. The loop adds the rate that makes the
+    reported angle run ahead by E (so the true pointing follows the target), scaled by PEC_gain
+    (default 1.0). In OL the loop also compares the target with the corrected position (reported
+    angle minus E) instead of the reported angle. The cameras see the true pointing, so CCL and FCL
+    errors are not changed, and the feedforward to the trackers leaves the PEC rate out. The PEC
+    rate is added after the feedback speed limits (like the target rate); the mount's rate and
+    position limits still apply to the total.
 
     Note:
         Integral windup protection is achieved by two means:
@@ -230,6 +242,11 @@ class ControlLoopThread:
         self._CTFSP_disable_after_goal_update = True
         self._CTFSP_delay = 3.0  # Seconds delay before spiralling starts
         self._CTFSP_ramp = 12.0  # Time constant (seconds) for smooth spiral start
+        # Periodic error correction
+        self._PEC_enable = False
+        self._PEC_model = None  # openpogs.pec.PeriodicErrorModel
+        self._PEC_file = None
+        self._PEC_gain = 1.0
         self._logger.info('ControlLoopThread instance created.')
 
     def _log_debug(self, msg, **kwargs):
@@ -312,7 +329,8 @@ class ControlLoopThread:
                 'CTFSP_enable', 'CTFSP_spacing', 'CTFSP_speed', 'CTFSP_max_radius',
                 'CTFSP_transition_th', 'CTFSP_auto_update_CCL_goal',
                 'CTFSP_auto_update_CCL_goal_th', 'CTFSP_disable_integral',
-                'CTFSP_disable_after_goal_update', 'CTFSP_delay', 'CTFSP_ramp')
+                'CTFSP_disable_after_goal_update', 'CTFSP_delay', 'CTFSP_ramp', 'PEC_enable',
+                'PEC_file', 'PEC_gain')
 
     @property
     def max_frequency(self):
@@ -683,6 +701,65 @@ class ControlLoopThread:
         self._CTFSP_ramp = float(ramp)
         self._log_debug('CTFSP ramp set to: ' + str(self.CTFSP_ramp))
 
+    @property
+    def PEC_enable(self):
+        """bool: Get or set if the periodic error correction is applied (default False). Needs a
+        model (PEC_file or PEC_model)."""
+        return self._PEC_enable
+
+    @PEC_enable.setter
+    def PEC_enable(self, enable):
+        self._log_debug('PEC enable set got: ' + str(enable))
+        enable = bool(enable)
+        assert self._PEC_model is not None or not enable, \
+            'Load a periodic error model (PEC_file) before enabling PEC'
+        self._PEC_enable = enable
+        self._log_info('Periodic error correction ' + ('enabled' if enable else 'disabled') + '.')
+
+    @property
+    def PEC_model(self):
+        """openpogs.pec.PeriodicErrorModel or None: Get or set the periodic error model. Setting None
+        also disables PEC."""
+        return self._PEC_model
+
+    @PEC_model.setter
+    def PEC_model(self, model):
+        self._log_debug('PEC model set got: ' + str(model))
+        assert model is None or isinstance(model, PeriodicErrorModel), \
+            'Must be openpogs.pec.PeriodicErrorModel or None'
+        self._PEC_model = model
+        self._PEC_file = None
+        if model is None:
+            self._PEC_enable = False
+        self._log_info('PEC model set to: ' + str(model))
+
+    @property
+    def PEC_file(self):
+        """str or None: Get or set the JSON file of the periodic error model (see openpogs.pec).
+        Setting loads the model; None removes it (and disables PEC)."""
+        return self._PEC_file
+
+    @PEC_file.setter
+    def PEC_file(self, path):
+        self._log_debug('PEC file set got: ' + str(path))
+        if path is None or str(path).strip() == '':
+            self.PEC_model = None
+            return
+        model = PeriodicErrorModel.load(Path(path).expanduser())
+        self.PEC_model = model
+        self._PEC_file = str(path)
+
+    @property
+    def PEC_gain(self):
+        """float: Get or set the scale of the periodic error correction (default 1.0)."""
+        return self._PEC_gain
+
+    @PEC_gain.setter
+    def PEC_gain(self, gain):
+        self._log_debug('PEC gain set got: ' + str(gain))
+        self._PEC_gain = float(gain)
+        self._log_debug('PEC gain set to: ' + str(self.PEC_gain))
+
     def stop(self):
         """Stop the thread."""
         self._log_debug('Got stop command')
@@ -745,7 +822,8 @@ class ControlLoopThread:
                              'FB_ERR_AZ', 'FB_INT_ALT', 'FB_INT_AZ', 'FB_ANGVEL_ALT',
                              'FB_ANGVEL_AZ', 'FB_SATURATED', 'FB_COMMAND_ALT', 'FB_COMMAND_AZ',
                              'FB_KP', 'FB_KI', 'FF_ALT', 'FF_AZ', 'REC_EXIST', 'REC_POWER',
-                             'REC_SMOOTH'])
+                             'REC_SMOOTH', 'MOUNT_COM_ALT', 'MOUNT_COM_AZ', 'PEC_ERR_ALT',
+                             'PEC_ERR_AZ', 'PEC_RATE_ALT', 'PEC_RATE_AZ'])
         # Check if we need to slew
         target_alt_az = self._parent.get_alt_az_of_target(start_time)[0]
         mount_alt_az = np.array(self._parent.mount.get_alt_az())
@@ -803,6 +881,12 @@ class ControlLoopThread:
                 mount_com_altaz = np.array(self._parent.mount.get_alt_az())
                 mount_mnt_altaz = self._parent.alignment. \
                     get_mnt_altaz_from_com_altaz(mount_com_altaz)
+                # Periodic error of the mount at its reported (COM) angles: reported minus true
+                pec_model = self._PEC_model if self._PEC_enable else None
+                if pec_model is not None:
+                    pec_err = self._PEC_gain * pec_model.error(mount_com_altaz)
+                else:
+                    pec_err = np.array([0, 0], dtype='float64')
 
                 ct_exists = self._parent.coarse_track_thread is not None
                 if ct_exists:
@@ -998,7 +1082,8 @@ class ControlLoopThread:
                     # XY to altaz flip order
                     offset = self._OL_goal_x_y[::-1] + self._OL_goal_offset_x_y[::-1]
                     offset[1] /= np.cos(np.deg2rad(np.clip(mount_mnt_altaz[0], 0, 85)))
-                    err_alt_az = (((target_mnt_altaz - mount_mnt_altaz
+                    # Compare with where the mount really points (PEC: reported angle minus error)
+                    err_alt_az = (((target_mnt_altaz - (mount_mnt_altaz - pec_err)
                                     - offset + 180) % 360) - 180)
                     self._log_debug('OL error set: ' + str(err_alt_az))
                 elif mode == 'CCL' or mode == 'CTFSP':
@@ -1075,8 +1160,16 @@ class ControlLoopThread:
                     self._parent.coarse_track_thread.goal_offset_x_y = list(rot_offset)
                     self._log_debug('FB updated: ' + str(angvel_correction))
                     self._log_debug('Offset set: ' + str(rot_offset))
+                # Periodic error feedforward: the rate that makes the true pointing move as wanted,
+                # averaged over the time until the next command
+                if pec_model is not None:
+                    pec_dt = self._min_loop_time if self._min_loop_time else (dt or None)
+                    pec_rate = self._PEC_gain * pec_model.feedforward_rate(
+                            mount_com_altaz, angvel_correction + target_mnt_rate, dt=pec_dt)
+                else:
+                    pec_rate = np.array([0, 0], dtype='float64')
                 # Calculate total rates
-                angvel_total = self._get_safe_rates(angvel_correction + target_mnt_rate,
+                angvel_total = self._get_safe_rates(angvel_correction + target_mnt_rate + pec_rate,
                                                     mount_mnt_altaz)
                 self._log_debug('Sending rates: ' + str(angvel_total))
                 # Check post-calc clearing conditions
@@ -1086,8 +1179,8 @@ class ControlLoopThread:
 
                 # Command the mount
                 self._parent.mount.set_rate_alt_az(*angvel_total)
-                # Update feed-forward terms
-                ff_alt, ff_azi = (angvel_total - target_mnt_rate) * 3600
+                # Update feed-forward terms (the PEC rate doesn't move the image)
+                ff_alt, ff_azi = (angvel_total - target_mnt_rate - pec_rate) * 3600
                 ff_azi *= np.cos(np.deg2rad(mount_mnt_altaz[0]))
                 if ct_exists:
                     ff_x_y = np.array([-ff_azi, -ff_alt])
@@ -1153,7 +1246,9 @@ class ControlLoopThread:
                                      err_integral[0], err_integral[1], angvel_correction[0],
                                      angvel_correction[1], saturated, angvel_total[0],
                                      angvel_total[1], fb_kp, fb_ki, ff_alt, ff_azi, rec_exists,
-                                     rec_power, rec_power_smooth])
+                                     rec_power, rec_power_smooth, mount_com_altaz[0],
+                                     mount_com_altaz[1], pec_err[0], pec_err[1], pec_rate[0],
+                                     pec_rate[1]])
                 # Update loop
                 loop_index += 1
                 if self._min_loop_time is not None:
