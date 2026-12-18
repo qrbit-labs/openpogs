@@ -262,6 +262,15 @@ resolution (each update is also stamped with its arrival time).
   exposure not possible since upload time is 0.18 seconds while exposure time is 0.01 seconds", ASI662MC); the
   camera then switches to single exposures, and tries fast exposure again only for exposures longer than the
   image latency (KAN-17).
+- **Stalled exposures.** In the field test of 2026-12-08 the ASI662MC once never answered an exposure (no image, no
+  error); with single exposures the next one is only asked for when an image arrives, so the camera stopped for
+  good. A monitor thread per acquisition run now asks again when no image arrives within the exposure time plus
+  `stall_timeout` (3 s), counting it in `stalled_exposures`; after `max_stall_restarts` (5) in a row it logs an
+  error and stops the camera, so the GUI shows it as not running (KAN-17).
+- **16-bit capture.** ZWO drivers keep the capture format (`CCD_CAPTURE_FORMAT`) between runs; an 8-bit format left
+  by another program made the spot trackers, whose thresholds are absolute, miss everything. On connect the camera
+  selects the driver's 16-bit format (raw or mono first, e.g. `ASI_IMG_RAW16`), otherwise `INDI_MONO`, and logs
+  the format (KAN-17).
 - Centred region of interest (`CCD_FRAME`), binning that keeps the sensor area, gain (`CCD_GAIN` or ZWO's
   `CCD_CONTROLS`).
 

@@ -250,6 +250,54 @@ class TestIndiCamera(unittest.TestCase):
         self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE'
                               and r[1].get('INDI_ENABLED') == 'On']), 3)
 
+    def test_lost_exposure_is_asked_for_again(self):
+        """An exposure that never returns (no image, no error; a ZWO ASI662MC on 2026-12-08, KAN-17) is aborted and
+        asked for again after the exposure time plus stall_timeout, instead of stopping the camera for good."""
+        camera = self.make(fast=False)
+        camera.stall_timeout = 0.5
+        camera.exposure_time = 10
+        self.ccd.lose_next = 1
+        frames = self.collect(camera, 5, timeout=4)
+        self.assertEqual(len(frames), 5)
+        self.assertEqual(camera.stalled_exposures, 1)
+
+    def test_lost_exposure_in_fast_mode(self):
+        camera = self.make()
+        camera.stall_timeout = 0.5
+        camera.exposure_time = 10
+        self.ccd.lose_next = 1
+        self.collect(camera, 5, timeout=4)
+        self.assertEqual(camera.stalled_exposures, 1)
+
+    def test_camera_stops_after_repeated_stalls(self):
+        camera = self.make(fast=False)
+        camera.stall_timeout = 0.3
+        camera.exposure_time = 10
+        self.ccd.lose_next = 100
+        with self.assertLogs('pypogs.hardware.Camera', level='ERROR'):
+            camera.start()
+            self.assertTrue(wait_until(lambda: not camera.is_running, 10))
+        self.assertEqual(camera.stalled_exposures, camera.max_stall_restarts + 1)
+
+    def test_no_stall_restarts_while_stopped(self):
+        camera = self.make(fast=False)
+        camera.stall_timeout = 0.3
+        camera.exposure_time = 10
+        self.collect(camera, 2)  # Starts and stops
+        time.sleep(1)
+        self.assertEqual(camera.stalled_exposures, 0)
+
+    def test_16bit_capture_format_selected(self):
+        """ZWO drivers keep the capture format between runs; an 8-bit one made the spot trackers miss everything."""
+        self.make(capture_formats=('ASI_IMG_RAW8', 'ASI_IMG_RAW16', 'ASI_IMG_RGB24'))
+        values = self.ccd.props['CCD_CAPTURE_FORMAT'].values
+        self.assertEqual(values['ASI_IMG_RAW16'], 'On')
+        self.assertEqual(values['ASI_IMG_RAW8'], 'Off')
+
+    def test_mono_capture_format_without_16bit(self):
+        self.make(capture_formats=('INDI_RGB', 'INDI_MONO'))
+        self.assertEqual(self.ccd.props['CCD_CAPTURE_FORMAT'].values['INDI_MONO'], 'On')
+
     def test_loop_mode_with_frame_rate_cap(self):
         camera = self.make(fast=False)
         camera.exposure_time = 10
