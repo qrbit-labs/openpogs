@@ -87,7 +87,8 @@ Check your scripts for these differences:
 - EXPERIMENTS.md: the simulator and field results so far, written up as a short paper (setup, method, results,
   limitations). (KAN-18)
 - `docs/hardware.rst`: the supported devices, the tested INDI cameras and mounts, what an INDI mount driver needs
-  for tracking, and ASCOM Alpaca (in development). (KAN-18)
+  for tracking, how other INDI mount drivers' custom rates compare (OnStepX, Celestron AUX, EQMod, …), and ASCOM
+  Alpaca (in development). (KAN-18)
 - `docs/media/`: a timelapse of a pass tracked on the sky, its tracking-error plot, and a simulated pass shown in
   KStars, for the README. (KAN-18)
 

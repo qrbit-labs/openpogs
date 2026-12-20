@@ -50,20 +50,41 @@ times a second. OpenPOGS sends them through INDI's ``TELESCOPE_TRACK_RATE`` in c
 arcseconds per second: ``TRACK_RATE_RA`` for the azimuth (primary) axis and ``TRACK_RATE_DE`` for the altitude
 (secondary) axis.
 
-INDI's standard mount drivers can't do this. Most have no custom rates, and the others take sky rates (RA/Dec) added
-to sidereal tracking, not axis rates. A low satellite needs rates of several degrees per second near the zenith. We
-add an axis-rate mode to INDI drivers:
+Few INDI drivers do this fully. Most have no custom rates, and others take sky rates (RA/Dec) added to sidereal
+tracking, with limits below what a low satellite needs near the zenith (up to several degrees per second). Drivers that
+work with OpenPOGS today:
 
 - **Celestron** mounts with a NexStar or StarSense hand controller (CPC, Evolution, NexStar SE, CGEM, CGX, AVX):
-  ``indi_celestron_gps`` with custom tracking, from `our INDI fork
+  ``indi_celestron_gps`` with an axis-rate custom tracking mode, from `our INDI fork
   <https://github.com/karampitsos/indi/tree/celestron-custom-track-rate>`_, to be contributed to INDI. Needs hand
   controller firmware 2.3 or later; rates up to 4.55°/s per axis. Field-tested on a CPC 800 in alt-azimuth mode
   (see ``EXPERIMENTS.md``).
 - **Meade LX200 GPS** protocol mounts that accept the ``:RA#``/``:RE#`` axis-rate commands: ``indi_lx200gps`` with
-  custom tracking. In development; tested in simulation only.
+  the same mode. In development; tested in simulation only.
 - **SatTrack Mount Simulator** (``indi_sattrack_simulator``): an INDI driver that simulates an alt-azimuth mount with
   signed axis rates, optionally with acceleration limits and command delays. Used to test the INDI path without
   hardware.
+
+Other INDI drivers with custom rates, from their source (INDI 2.2.6 and indi-3rdparty, December 2026):
+
+===================================  ====================================  ===========================================
+Driver                               Custom rates                          With OpenPOGS
+===================================  ====================================  ===========================================
+OnStepX                              RA/Dec offsets from sidereal          Needs a sky-rate mode in OpenPOGS
+                                     tracking, up to about 0.5°/s (INDI    (planned); then for passes slower than
+                                     2.2.6)                                about 0.5°/s
+Celestron AUX                        Signed azimuth and altitude motor     On alt-azimuth mounts the driver's own
+                                     rates, up to 4.55°/s                  tracking overrides them; equatorial setups
+                                                                           only. Not tested
+EQMod (SkyWatcher, Orion)            Signed RA and Dec motor rates,        Equatorial only. Won't change direction or
+                                     0.05–800× sidereal                    cross 128× sidereal (0.53°/s) while moving
+AstroTrac                            Signed rate per axis                  Equatorial travel mount. Not tested
+Astro-Physics, Paramount, PlaneWave  RA/Dec offsets from sidereal          Need the sky-rate mode; limits differ per
+                                     tracking                              mount
+iOptron, PMC8                        RA rate only                          No
+INDI telescope simulator             Alt-azimuth mode: azimuth only, no    No: use the SatTrack Mount Simulator
+                                     negative rates
+===================================  ====================================  ===========================================
 
 INDI drivers refuse to reverse a rate while tracking. OpenPOGS then switches tracking off, sets the rate and switches
 it on again, which stops the mount for a moment (about 0.3 s on the CPC 800).
