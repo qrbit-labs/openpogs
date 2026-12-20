@@ -5,7 +5,7 @@ OpenPOGS
    :target: https://github.com/qrbit-labs/openpogs/actions/workflows/ci.yml
    :alt: CI status
 
-*Closed-loop satellite tracking for portable optical ground stations, in Python.*
+*Closed-loop tracking for optical ground stations.*
 
 OpenPOGS points a telescope at a satellite and keeps it there. It aligns the mount, follows the satellite in open
 loop from its TLE, then closes the loop on a wide coarse camera and a narrow fine camera, all from a GUI or a
