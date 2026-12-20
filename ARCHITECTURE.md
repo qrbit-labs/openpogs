@@ -4,7 +4,7 @@ This describes the code inherited from ESA's pypogs (the `master` branch at comm
 work on it since: the baseline (KAN-13), the hardware abstraction layer (KAN-14), the simulator (KAN-20), INDI
 support (KAN-15) and the INDI mount simulator (KAN-24).
 [CHANGELOG.md](CHANGELOG.md) lists every change from pypogs, including what may need changing in existing scripts.
-[EXPERIMENTS.md](EXPERIMENTS.md) reports the results on the simulator and on the sky.
+[EXPERIMENTS.md](EXPERIMENTS.md) reports the results on the simulator and the latest field test.
 
 ## Repository layout
 

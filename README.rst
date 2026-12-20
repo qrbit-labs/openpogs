@@ -99,8 +99,8 @@ What is specific to OpenPOGS is documented here:
   abstraction layer, the simulator, INDI and the tests.
 - `CHANGELOG.md <https://github.com/qrbit-labs/openpogs/blob/main/CHANGELOG.md>`__: every change from pypogs,
   including what may need changing in existing scripts.
-- `EXPERIMENTS.md <https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__: the simulator and field
-  results so far.
+- `EXPERIMENTS.md <https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__: the simulator results and
+  the latest field test.
 
 Tests and verification
 ----------------------

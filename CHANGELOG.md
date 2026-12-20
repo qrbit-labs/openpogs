@@ -85,8 +85,8 @@ Check your scripts for these differences:
 - CI with GitHub Actions on every pull request: `ruff check .`, checking for bugs only (settings in `ruff.toml`), and
   the unit tests. (KAN-26)
 - `LICENSE`: the Apache License 2.0, the license of pypogs, which OpenPOGS keeps; the README says so. (KAN-18)
-- EXPERIMENTS.md: the simulator and field results so far, written up as a short paper (setup, method, results,
-  limitations). (KAN-18)
+- EXPERIMENTS.md: the simulator results and the latest field test (2026-12-16), written up as a short paper
+  (setup, method, results, limitations). (KAN-18)
 - `docs/hardware.rst`: the supported devices, the tested INDI cameras and mounts, what an INDI mount driver needs
   for tracking, how other INDI mount drivers' custom rates compare (OnStepX, Celestron AUX, EQMod, …), and ASCOM
   Alpaca (in development). (KAN-18)
