@@ -9,8 +9,9 @@ valuable as code.
   reproduce it and the logs.
 - **Report your hardware**: tell us how OpenPOGS works with your mount or camera, even if it doesn't. The *hardware
   report* issue form asks for what we need.
-- **Add a mount or camera**: see [Supported hardware](docs/hardware.rst) for what a mount driver needs. Many mounts
-  need a change in their INDI driver rather than in OpenPOGS.
+- **Add a mount or camera**: see [Supported hardware](docs/hardware.rst) for what a mount driver needs, and
+  *Writing a driver* in [ARCHITECTURE.md](ARCHITECTURE.md). Many mounts need a change in their INDI driver rather
+  than in OpenPOGS.
 - **Work on the [roadmap](https://github.com/qrbit-labs/openpogs/issues?q=is%3Aissue+label%3Aroadmap)**.
 - **Improve the documentation.**
 
@@ -26,10 +27,15 @@ INDI and the tests.
 
 ## Checks
 
-CI runs these on every pull request; run them before you push:
+CI runs these on every pull request; run them before you push. The linter isn't in `requirements.txt`, so install
+the version CI uses first:
 
+    pip install ruff==0.17.1
     python -m unittest discover -s tests -t .
     ruff check .
+
+Tests that need INDI's simulators or the SatTrack Mount Simulator are skipped when those aren't installed, as they
+are in CI.
 
 The equivalence tests compare the code with the original pypogs code, which they read from the git history, so
 they need a full clone (not `--depth 1`).
@@ -39,8 +45,7 @@ tracking (about a minute):
 
     python tests/regression/closed_loop_sim.py
 
-Try changes on the simulator before real hardware. On a real mount, keep a hand on the hand controller and stay away
-from the Sun.
+Try changes on the simulator before real hardware.
 
 ## Pull requests
 
