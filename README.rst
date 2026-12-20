@@ -5,13 +5,17 @@ OpenPOGS
    :target: https://github.com/qrbit-labs/openpogs/actions/workflows/ci.yml
    :alt: CI status
 
-*Closed-loop satellite tracking for portable optical ground stations, in Python.*
+*Closed-loop tracking for optical ground stations.*
 
-OpenPOGS points a commercial telescope at a satellite and keeps it there. It aligns the mount, follows the satellite
-in open loop from its TLE, then closes the loop on a wide coarse camera and a narrow fine camera, all from a GUI or
-a script. It is a fork of ESA's `pypogs <https://github.com/esa/pypogs>`_ that interfaces with hardware through open
-protocols and adds a simulator. It also modernises the code for current Python and libraries, with test coverage
-that makes further development easier.
+OpenPOGS points a telescope at a satellite and keeps it there. It aligns the mount, follows the satellite in open
+loop from its TLE, then closes the loop on a wide coarse camera and a narrow fine camera, all from a GUI or a
+script. Closed-loop tracking with commodity hardware lets teams rehearse optical space-to-ground links, and brings
+narrow-field observation of satellites and debris, for space surveillance and tracking (SST) and space domain
+awareness (SDA), within reach of small observatories and citizen scientists. OpenPOGS is a fork of ESA's
+`pypogs <https://github.com/esa/pypogs>`_ that keeps its tracking and adds three things: interfaces to hardware
+through open protocols, starting with INDI; a simulator of the mount, cameras and sky; and a modernised code base
+with tests that compare it with the original. It is developed in the open under the Apache License 2.0, with CI on
+every pull request and contributions welcome.
 
 .. image:: docs/media/sl14-20262-timelapse.gif
    :alt: Coarse and fine camera views while tracking the SL-14 rocket body 20262: the satellite stays at the centre
