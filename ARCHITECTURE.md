@@ -1,10 +1,9 @@
 # OpenPOGS architecture
 
 This describes the code inherited from ESA's pypogs (the `master` branch at commit `a0340bf`, March 2022) and the
-work on it since: the baseline (KAN-13), the hardware abstraction layer (KAN-14), the simulator (KAN-20), INDI
-support (KAN-15) and the INDI mount simulator (KAN-24).
-[CHANGELOG.md](CHANGELOG.md) lists every change from pypogs, including what may need changing in existing scripts.
-[EXPERIMENTS.md](EXPERIMENTS.md) reports the results on the simulator and the latest field test.
+work on it since: the baseline, the hardware abstraction layer, the simulator, INDI support and the INDI mount
+simulator. [CHANGELOG.md](CHANGELOG.md) lists every change from pypogs, including what may need changing in existing
+scripts. [EXPERIMENTS.md](EXPERIMENTS.md) reports the results on the simulator and the latest field test.
 
 ## Repository layout
 
@@ -59,15 +58,16 @@ support (KAN-15) and the INDI mount simulator (KAN-24).
 | Mount | `indi` | INDI mount drivers with signed axis rates through `TELESCOPE_TRACK_RATE` (see [INDI](#indi)) | indiserver and the device's INDI driver |
 | Mount, Camera | `sim` | Simulated mount and cameras (see [Simulator](#simulator)) | Nothing extra |
 
-The `ptgrey`, `celestron` and `ni_daq` hardware was tested by ESA with pypogs; OpenPOGS hasn't been tested on real
-hardware yet (KAN-17).
+The `ptgrey`, `celestron` and `ni_daq` hardware was tested by ESA with pypogs. OpenPOGS has been tested on real
+hardware through INDI (a Celestron CPC 800 and ZWO cameras, see [EXPERIMENTS.md](EXPERIMENTS.md)), not yet through
+these native drivers.
 
-In pypogs each class selected the model with `if self._model == ...` branches inside its methods. Since KAN-14
+In pypogs each class selected the model with `if self._model == ...` branches inside its methods. In OpenPOGS
 each model is a separate driver class (see below).
 
 ## What the rest of the code uses from the devices
 
-This is the de facto interface that a backend (such as INDI, or Alpaca in KAN-16) must provide. It was found by
+This is the de facto interface that a backend (such as INDI, or Alpaca in the future) must provide. It was found by
 searching `system.py`, `tracking.py` and `gui.py` for every use of a device.
 
 **Mount** (`hardware.Mount`)
@@ -100,8 +100,8 @@ searching `system.py`, `tracking.py` and `gui.py` for every use of a device.
 
 ## Hardware abstraction layer
 
-KAN-14 split `hardware.py` into a package, so that each device can use a different backend (native driver, INDI,
-Alpaca) without the tracking code knowing which.
+OpenPOGS splits pypogs' `hardware.py` into a package, so that each device can use a different backend (native
+driver, INDI, Alpaca) without the tracking code knowing which.
 
 | File | Contents |
 |---|---|
@@ -175,9 +175,9 @@ yet:
 - Image timestamps are timezone-aware UTC (were naive UTC).
 - The GUI lists the mount's `zero_altitude` setting last instead of first.
 
-### Open questions (for KAN-16 and field testing)
+### Open questions (for Alpaca and field testing)
 
-KAN-15 answered these for INDI (see [INDI](#indi)): `IndiMount` takes positions from `MOUNT_AXES`,
+INDI support answered these for INDI (see [INDI](#indi)): `IndiMount` takes positions from `MOUNT_AXES`,
 `HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD`, `IndiCamera` timestamps are `DATE-OBS` plus half the exposure, and the
 rate limit comes from the `TELESCOPE_TRACK_RATE` limits. Still open:
 
@@ -192,7 +192,7 @@ rate limit comes from the `TELESCOPE_TRACK_RATE` limits. Still open:
 
 ## Simulator
 
-KAN-20 added a simulator so that closed-loop satellite tracking can be tested without hardware or a clear night.
+OpenPOGS adds a simulator so that closed-loop satellite tracking can be tested without hardware or a clear night.
 
 | File | Contents |
 |---|---|
@@ -201,7 +201,7 @@ KAN-20 added a simulator so that closed-loop satellite tracking can be tested wi
 | `pypogs/sim/clock.py` | The simulation clock: real speed, settable start time, and a patch so pypogs (astropy `Time.now`) uses it too. |
 | `pypogs/hardware/simulated.py` | The pypogs drivers: `SimMount` and `SimCamera` (model `sim`), and `attach(system)`. |
 
-`pypogs/sim/` doesn't import the rest of pypogs, so it can become the separate `openpogs-sim` package (KAN-23).
+`pypogs/sim/` doesn't import the rest of pypogs, so it can become a separate `openpogs-sim` package.
 
 **SimMount** moves at exactly the commanded rates (no acceleration limit, 6°/s maximum) and remembers its path, so
 the camera can draw exactly what it saw during each exposure.
@@ -242,8 +242,8 @@ tuning before field tests.
 
 ## INDI
 
-KAN-15 added INDI support (model `indi`, identity `'Device name'` or `'Device name@host:port'`, default server
-`localhost:7624`). Start the server first, e.g. `indiserver indi_asi_ccd`.
+INDI devices use model `indi`, with identity `'Device name'` or `'Device name@host:port'` and default server
+`localhost:7624`. Start the server first, e.g. `indiserver indi_asi_ccd`.
 
 **Client.** `pypogs/hardware/indi_client.py` is a small thread-based INDI client using only the standard library.
 `indipyclient` (MIT) was considered: it is asyncio-based, and its thread interface copies a snapshot of *all*
@@ -262,16 +262,16 @@ resolution (each update is also stamped with its arrival time).
   class refuses fast exposure after the first frame when the exposure is shorter than the upload time ("Rapid
   exposure not possible since upload time is 0.18 seconds while exposure time is 0.01 seconds", ASI662MC); the
   camera then switches to single exposures, and tries fast exposure again only for exposures longer than the
-  image latency (KAN-17).
+  image latency.
 - **Stalled exposures.** In the field test of 2026-12-08 the ASI662MC once never answered an exposure (no image, no
   error); with single exposures the next one is only asked for when an image arrives, so the camera stopped for
   good. A monitor thread per acquisition run now asks again when no image arrives within the exposure time plus
   `stall_timeout` (3 s), counting it in `stalled_exposures`; after `max_stall_restarts` (5) in a row it logs an
-  error and stops the camera, so the GUI shows it as not running (KAN-17).
+  error and stops the camera, so the GUI shows it as not running.
 - **16-bit capture.** ZWO drivers keep the capture format (`CCD_CAPTURE_FORMAT`) between runs; an 8-bit format left
   by another program made the spot trackers, whose thresholds are absolute, miss everything. On connect the camera
   selects the driver's 16-bit format (raw or mono first, e.g. `ASI_IMG_RAW16`), otherwise `INDI_MONO`, and logs
-  the format (KAN-17).
+  the format.
 - Centred region of interest (`CCD_FRAME`), binning that keeps the sensor area, gain (`CCD_GAIN` or ZWO's
   `CCD_CONTROLS`).
 
@@ -298,8 +298,8 @@ USB bandwidth from 40 to 95 % and HighSpeedMode changed little (full frame 4.1 �
 | 640×480 | 5.1 | 5.0 | 4.2 | 2.1 | 190-195 ms |
 | 320×240 | 5.3 | 5.2 | 4.3 | 2.1 | 182-187 ms |
 
-Faster frames from ZWO cameras would need INDI's video streaming (`CCD_VIDEO_STREAM`) instead of exposures. The
-ASI120 Mini and QHY still need measuring (KAN-17):
+Faster frames from ZWO cameras would need INDI's video streaming (`CCD_VIDEO_STREAM`) instead of exposures. Other
+cameras can be measured with:
 
     indiserver indi_asi_ccd &
     python tests/regression/indi_camera_rates.py "ZWO CCD ASI662MC" --exposures 1,10,50
@@ -311,14 +311,14 @@ rate control of each axis:
   rate while tracking ("Cannot reverse tracking while tracking is engaged"). pypogs' controller reverses rates all
   the time.
 - `indi_celestron_gps` has no custom rates at all. `indi_celestron_aux` has a custom tracking mode and its own
-  axis controls, but no simulation mode, so it has to be tried on the CPC (KAN-17).
+  axis controls, but no simulation mode, so it has to be tried on a real mount.
 - The telescope simulator in alt-az mode moves only the azimuth axis with custom rates (at ~0.92× the RA rate),
   and ignores negative rates. In equatorial mode its two axes follow `TRACK_RATE_RA`/`TRACK_RATE_DE`, but at most
   about 3°/s. So the INDI telescope simulator can't stand in for a pypogs mount; `SimMount` does that.
 
 `IndiMount` is therefore for drivers whose `TELESCOPE_TRACK_RATE` sets **axis rates** in ″/s, signed:
 `TRACK_RATE_RA` for azimuth (primary axis), `TRACK_RATE_DE` for altitude (secondary). That is how the modified
-Celestron driver (KAN-19) works. When the driver refuses a reversal, tracking is switched off, the rate set,
+Celestron driver works. When the driver refuses a reversal, tracking is switched off, the rate set,
 tracking switched on and the rate sent again (one reversal takes a few ms locally). Positions come from
 `MOUNT_AXES`, `HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD` (converted with the driver's location), and are
 extrapolated with the commanded rates between the driver's updates, which may come only once a second. The rate
@@ -330,7 +330,7 @@ for the serial answer; with `IndiMount` a rate command returns in about a millis
 extrapolated locally, so a 5° slew of the modified Celestron driver in simulation sent about 90,000 rate commands,
 each of which the driver passes on to the hand controller at 9600 baud. `Mount.slew_update_period` sets the time
 between rate commands in a slew: 0 (as in pypogs) for the native drivers, 0.2 s (5 Hz, as the tracking loop) for
-`IndiMount`, which brought the same slew down to about 90 commands (KAN-17).
+`IndiMount`, which brought the same slew down to about 90 commands.
 
 `closed_loop_sim.py --mount indi` runs the closed-loop pass with pypogs driving the fake axis-rate INDI mount through
 `IndiMount` (positions reported every 0.5 s, reversals refused while tracking). It performs like `SimMount` (one run
@@ -343,7 +343,7 @@ each; times vary a little between runs):
 | `IndiMount` + indiserver + SatTrack Mount Simulator | 7.6 s | 17.1 s | 4.8″ |
 | the same, 2°/s² acceleration and 50 ms command delay | 10.0 s | 19.9 s | 6.0″ |
 
-### INDI mount simulator (KAN-24)
+### INDI mount simulator
 
 The **SatTrack Mount Simulator** is a C++ INDI driver (`indi_sattrack_simulator`, kept in the private repository
 [qrbit-labs/indi-sattrack-simulator](https://github.com/qrbit-labs/indi-sattrack-simulator)) that simulates an
@@ -393,9 +393,9 @@ and the SatTrack Mount Simulator are skipped there; the fake INDI server tests r
 |---|---|
 | `tests/test_hardware_base.py` | The `Mount` and `Camera` base classes, with in-memory drivers |
 | `tests/test_celestron.py` | The Celestron driver against a simulated NexStar hand controller (`tests/fake_nexstar.py`) |
-| `tests/test_pypogs_equivalence.py` | **Old vs new**: each scenario runs through pypogs' original `hardware.py` (read from git at the KAN-13 baseline) and the new drivers, against the same simulated hardware |
+| `tests/test_pypogs_equivalence.py` | **Old vs new**: each scenario runs through pypogs' original `hardware.py` (read from git at the fork's baseline commit) and the new drivers, against the same simulated hardware |
 | `tests/regression/compare_open_loop.py` | **Old vs new, whole system**: open-loop tracking of simulated satellite passes (about 1.5 minutes, run by hand) |
-| `tests/test_simulator.py` | The simulator: geometry, flux, motion blur (the KAN-20 streak cases), noise, sky positions vs pypogs and astropy, the simulated mount and camera, and that pypogs' tracker reads the images with the right signs |
+| `tests/test_simulator.py` | The simulator: geometry, flux, motion blur (streak cases), noise, sky positions vs pypogs and astropy, the simulated mount and camera, and that pypogs' tracker reads the images with the right signs |
 | `tests/test_indi.py` | The INDI client and drivers against a fake INDI server (`tests/fake_indi.py`), against INDI's own simulators when installed (`indiserver`, `indi_simulator_ccd` and `indi_simulator_telescope` on the `PATH`), and `IndiMount` against the SatTrack Mount Simulator when `INDI_SATTRACK_SIM` is set |
 | `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand). `--mount indi` drives the mount through `IndiMount` and the fake INDI mount, `--mount indi-server` through indiserver and the SatTrack Mount Simulator |
 
@@ -414,10 +414,11 @@ current code once. The control loop runs on the real clock, so runs never match 
 two original runs is the normal variation, and the current code must stay within it (commanded rates, RMS and
 maximum pointing error, control modes). Making the Celestron rates 1% too fast makes it fail.
 
-Not covered yet: real hardware (KAN-17), and comparing the closed-loop modes old vs new (the original pypogs has no
-simulated camera driver, so `closed_loop_sim.py` only runs the current code).
+Not covered by the tests: real hardware (see [EXPERIMENTS.md](EXPERIMENTS.md) for the field tests), and comparing
+the closed-loop modes old vs new (the original pypogs has no simulated camera driver, so `closed_loop_sim.py` only
+runs the current code).
 
-## Baseline changes (KAN-13)
+## Baseline changes
 
 - tetra3 is included directly instead of as a git submodule.
 - tetra3 is patched for numpy ≥ 1.24 and current scipy (`np.int` → `int`, `scipy.ndimage.filters` →
