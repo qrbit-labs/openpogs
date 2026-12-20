@@ -23,15 +23,11 @@ Interfacing through open protocols
 ----------------------------------
 
 OpenPOGS drives cameras and mounts through `INDI <https://www.indilib.org>`_, the open protocol behind KStars/Ekos,
-so it works with the drivers amateur astronomers already use and can share the hardware with other INDI clients. Any
-INDI camera can be the coarse or the fine camera. Mounts need continuous, signed rates on each axis, which few INDI
-drivers offer fully, so we add this mode to INDI drivers, starting with Celestron's (field-tested on a CPC 800). On
-the roadmap: drivers that take sky rates, such as OnStepX, and `ASCOM Alpaca
-<https://ascom-standards.org/About/Alpaca.htm>`_, which brings Alpaca devices and, through ASCOM Remote, Windows
-ASCOM drivers.
-
-`Supported hardware <https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`__ lists the tested cameras
-and mounts, what a mount driver needs, and how to add one.
+so it works with the drivers amateur astronomers already use and can share the hardware with other INDI clients.
+INDI cameras serve as the coarse and fine cameras, and mounts whose INDI driver supports continuous axis-rate
+control can track satellites. `Supported hardware
+<https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`__ lists which ones. On the roadmap: equatorial
+mounts and ASCOM Alpaca.
 
 Simulation
 ----------
