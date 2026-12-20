@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-import pypogs
+import openpogs
 
 
 def main():
@@ -37,7 +37,7 @@ def main():
     args = parser.parse_args()
     logging.disable(logging.INFO)
 
-    camera = pypogs.Camera(model='indi', identity='{}@{}'.format(args.device, args.server))
+    camera = openpogs.Camera(model='indi', identity='{}@{}'.format(args.device, args.server))
     try:
         camera.frame_rate = args.frame_rate
         camera.bayer_bin = args.bayer_bin

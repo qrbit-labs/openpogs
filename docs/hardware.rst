@@ -92,7 +92,7 @@ Only alt-azimuth mounts have been tested. Equatorial mounts (on a wedge or a Ger
 checked with a tilted mount frame first.
 
 **Adding a mount.** Add the same axis-rate mode to the mount's INDI driver: the Celestron pull request above is an
-example. Or write an OpenPOGS driver: a subclass of ``Mount`` in ``pypogs/hardware/`` (see the
+example. Or write an OpenPOGS driver: a subclass of ``Mount`` in ``openpogs/hardware/`` (see the
 *Hardware abstraction layer* section of ``ARCHITECTURE.md``).
 
 ASCOM Alpaca (on the roadmap)

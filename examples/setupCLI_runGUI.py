@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pypogs
+import openpogs
 
 # Your hardware and location
 COARSE_CAMERA_SERIAL = '18285284'  # Serial number printed on the camera (and shown in SpinView)
@@ -18,7 +18,7 @@ MOUNT_PORT = 0  # Serial port name, e.g. 'COM3' or '/dev/ttyUSB0', or a number: 
 LOCATION = (52.2155, 4.4194, 45)  # Latitude, longitude (degrees) and height (m): ESTEC football field (0m MSL)
 IMAGE_FOLDER = Path(__file__).resolve().parent / 'saved_images'
 
-system = pypogs.System()
+system = openpogs.System()
 try:
     # LOAD
     system.add_coarse_camera(model='ptgrey', identity=COARSE_CAMERA_SERIAL)
@@ -91,6 +91,6 @@ try:
     system.control_loop_thread.CTFSP_auto_update_CCL_goal_th = 10
     system.control_loop_thread.CTFSP_disable_after_goal_update = True
 
-    pypogs.GUI(system, 500)
+    openpogs.GUI(system, 500)
 finally:
     system.deinitialize()

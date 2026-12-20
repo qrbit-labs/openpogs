@@ -2,7 +2,7 @@
 ================================
 
 Model 'indi' for Camera and Mount: devices controlled through an INDI server (https://www.indilib.org), e.g. ZWO and
-QHY cameras with indi_asi_ccd and indi_qhy_ccd. Uses the small client in pypogs.hardware.indi_client.
+QHY cameras with indi_asi_ccd and indi_qhy_ccd. Uses the small client in openpogs.hardware.indi_client.
 
 The identity is the INDI device name, optionally followed by the server: 'ZWO CCD ASI662MC@localhost:7624'. Without
 '@host:port' the server is localhost:7624. Start the server first, e.g. ``indiserver indi_asi_ccd``.
@@ -549,7 +549,7 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
                     self._indi_wait(name, 10)
                 except IndiError:
                     raise RuntimeError('INDI mount {} has no {}: it can not take rate commands. INDI mounts need a '
-                                       'driver with custom axis rates (see pypogs.hardware.indi).'.format(
+                                       'driver with custom axis rates (see openpogs.hardware.indi).'.format(
                                            self._device, name)) from None
             for name in ('MOUNT_AXES', 'HORIZONTAL_COORD', 'EQUATORIAL_EOD_COORD'):
                 if self._indi(name) is not None:

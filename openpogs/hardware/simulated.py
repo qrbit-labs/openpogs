@@ -6,17 +6,17 @@ Model 'sim' for both Mount and Camera, for testing OpenPOGS without hardware or 
 - SimMount: a two-axis mount that moves at the commanded rates and remembers its path, so a simulated camera can
   draw exactly what it saw during each exposure.
 - SimCamera: draws images of the satellite (the System's target) and the stars where the mount points, with motion
-  blur, sky background and noise (see pypogs.sim.render).
+  blur, sky background and noise (see openpogs.sim.render).
 
-Both run on pypogs.sim.clock (real speed, adjustable start time). To fly a pass at any time, set the clock and patch
+Both run on openpogs.sim.clock (real speed, adjustable start time). To fly a pass at any time, set the clock and patch
 astropy so pypogs uses the same time::
 
-    from pypogs.sim.clock import clock
-    from pypogs.hardware.simulated import attach
+    from openpogs.sim.clock import clock
+    from openpogs.hardware.simulated import attach
 
     clock.set_time(datetime(2026, 10, 17, 7, 35, tzinfo=timezone.utc))
     with clock.patch_astropy():
-        system = pypogs.System()
+        system = openpogs.System()
         system.add_mount(model='sim', identity='mount')
         system.add_coarse_camera(model='sim', identity='coarse')
         system.alignment.set_location_lat_lon(37.98, 23.73, 100)

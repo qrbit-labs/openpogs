@@ -38,7 +38,8 @@ The default branch is ``main``. tetra3, the plate solver used for star alignment
 Changes to tetra3 are made in this repository: the copy here is a pinned version patched for current numpy and
 scipy.
 
-The Python package is still called ``pypogs``: scripts use ``import pypogs``.
+The Python package is called ``openpogs``: scripts use ``import openpogs``. Scripts written for pypogs work after
+changing ``pypogs`` to ``openpogs`` in their imports.
 
 Installing OpenPOGS
 -------------------
@@ -53,14 +54,14 @@ Test that everything works by running the unit tests (about a minute and a half,
 and start the Graphical User Interface with::
 
     cd examples
-    python run_pypogsGUI.py
+    python run_openpogsGUI.py
 
 pypogs' `GUI guide <https://pypogs.readthedocs.io/en/latest/gui_instructions.html>`_ explains how to use it.
 
 Adding hardware support
 -----------------------
 To connect hardware devices you need to install the drivers and Python packages for each device. The models are
-listed by ``pypogs.Mount.supported_models()`` and ``pypogs.Camera.supported_models()``.
+listed by ``openpogs.Mount.supported_models()`` and ``openpogs.Camera.supported_models()``.
 
 `Supported hardware <https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`_ lists the devices that
 have been tested and what a mount driver needs. Missing support for your hardware? `File an issue
@@ -212,7 +213,7 @@ Simulated mount and cameras
 Use ``model='sim'`` to try OpenPOGS without hardware: a simulated mount (any identity) and cameras (identity
 ``'coarse'``, ``'fine'`` or ``'star'``) that draw the target satellite and the stars where the mount points. No extra
 packages are needed. The cameras are connected to the System's mount, location and target with
-``pypogs.hardware.simulated.attach(system)``, and a pass is flown at any time with the simulation clock, so this is
+``openpogs.hardware.simulated.attach(system)``, and a pass is flown at any time with the simulation clock, so this is
 done from a script. ``examples/sim_pass.py`` sets up a simulated pass and starts the GUI; click *Start Tracking* to
 track it::
 

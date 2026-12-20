@@ -177,7 +177,7 @@ class FakeMount(FakeDevice):
 
     def radec(self):
         """RA (hours) / Dec of date for the current axes (an alt-az mount at lat/lon), using skyfield's GAST."""
-        from pypogs.sim.sky import skyfield_time
+        from openpogs.sim.sky import skyfield_time
         alt, az = np.deg2rad(self.axes)
         lat = np.deg2rad(self.lat)
         dec = np.arcsin(np.sin(alt) * np.sin(lat) + np.cos(alt) * np.cos(lat) * np.cos(az))

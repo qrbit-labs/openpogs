@@ -1,4 +1,4 @@
-"""Tests of the camera simulator (pypogs.sim) and the simulated mount and camera drivers."""
+"""Tests of the camera simulator (openpogs.sim) and the simulated mount and camera drivers."""
 
 import logging
 import time
@@ -9,12 +9,12 @@ from threading import Event
 import numpy as np
 from astropy.time import Time
 
-import pypogs
-from pypogs.hardware.simulated import SimMount, SimCamera
-from pypogs.sim import render
-from pypogs.sim.clock import SimClock
-from pypogs.sim.sky import Observer, Satellite, StarCatalog, skyfield_time, flux_from_magnitude
-from pypogs.tracking import TrackingThread
+import openpogs
+from openpogs.hardware.simulated import SimMount, SimCamera
+from openpogs.sim import render
+from openpogs.sim.clock import SimClock
+from openpogs.sim.sky import Observer, Satellite, StarCatalog, skyfield_time, flux_from_magnitude
+from openpogs.tracking import TrackingThread
 from tetra3 import get_centroids_from_image
 
 logging.disable(logging.INFO)  # Keep test output readable
@@ -128,7 +128,7 @@ class TestMotionBlur(unittest.TestCase):
 
 def replace_sensor(preset, **changes):
     from dataclasses import replace
-    from pypogs.hardware.simulated import PRESETS
+    from openpogs.hardware.simulated import PRESETS
     return replace(PRESETS[preset]['sensor'], **changes)
 
 
@@ -140,7 +140,7 @@ class TestSky(unittest.TestCase):
         self.assertAlmostEqual(diff, 0, delta=1e-4)
 
     def test_satellite_matches_pypogs_target(self):
-        system = pypogs.System()
+        system = openpogs.System()
         system.alignment.set_location_lat_lon(*LOCATION)
         system.alignment.set_alignment_enu()
         system.target.set_target_from_tle(TLE)
@@ -357,10 +357,10 @@ class TestSimCamera(unittest.TestCase):
         self.assertEqual(camera.last_frame_info['satellite_xy'], None)
 
     def test_attach_to_system_and_draw_the_pass(self):
-        from pypogs.hardware.simulated import attach
+        from openpogs.hardware.simulated import attach
         self.clock.set_time(PASS_TIME)
         with self.clock.patch_astropy():
-            system = pypogs.System()
+            system = openpogs.System()
             system.alignment.set_location_lat_lon(*LOCATION)
             system.alignment.set_alignment_enu()
             system.target.set_target_from_tle(TLE)

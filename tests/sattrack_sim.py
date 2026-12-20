@@ -17,7 +17,7 @@ from threading import Lock
 
 import numpy as np
 
-from pypogs.hardware.indi_client import IndiClient, IndiError
+from openpogs.hardware.indi_client import IndiClient, IndiError
 
 DEVICE = 'SatTrack Mount Simulator'
 

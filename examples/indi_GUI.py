@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pypogs
+import openpogs
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--server', help='INDI server host:port (default localhost:7624)')
@@ -53,7 +53,7 @@ def add(add_device, name):
               'available.'.format(identity, err))
 
 
-system = pypogs.System()
+system = openpogs.System()
 try:
     if args.location:
         system.alignment.set_location_lat_lon(*args.location)
@@ -64,6 +64,6 @@ try:
     if args.fine:
         add(system.add_fine_camera, args.fine)
 
-    pypogs.GUI(system, 500)
+    openpogs.GUI(system, 500)
 finally:
     system.deinitialize()

@@ -1,4 +1,4 @@
-"""Tests of the common Mount and Camera interfaces (pypogs.hardware.base) using in-memory drivers."""
+"""Tests of the common Mount and Camera interfaces (openpogs.hardware.base) using in-memory drivers."""
 
 import unittest
 from datetime import timezone
@@ -8,7 +8,7 @@ import logging
 
 import numpy as np
 
-from pypogs import Mount, Camera
+from openpogs import Mount, Camera
 
 logging.disable(logging.INFO)  # Keep test output readable
 
@@ -238,7 +238,7 @@ class TestCamera(unittest.TestCase):
         got = Event()
         self.c.add_event_callback(lambda image, timestamp: 1 / 0)
         self.c.add_event_callback(lambda image, timestamp: got.set())
-        with self.assertLogs('pypogs.hardware.Camera', 'WARNING') as logs:
+        with self.assertLogs('openpogs.hardware.Camera', 'WARNING') as logs:
             self.c.start()
             self.assertTrue(got.wait(2))
             self.c.stop()

@@ -6,8 +6,8 @@
 *__pycache__*
 
 # System data and debug
-/pypogs/data/*
-/pypogs/debug/*
+/openpogs/data/*
+/openpogs/debug/*
 /examples/saved_images/
 
 # Builds
