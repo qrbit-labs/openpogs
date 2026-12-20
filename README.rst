@@ -26,8 +26,10 @@ OpenPOGS drives cameras and mounts through `INDI <https://www.indilib.org>`_, th
 so it works with the drivers amateur astronomers already use and can share the hardware with other INDI clients.
 INDI cameras serve as the coarse and fine cameras, and mounts whose INDI driver supports continuous axis-rate
 control can track satellites. `Supported hardware
-<https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`__ lists which ones. On the roadmap: equatorial
-mounts and ASCOM Alpaca.
+<https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`__ lists which ones. On the
+`roadmap <https://github.com/qrbit-labs/openpogs/issues?q=is%3Aissue+label%3Aroadmap>`__:
+`equatorial mounts <https://github.com/qrbit-labs/openpogs/issues/20>`__ and
+`ASCOM Alpaca <https://github.com/qrbit-labs/openpogs/issues/19>`__.
 
 Simulation
 ----------
