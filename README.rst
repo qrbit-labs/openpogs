@@ -18,27 +18,56 @@ speed. Left: coarse camera (1.8° field). Right: fine camera (15′ field) throu
 satellite for 464 s without a break, with 3.8″ RMS on the sky once settled (16.3″ including three rate-reversal
 jumps at culmination). See* `EXPERIMENTS.md <https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__.
 
-What OpenPOGS adds to pypogs
-----------------------------
+Simulation
+----------
 
-- **Simulation.** A simulated mount and cameras (model ``sim``) draw the satellite and the real star field with
-  motion blur and noise, where the mount actually points. A whole pass, from open loop to fine tracking, can be run
-  and debugged at a desk, with deliberate alignment, timing and boresight errors. ``examples/sim_pass.py`` starts
-  the GUI on a simulated pass; ``examples/satellite_pass.py`` uses the next pass of any real satellite.
-- **INDI.** INDI cameras (ZWO, QHY, …) and mounts (model ``indi``) through a small built-in INDI client, so
-  OpenPOGS works with the drivers amateur astronomers already use and runs alongside KStars/Ekos. Mounts need a
-  driver with signed axis-rate control; we use a modified ``indi_celestron_gps`` that we are contributing to INDI.
-  All drivers sit behind common ``Mount`` and ``Camera`` interfaces, so new hardware is one new driver.
-- **Tests and verification.** Unit tests with fake hardware, tests that compare every command and result with the
-  original pypogs code, end-to-end closed-loop runs on the simulator (with or without a real INDI server), and CI on
-  every pull request. The aim is that the tracking code can be changed safely.
+OpenPOGS can track a whole pass, from open loop to fine closed loop, without a telescope or a clear night. A simulated
+mount and simulated cameras (model ``sim``) draw the satellite and the real star field where the mount actually
+points, with motion blur and noise. Deliberate errors can be added (mount misalignment, TLE timing, camera boresight)
+to test acquisition and the control loop. Because the simulator knows where the telescope really points, it reports
+the true tracking error, which no camera can measure on the sky. ``examples/sim_pass.py`` starts the GUI on a
+simulated pass, and ``examples/satellite_pass.py`` on the next pass of any real satellite, from its TLE. The simulated
+cameras can also be combined with a real mount, to rehearse a pass indoors with the hardware.
 
 .. image:: docs/media/sim-pass-indi-kstars.gif
    :alt: The OpenPOGS GUI tracking a simulated pass through an INDI mount simulator, with KStars showing the mount.
    :width: 100%
 
-*No hardware needed: OpenPOGS tracking a simulated pass through an INDI mount simulator, with KStars following the
-same mount as a second INDI client.*
+*OpenPOGS tracking a simulated pass through an INDI mount simulator, with KStars following the same mount as a
+second INDI client.*
+
+INDI cameras and mounts
+-----------------------
+
+OpenPOGS talks to cameras and mounts through `INDI <https://www.indilib.org>`_ (model ``indi``), so it uses the
+drivers amateur astronomers already have and can run alongside KStars/Ekos. A small INDI client is built in, with no
+extra Python packages. A device is given by its INDI name, e.g. ``'ZWO CCD ASI662MC'`` or
+``'Celestron GPS@localhost:7624'``.
+
+**Cameras.** Any INDI camera driver that sends FITS images should work (ZWO, QHY, Player One, ToupTek, …). OpenPOGS
+uses the driver's fast exposure mode when it can, selects 16-bit capture, and bins colour sensors 2×2. Tested with:
+
+- ZWO ASI662MC (colour), as the fine camera: 3.5–4.3 frames/s at full frame.
+- ZWO ASI120MM Mini, as the coarse camera.
+- INDI's CCD simulator.
+
+**Mounts.** Tracking needs a mount driver that takes continuous, signed rates on each axis, through
+``TELESCOPE_TRACK_RATE`` in custom tracking mode. INDI's standard mount drivers can't do this: most have no custom
+rates, and the others take sky rates added to sidereal tracking, with low limits. We add an axis-rate mode to INDI
+drivers:
+
+- **Celestron** mounts with a NexStar or StarSense hand controller (CPC, Evolution, NexStar SE, CGEM, CGX, AVX):
+  ``indi_celestron_gps`` with custom tracking, from `our INDI fork
+  <https://github.com/karampitsos/indi/tree/celestron-custom-track-rate>`_ (to be contributed to INDI). Field-tested
+  on a CPC 800 in alt-azimuth mode; rates up to 4.55°/s per axis. Needs hand controller firmware 2.3 or later.
+- **Meade LX200 GPS** protocol mounts that accept the ``:RA#``/``:RE#`` axis-rate commands: ``indi_lx200gps`` with
+  custom tracking. In development and tested in simulation only.
+- **SatTrack Mount Simulator** (``indi_sattrack_simulator``): an INDI driver that simulates an alt-azimuth mount with
+  signed axis rates, for testing the INDI path without hardware.
+
+Only alt-azimuth mounts have been tested so far; equatorial mounts (on a wedge or a German mount) need the alignment
+checked first. To support another mount, add the same mode to its INDI driver, or write an OpenPOGS driver: all
+drivers sit behind common ``Mount`` and ``Camera`` interfaces (see ARCHITECTURE.md).
 
 Applications
 ------------
@@ -76,10 +105,8 @@ Supported hardware
 =========  ======================================  ===========================================================
 Model      Devices                                 Notes
 =========  ======================================  ===========================================================
-indi       INDI cameras and mounts                 Field-tested: ZWO ASI662MC and ASI120MM Mini cameras, Celestron
-                                                   CPC 800 with the modified ``indi_celestron_gps``. Mounts need
-                                                   signed axis-rate control
-sim        Simulated mount and cameras             For development and rehearsal
+indi       INDI cameras and mounts                 See `INDI cameras and mounts`_
+sim        Simulated mount and cameras             See `Simulation`_
 celestron  Celestron, Orion and SkyWatcher mounts  Through the hand controller (NexStar protocol); from pypogs
 ptgrey     FLIR (Point Grey) cameras               Needs the Spinnaker SDK; from pypogs
 ni_daq     National Instruments DAQ receiver       Needs NI-DAQmx; from pypogs
@@ -107,8 +134,17 @@ What is specific to OpenPOGS is documented here:
 - `EXPERIMENTS.md <https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__: the simulator and field
   results so far.
 
-Development and testing
------------------------
+Tests and verification
+----------------------
+
+OpenPOGS changes pypogs' hardware layer under a tracking loop that has to keep working, so every change is checked:
+
+- **Unit tests** of every driver against fake hardware: a NexStar hand controller, a FLIR camera, an INDI server.
+- **Equivalence tests** that run the same scenarios through the original pypogs code and the new drivers, and compare
+  every command sent, every result and every exception.
+- **End-to-end runs** of a simulated pass with deliberate errors, checked against the true pointing error. They can
+  drive the mount directly, through a fake INDI mount, or through a real indiserver and the SatTrack Mount Simulator.
+- **CI** on every pull request: the linter and the unit tests.
 
 Run the unit tests (about a minute and a half, no hardware needed) and the linter::
 
