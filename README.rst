@@ -32,13 +32,10 @@ mounts and ASCOM Alpaca.
 Simulation
 ----------
 
-OpenPOGS can track a whole pass, from open loop to fine closed loop, without a telescope or a clear night. A simulated
-mount and simulated cameras (model ``sim``) draw the satellite and the real star field where the mount actually
-points, with motion blur and noise. Deliberate errors can be added (mount misalignment, TLE timing, camera boresight)
-to test acquisition and the control loop. Because the simulator knows where the telescope really points, it reports
-the true tracking error, which no camera can measure on the sky. ``examples/sim_pass.py`` starts the GUI on a
-simulated pass, and ``examples/satellite_pass.py`` on the next pass of any real satellite, from its TLE. The simulated
-cameras can also be combined with a real mount, to rehearse a pass indoors with the hardware.
+OpenPOGS can track a whole pass, from open loop to fine closed loop, without a telescope or a clear night. Simulated
+cameras draw the satellite and the real star field where the mount points, with motion blur, noise and deliberate
+errors, and the simulator reports the true tracking error, which no camera can measure on the sky. The simulated
+cameras also work with a real mount, to rehearse a pass indoors with the hardware.
 
 .. image:: docs/media/sim-pass-indi-kstars.gif
    :alt: The OpenPOGS GUI tracking a simulated pass through an INDI mount simulator, with KStars showing the mount.
@@ -84,7 +81,7 @@ and click *Start Tracking* in the GUI. The Python package is still called ``pypo
 Documentation
 -------------
 
-OpenPOGS keeps pypogs' GUI, alignment, tracking and optics, so their documentation is pypogs':
+For the GUI, alignment, tracking and optics, which OpenPOGS keeps from pypogs, see pypogs' documentation:
 
 - `pypogs documentation <https://pypogs.readthedocs.io/en/latest/>`_: how pypogs works.
   `Using the GUI <https://pypogs.readthedocs.io/en/latest/gui_instructions.html>`_ walks through hardware setup,
@@ -110,25 +107,26 @@ Tests and verification
 
 OpenPOGS changes pypogs' hardware layer under a tracking loop that has to keep working, so every change is checked:
 
-- **Unit tests** of every driver against fake hardware: a NexStar hand controller, a FLIR camera, an INDI server.
+- **Unit tests** of the mount and camera drivers against fake hardware: a NexStar hand controller, a FLIR camera,
+  an INDI server.
 - **Equivalence tests** that run the same scenarios through the original pypogs code and the new drivers, and compare
   every command sent, every result and every exception.
-- **End-to-end runs** of a simulated pass with deliberate errors, checked against the true pointing error. They can
-  drive the mount directly, through a fake INDI mount, or through a real indiserver and the SatTrack Mount Simulator.
+- **End-to-end runs** of a simulated pass with deliberate errors, checked against the true pointing error, also
+  through INDI.
 - **CI** on every pull request: the linter and the unit tests.
 
-Run the unit tests (about a minute and a half, no hardware needed) and the linter::
+Run the unit tests (about a minute and a half, no hardware needed) with::
 
     python -m unittest discover -s tests -t .
-    ruff check .
 
-GitHub Actions runs both on every pull request. Track a simulated pass end to end, from open loop to fine tracking,
-and check the true pointing error that only the simulator knows (about a minute)::
-
-    python tests/regression/closed_loop_sim.py [--mount sim|indi|indi-server]
-
-The *Testing* section of ARCHITECTURE.md describes every test and its expected results. Bugs, questions and
+The *Testing* section of ARCHITECTURE.md describes every test, including the end-to-end runs. Bugs, questions and
 hardware requests: `open an issue <https://github.com/qrbit-labs/openpogs/issues>`_.
+
+License
+-------
+
+OpenPOGS is released under the `Apache License 2.0 <https://github.com/qrbit-labs/openpogs/blob/main/LICENSE>`_,
+like pypogs.
 
 Based on pypogs
 ---------------
