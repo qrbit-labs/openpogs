@@ -50,18 +50,25 @@ second INDI client.*
 Applications
 ------------
 
-- **Rehearsing optical space-to-ground links.** Laser communication and quantum key distribution downlinks need a
-  ground telescope that acquires a fast-moving satellite and holds it to a few arcseconds. pypogs was built at ESA
-  for exactly this. With OpenPOGS a team can rehearse the full sequence (alignment, acquisition, coarse and fine
-  tracking) on any sunlit satellite with off-the-shelf equipment, or on the simulator, before a link campaign.
-- **Closed-loop tracking for optical astronomers and citizen scientists.** Small telescopes usually follow satellites
-  in open loop from the TLE, and TLE and pointing errors of a few arcminutes easily put a narrow field off the
-  satellite. In closed loop the satellite stays
-  centred in the fine camera for minutes, which makes imaging, light curves of rocket bodies and debris, and
-  narrow-field instruments practical. Every run logs, at 5 Hz, where the mount points, where the TLE puts the
-  satellite and where the camera sees it: the raw material for measuring satellites against their TLEs and
-  refining them. Turning these logs into standard astrometric observations is not part of OpenPOGS yet.
-  Contributions are welcome.
+Optical space-to-ground links
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Laser communication and quantum key distribution (QKD) downlinks need a ground telescope that acquires a fast-moving
+satellite and holds it to a few arcseconds, which is what pypogs was built for at ESA. With OpenPOGS a team can
+rehearse the whole sequence (alignment, acquisition, coarse and fine tracking) on any sunlit satellite with
+off-the-shelf equipment, or on the simulator, before a link campaign.
+
+Space surveillance (SST and SDA)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Optical observations of satellites and debris feed space surveillance and tracking (SST) and space domain awareness
+(SDA). Small telescopes usually follow satellites in open loop from the TLE, and errors of a few arcminutes easily
+put a narrow field off the target. In closed loop the target stays centred in the fine camera for minutes, which
+makes imaging, light curves (of tumbling rocket bodies, for example) and narrow-field instruments practical for
+observatories, astronomers and citizen scientists. Every run logs, at 5 Hz, where the mount points, where the TLE
+puts the satellite and where the camera sees it: the raw material for measuring objects against their TLEs. Turning
+these logs into standard observations, for example for orbit updates, is not part of OpenPOGS yet. Contributions are
+welcome.
 
 Quick start
 -----------
