@@ -116,9 +116,6 @@ rate reversals at culmination. A timelapse of the cameras is at the top of the [
   the satellite.
 - **Alignment** relied on a two-object pointing model in a field script. Built-in two-object alignment and plate
   solving with small fields are still to come.
-- **Scope of the evidence.** The result is one pass, at one site, with one mount and one pair of cameras. The error
-  is the closed-loop residual seen by the fine camera, and the plate scale may be up to 23 % off. No independent
-  reference, such as a second camera or a laser return, was used.
 
 ## 6. Next steps
 
