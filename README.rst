@@ -75,8 +75,8 @@ OpenPOGS is tested on Python 3.14 on Linux. Track a simulated pass, without any 
     pip install -r requirements.txt
     python examples/sim_pass.py
 
-and click *Start Tracking* in the GUI. The Python package is still called ``pypogs``, so pypogs scripts keep working
-(the changelog lists the few differences).
+and click *Start Tracking* in the GUI within a minute, before the simulated pass begins. The Python package is still
+called ``pypogs``, so pypogs scripts keep working (the changelog lists the few differences).
 
 Documentation
 -------------
@@ -137,7 +137,7 @@ Space Agency and released under the Apache License 2.0; see
 original source files for their copyright notices. OpenPOGS is not affiliated with or endorsed by ESA.
 
 pypogs was described at IEEE ICSOS 2019 (`paper <https://ieeexplore.ieee.org/abstract/document/8978992>`_, preprint
-in ``article_preprint.pdf``). If OpenPOGS is useful in your work, please cite it:
+in ``article_preprint.pdf``). If OpenPOGS is useful in your work, please cite pypogs' paper:
 
 G. M. Pettersson, J. Perdigues, and Z. Sodnik, "Unmodified Portable Telescope for Space-to-Ground Optical Links,"
 in *Proc. IEEE International Conference on Space Optical Systems and Applications (ICSOS)*, 2019.
