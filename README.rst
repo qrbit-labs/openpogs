@@ -4,9 +4,10 @@ OpenPOGS
 *Closed-loop satellite tracking for portable optical ground stations, in Python.*
 
 OpenPOGS points a commercial telescope at a satellite and keeps it there. It aligns the mount, follows the satellite
-in open loop from its TLE, then closes the loop on a wide coarse camera and a narrow fine camera, all from a GUI or a
-script. It is a fork of ESA's `pypogs <https://github.com/esa/pypogs>`_, extended with a simulator, INDI hardware
-support, and tests, and verified on the sky.
+in open loop from its TLE, then closes the loop on a wide coarse camera and a narrow fine camera, all from a GUI or
+a script. It is a fork of ESA's `pypogs <https://github.com/esa/pypogs>`_ that interfaces with hardware through open
+protocols and adds a simulator. It also modernises the code for current Python and libraries, with test coverage
+that makes further development easier.
 
 .. image:: docs/media/sl14-20262-timelapse.gif
    :alt: Coarse and fine camera views while tracking the SL-14 rocket body 20262: the satellite stays at the centre
