@@ -14,8 +14,8 @@ narrow-field observation of satellites and debris, for space surveillance and tr
 awareness (SDA), within reach of small observatories and citizen scientists. OpenPOGS is a fork of ESA's
 `pypogs <https://github.com/esa/pypogs>`_ that keeps its tracking and adds three things: interfaces to hardware
 through open protocols, starting with INDI; a simulator of the mount, cameras and sky; and a modernised code base
-with tests. It is developed in the open under the Apache License 2.0, with CI on every pull request, a public
-roadmap, and contributions welcome.
+with tests that compare it with the original. It is developed in the open under the Apache License 2.0, with CI on
+every pull request and contributions welcome.
 
 .. image:: docs/media/sl14-20262-timelapse.gif
    :alt: Coarse and fine camera views while tracking the SL-14 rocket body 20262: the satellite stays at the centre
