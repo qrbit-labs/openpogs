@@ -283,7 +283,8 @@ class TestControlLoopPEC(unittest.TestCase):
             system = openpogs.System(data_folder=folder, debug_folder=folder)
             system.control_loop_thread.data_folder = folder
             mount = SimMount(model='sim', identity='mount', clock=clock)
-            self.addCleanup(mount.deinitialize)
+            # The System's destructor may deinitialise the mount first, whenever it is garbage collected
+            self.addCleanup(lambda: mount.deinitialize() if mount.is_init else None)
             mount.command_delay = 0
             mount.periodic_error = periodic_error
             system.mount = mount
