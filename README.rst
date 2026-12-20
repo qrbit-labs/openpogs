@@ -20,6 +20,20 @@ loop held the satellite for 464 s without a break, with 3.8″ RMS on the sky on
 rate-reversal jumps at culmination). See* `EXPERIMENTS.md
 <https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__.
 
+Interfacing through open protocols
+----------------------------------
+
+OpenPOGS drives cameras and mounts through `INDI <https://www.indilib.org>`_, the open protocol behind KStars/Ekos,
+so it works with the drivers amateur astronomers already use and can share the hardware with other INDI clients. Any
+INDI camera can be the coarse or the fine camera. Mounts need continuous, signed rates on each axis, which few INDI
+drivers offer fully, so we add this mode to INDI drivers, starting with Celestron's (field-tested on a CPC 800). On
+the roadmap: drivers that take sky rates, such as OnStepX, and `ASCOM Alpaca
+<https://ascom-standards.org/About/Alpaca.htm>`_, which brings Alpaca devices and, through ASCOM Remote, Windows
+ASCOM drivers.
+
+`Supported hardware <https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`__ lists the tested cameras
+and mounts, what a mount driver needs, and how to add one.
+
 Simulation
 ----------
 
@@ -37,20 +51,6 @@ cameras can also be combined with a real mount, to rehearse a pass indoors with 
 
 *OpenPOGS tracking a simulated pass through an INDI mount simulator, with KStars following the same mount as a
 second INDI client.*
-
-Interfacing through open protocols
-----------------------------------
-
-OpenPOGS drives cameras and mounts through `INDI <https://www.indilib.org>`_, the open protocol behind KStars/Ekos,
-so it works with the drivers amateur astronomers already use and can share the hardware with other INDI clients. Any
-INDI camera can be the coarse or the fine camera. Mounts need continuous, signed rates on each axis, which few INDI
-drivers offer fully, so we add this mode to INDI drivers, starting with Celestron's (field-tested on a CPC 800). On
-the roadmap: drivers that take sky rates, such as OnStepX, and `ASCOM Alpaca
-<https://ascom-standards.org/About/Alpaca.htm>`_, which brings Alpaca devices and, through ASCOM Remote, Windows
-ASCOM drivers.
-
-`Supported hardware <https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`__ lists the tested cameras
-and mounts, what a mount driver needs, and how to add one.
 
 Applications
 ------------
