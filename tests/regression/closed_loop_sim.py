@@ -14,7 +14,7 @@ With --mount indi, pypogs controls the mount through its INDI driver (IndiMount)
 tests/fake_indi.py: axis rates in arcsec/s, rate reversals refused while tracking (as INDI's base class does) and
 positions reported only every --indi-poll seconds. The simulated cameras draw what that mount really points at.
 
-With --mount indi-server, pypogs controls the SatTrack Mount Simulator (KAN-24, a C++ INDI driver built separately,
+With --mount indi-server, pypogs controls the SatTrack Mount Simulator (a C++ INDI driver built separately,
 see tests/sattrack_sim.py) through a real indiserver: INDI's own telescope base class, positions every second, and
 optionally an acceleration limit (--acceleration) and a delay before rate commands take effect (--rate-delay).
 

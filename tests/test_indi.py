@@ -2,7 +2,7 @@
 
 Most tests use the fake INDI server in tests/fake_indi.py, so they run without INDI installed. TestRealIndi runs
 against INDI's own simulators (indiserver, indi_simulator_ccd, indi_simulator_telescope) and is skipped if they are
-not installed. TestSatTrackSimulator runs against the SatTrack Mount Simulator (KAN-24), a separately built INDI
+not installed. TestSatTrackSimulator runs against the SatTrack Mount Simulator, a separately built INDI
 driver ($INDI_SATTRACK_SIM, see tests/sattrack_sim.py), and is skipped without it.
 """
 
@@ -227,7 +227,7 @@ class TestIndiCamera(unittest.TestCase):
         self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_EXPOSURE']), 1)  # One fast run
 
     def test_fast_exposure_refused_falls_back_to_loop(self):
-        """INDI refuses fast exposure shorter than the upload time (ZWO ASI662MC: 0.18 s, KAN-17). The camera then
+        """INDI refuses fast exposure shorter than the upload time (ZWO ASI662MC: 0.18 s). The camera then
         takes single exposures instead of retrying fast exposure after every failure."""
         camera = self.make(upload_time=0.1)
         camera.exposure_time = 10
@@ -251,7 +251,7 @@ class TestIndiCamera(unittest.TestCase):
                               and r[1].get('INDI_ENABLED') == 'On']), 3)
 
     def test_lost_exposure_is_asked_for_again(self):
-        """An exposure that never returns (no image, no error; a ZWO ASI662MC on 2026-12-08, KAN-17) is aborted and
+        """An exposure that never returns (no image, no error; seen on a ZWO ASI662MC) is aborted and
         asked for again after the exposure time plus stall_timeout, instead of stopping the camera for good."""
         camera = self.make(fast=False)
         camera.stall_timeout = 0.5
@@ -488,7 +488,7 @@ class TestIndiMount(unittest.TestCase):
 
     def test_slew_rate_commands_are_paced(self):
         """Each rate command goes on to the mount (a Celestron's serial line): a slew sends them at 5 Hz, not as fast
-        as the server answers (thousands a second, KAN-17)."""
+        as the server answers (thousands a second)."""
         mount = self.make()
         sent = []
         send = mount._send_rates

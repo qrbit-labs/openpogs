@@ -30,7 +30,7 @@ import openpogs
 from . import fake_pyspin
 from .fake_nexstar import FakeNexStar, fake_comports
 
-# The KAN-13 baseline: pypogs as released by ESA, with only the fixes needed to run on current Python/numpy.
+# The baseline: pypogs as released by ESA, with only the fixes needed to run on current Python/numpy.
 REFERENCE_COMMIT = '11dc4da'
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

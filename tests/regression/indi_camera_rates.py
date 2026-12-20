@@ -1,4 +1,4 @@
-"""Measure frame rate and latency of a camera over INDI (the KAN-15 check), with pypogs' IndiCamera.
+"""Measure frame rate and latency of a camera over INDI, with OpenPOGS' IndiCamera.
 
 For each readout size and exposure, takes frames for a few seconds and reports frames per second, the time from the
 end of each exposure (DATE-OBS + EXPTIME) to the image arriving in pypogs, and the image size.

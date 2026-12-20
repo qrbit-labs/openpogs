@@ -101,7 +101,7 @@ class TestRender(unittest.TestCase):
 
 
 class TestMotionBlur(unittest.TestCase):
-    """The cases in KAN-20: streaks are long enough for pypogs' shape filter (spot_max_axis_ratio 1.5)."""
+    """Streaks are long enough for pypogs' shape filter (spot_max_axis_ratio 1.5)."""
 
     def axis_ratio(self, sensor, exposure, speed, flux=2e5):
         moving = lambda t: np.stack([np.zeros_like(t), speed / 3600 * (t - exposure / 2)], axis=-1)[None]

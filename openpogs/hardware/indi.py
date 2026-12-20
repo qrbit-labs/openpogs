@@ -16,7 +16,7 @@ Mounts: INDI's standard mount interface can't do what pypogs needs (continuous, 
 custom track rates are rates in RA and Dec, and the INDI base class refuses to reverse a rate while tracking. This
 driver is therefore for INDI mount drivers whose TELESCOPE_TRACK_RATE sets *axis* rates, in arcseconds per second:
 TRACK_RATE_RA for the azimuth (primary) axis and TRACK_RATE_DE for the altitude (secondary) axis, such as the
-modified Celestron driver (KAN-19). When the driver refuses to reverse a rate, tracking is switched off and on around
+modified Celestron driver (see docs/hardware.rst). When the driver refuses to reverse a rate, tracking is switched off and on around
 the change. See IndiMount.
 """
 
@@ -511,7 +511,7 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
 
     Rates:
         set_rate_alt_az(alt, azi) sends TRACK_RATE_DE = alt and TRACK_RATE_RA = azi, in arcseconds per second, with
-        custom tracking on. This is how the modified Celestron driver (KAN-19) works; standard INDI drivers use RA/Dec
+        custom tracking on. This is how the modified Celestron driver works; standard INDI drivers use RA/Dec
         sky rates instead and are not suitable (see the module documentation). If the driver answers that it can't
         reverse a rate while tracking, tracking is switched off, the rate set, and tracking switched on again.
 

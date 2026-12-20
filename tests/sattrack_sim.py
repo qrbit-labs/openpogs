@@ -1,5 +1,5 @@
 """Helpers for the SatTrack Mount Simulator, a C++ INDI driver that simulates an alt-az mount with signed axis rates
-(KAN-24, built separately from openpogs).
+(built separately from openpogs).
 
 The simulator is found as $INDI_SATTRACK_SIM (the path of the built driver) or as indi_sattrack_simulator on the PATH.
 SimulatorServer runs it under indiserver on a free port. Truth follows its SIM_TRUTH property, which describes the
