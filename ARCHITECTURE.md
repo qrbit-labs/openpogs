@@ -8,13 +8,13 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 
 | Path | What it is |
 |---|---|
-| `pypogs/system.py` | `System` (the top-level object), `Alignment` (location and mount orientation), `Target` (TLE or RA/Dec target) |
-| `pypogs/tracking.py` | `ControlLoopThread` (the closed-loop controller), `TrackingThread` (one per camera), `SpotTracker` (finds and follows the spot in images) |
-| `pypogs/hardware/` | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
-| `pypogs/sim/` | Sky and camera simulation, see [Simulator](#simulator) |
-| `pypogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
+| `openpogs/system.py` | `System` (the top-level object), `Alignment` (location and mount orientation), `Target` (TLE or RA/Dec target) |
+| `openpogs/tracking.py` | `ControlLoopThread` (the closed-loop controller), `TrackingThread` (one per camera), `SpotTracker` (finds and follows the spot in images) |
+| `openpogs/hardware/` | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
+| `openpogs/sim/` | Sky and camera simulation, see [Simulator](#simulator) |
+| `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
-| `examples/` | `run_pypogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` (start the GUI with INDI devices) |
+| `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` (start the GUI with INDI devices) |
 | `tests/` | Unit tests, comparisons with the original pypogs code, and end-to-end scripts in `tests/regression/`, see [Testing](#testing) |
 | `docs/` | Sphinx documentation: installation, supported hardware and API reference. `docs/media/` holds the README's images |
 
@@ -54,12 +54,12 @@ INDI, and later Alpaca) without the tracking code knowing which.
 
 | File | Contents |
 |---|---|
-| `pypogs/hardware/base.py` | `Mount` and `Camera`: the interfaces, plus everything that doesn't depend on the hardware |
-| `pypogs/hardware/celestron.py` | `CelestronMount`, model `celestron` (NexStar serial protocol) |
-| `pypogs/hardware/ptgrey.py` | `PtGreyCamera`, model `ptgrey` (Spinnaker/PySpin) |
-| `pypogs/hardware/receiver.py` | `Receiver`, unchanged from pypogs (optional photodetector) |
-| `pypogs/hardware/simulated.py` | `SimMount` and `SimCamera`, model `sim` (see [Simulator](#simulator)) |
-| `pypogs/hardware/indi.py`, `indi_client.py` | `IndiCamera` and `IndiMount`, model `indi`, and a small INDI client (see [INDI](#indi)) |
+| `openpogs/hardware/base.py` | `Mount` and `Camera`: the interfaces, plus everything that doesn't depend on the hardware |
+| `openpogs/hardware/celestron.py` | `CelestronMount`, model `celestron` (NexStar serial protocol) |
+| `openpogs/hardware/ptgrey.py` | `PtGreyCamera`, model `ptgrey` (Spinnaker/PySpin) |
+| `openpogs/hardware/receiver.py` | `Receiver`, unchanged from pypogs (optional photodetector) |
+| `openpogs/hardware/simulated.py` | `SimMount` and `SimCamera`, model `sim` (see [Simulator](#simulator)) |
+| `openpogs/hardware/indi.py`, `indi_client.py` | `IndiCamera` and `IndiMount`, model `indi`, and a small INDI client (see [INDI](#indi)) |
 
 ### What the rest of the code uses from the devices
 
@@ -125,8 +125,8 @@ A camera driver delivers each image by calling `self._new_image(image, timestamp
 
 To add a driver:
 
-1. Subclass `Mount` or `Camera` in a new module in `pypogs/hardware/`, naming its model in the class statement, and
-   import the module in `pypogs/hardware/__init__.py` so it registers.
+1. Subclass `Mount` or `Camera` in a new module in `openpogs/hardware/`, naming its model in the class statement, and
+   import the module in `openpogs/hardware/__init__.py` so it registers.
 2. Implement the abstract methods above. A mount must give continuous, signed rates on both axes; raise
    `AssertionError` on communication errors.
 3. Test it against fake hardware, as `tests/test_celestron.py` (a fake NexStar hand controller) and
@@ -159,12 +159,12 @@ The simulator lets closed-loop satellite tracking run without hardware or a clea
 
 | File | Contents |
 |---|---|
-| `pypogs/sim/render.py` | Draws an exposure of moving point sources: Gaussian PSF, **motion blur** (each source is drawn along its path during the exposure), sky background, shot and read noise, digitisation. numpy/scipy only. |
-| `pypogs/sim/sky.py` | Satellite positions from a TLE (Skyfield, matches pypogs' target to 0.05″) and star positions from a catalogue (tetra3's database by default, or random stars). |
-| `pypogs/sim/clock.py` | The simulation clock: real speed, settable start time, and a patch so pypogs (astropy `Time.now`) uses it too. |
-| `pypogs/hardware/simulated.py` | The pypogs drivers: `SimMount` and `SimCamera` (model `sim`), and `attach(system)`. |
+| `openpogs/sim/render.py` | Draws an exposure of moving point sources: Gaussian PSF, **motion blur** (each source is drawn along its path during the exposure), sky background, shot and read noise, digitisation. numpy/scipy only. |
+| `openpogs/sim/sky.py` | Satellite positions from a TLE (Skyfield, matches pypogs' target to 0.05″) and star positions from a catalogue (tetra3's database by default, or random stars). |
+| `openpogs/sim/clock.py` | The simulation clock: real speed, settable start time, and a patch so pypogs (astropy `Time.now`) uses it too. |
+| `openpogs/hardware/simulated.py` | The pypogs drivers: `SimMount` and `SimCamera` (model `sim`), and `attach(system)`. |
 
-`pypogs/sim/` doesn't import the rest of pypogs, so it could become a separate package.
+`openpogs/sim/` doesn't import the rest of pypogs, so it could become a separate package.
 
 **SimMount** moves at exactly the commanded rates (no acceleration limit, 6°/s maximum) and remembers its path, so
 the camera can draw exactly what it saw during each exposure.
@@ -191,7 +191,7 @@ field), and use from the GUI without a script (`examples/sim_pass.py` is that sc
 INDI devices use model `indi`, with identity `'Device name'` or `'Device name@host:port'` and default server
 `localhost:7624`. Start the server first, e.g. `indiserver indi_asi_ccd`.
 
-**Client.** `pypogs/hardware/indi_client.py` is a small thread-based INDI client using only the standard library
+**Client.** `openpogs/hardware/indi_client.py` is a small thread-based INDI client using only the standard library
 (`indipyclient` copies a snapshot of all properties on every event, too heavy at camera frame rates). It handles
 quirks seen with real drivers: properties that stay Busy while an activity runs (tracking), duplicate and stale
 updates (an optional settle time), refusals sent only as a message, and timestamps with one-second resolution (each

@@ -26,11 +26,11 @@ from unittest import mock
 
 import numpy as np
 
-import pypogs
+import openpogs
 from . import fake_pyspin
 from .fake_nexstar import FakeNexStar, fake_comports
 
-# The KAN-13 baseline: pypogs as released by ESA, with only the fixes needed to run on current Python/numpy.
+# The baseline: pypogs as released by ESA, with only the fixes needed to run on current Python/numpy.
 REFERENCE_COMMIT = '11dc4da'
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -46,14 +46,14 @@ def load_reference_hardware():
     except (OSError, subprocess.CalledProcessError):
         return None
     module = types.ModuleType('pypogs_reference_hardware')
-    module.__file__ = str(REPO_ROOT / 'pypogs' / 'hardware.py')  # Same debug folder as pypogs
+    module.__file__ = str(REPO_ROOT / 'openpogs' / 'hardware.py')  # Same debug folder as openpogs
     exec(compile(source, REFERENCE_COMMIT + ':pypogs/hardware.py', 'exec'), module.__dict__)
     return module
 
 
 reference = load_reference_hardware()
 OLD = types.SimpleNamespace(Mount=reference.Mount, Camera=reference.Camera) if reference else None
-NEW = types.SimpleNamespace(Mount=pypogs.Mount, Camera=pypogs.Camera)
+NEW = types.SimpleNamespace(Mount=openpogs.Mount, Camera=openpogs.Camera)
 
 
 @contextmanager

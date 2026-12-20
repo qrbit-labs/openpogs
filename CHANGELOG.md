@@ -25,15 +25,20 @@ The first release of OpenPOGS: everything since the fork.
 
 ### Upgrading from pypogs
 
-Scripts and the GUI work as before: `pypogs.Mount`, `pypogs.Camera` and `pypogs.Receiver`, the models
-`celestron`, `ptgrey` and `ni_daq`, and their settings are unchanged (`tests/test_pypogs_equivalence.py` compares
-the mount and camera with the original code; `Receiver` is the original code, moved to `pypogs/hardware/receiver.py`).
+The Python package is now `openpogs`: change `import pypogs` to `import openpogs` and `pypogs.` to `openpogs.` in
+your scripts ([#18]). Otherwise scripts and the GUI work as before: `openpogs.Mount`, `openpogs.Camera` and
+`openpogs.Receiver`, the models `celestron`, `ptgrey` and `ni_daq`, and their settings are unchanged
+(`tests/test_pypogs_equivalence.py` compares the mount and camera with the original code; `Receiver` is the original
+code, moved to `openpogs/hardware/receiver.py`).
 Check your scripts for these differences:
 
-- `pypogs/hardware.py` is now the package `pypogs/hardware/`. `from pypogs.hardware import Mount, Camera, Receiver`
-  still works; the drivers are in their own modules (`celestron.CelestronMount`, `ptgrey.PtGreyCamera`). The lists
+- pypogs' `hardware.py` is now the package `openpogs/hardware/`. `from openpogs.hardware import Mount, Camera,
+  Receiver` works; the drivers are in their own modules (`celestron.CelestronMount`, `ptgrey.PtGreyCamera`). The lists
   of models are `Mount.supported_models()` and `Camera.supported_models()` instead of `_supported_models`
   (`Receiver` is unchanged). ([#2])
+- The GUI example is `examples/run_openpogsGUI.py` (was `run_pypogsGUI.py`). Data and debug logs go to
+  `openpogs/data/` and `openpogs/debug/` (the log file is `openpogs.txt`), and the loggers are named
+  `openpogs.…`. ([#18])
 - Image timestamps are timezone-aware UTC `datetime`s; they were naive UTC. Comparing them with naive `datetime`s
   raises TypeError. ([#2])
 - An unknown or missing mount or camera model raises ValueError; it was AssertionError, or an empty, unusable
@@ -48,17 +53,17 @@ Check your scripts for these differences:
 
 ### Added
 
-- Common `Mount` and `Camera` interfaces (`pypogs/hardware/base.py`). A driver is a subclass in its own module,
+- Common `Mount` and `Camera` interfaces (`openpogs/hardware/base.py`). A driver is a subclass in its own module,
   registered by its model name, and `Mount.rate_limit` gives the fastest rate it allows. ARCHITECTURE.md lists what
   a driver implements. ([#2])
-- A simulated mount and camera, model `sim` (`SimMount`, `SimCamera`), to run pypogs and its GUI without hardware.
+- A simulated mount and camera, model `sim` (`SimMount`, `SimCamera`), to run OpenPOGS and its GUI without hardware.
   The camera draws the System's target and the tetra3 stars where the mount points, with motion blur, noise and
   configurable errors (mount misalignment, TLE timing, camera offset); `attach(system)` connects them. The sky and
-  exposure simulation and the simulation clock are in `pypogs.sim`, which doesn't depend on the rest of pypogs.
+  exposure simulation and the simulation clock are in `openpogs.sim`, which doesn't depend on the rest of OpenPOGS.
   ([#3])
 - INDI cameras and mounts, model `indi` (`IndiCamera`, `IndiMount`), with identity `'Device name'` or
   `'Device name@host:port'`, through a small INDI client that uses only the standard library
-  (`pypogs.hardware.indi_client`). Cameras work with INDI CCD drivers (field-tested with ZWO's) and take
+  (`openpogs.hardware.indi_client`). Cameras work with INDI CCD drivers (field-tested with ZWO's) and take
   mid-exposure timestamps from `DATE-OBS`; they fall back to single exposures when the driver refuses fast exposure,
   ask again for an exposure that never returns, and capture in 16 bits. Mounts need a driver that sets signed axis
   rates through `TELESCOPE_TRACK_RATE`, such as the modified Celestron driver; rate-controlled slews are sent at
@@ -99,7 +104,7 @@ Check your scripts for these differences:
   ([#7])
 - `examples/setupCLI_runGUI.py` has its hardware and location settings (camera serial numbers, mount port,
   location) at the top, saves images in `examples/saved_images` instead of a Windows path on ESA's laptop, and
-  runs from any directory, as does `run_pypogsGUI.py`. ([#8])
+  runs from any directory, as does `run_openpogsGUI.py`. ([#8])
 
 ### Removed
 
@@ -137,3 +142,4 @@ Check your scripts for these differences:
 [#14]: https://github.com/qrbit-labs/openpogs/pull/14
 [#15]: https://github.com/qrbit-labs/openpogs/pull/15
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17
+[#18]: https://github.com/qrbit-labs/openpogs/pull/18

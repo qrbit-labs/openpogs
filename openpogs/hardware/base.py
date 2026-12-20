@@ -15,8 +15,8 @@ registers itself under a *model* name::
 Creating the base class with a model name returns an instance of the registered subclass, so devices are created
 the same way whatever their backend::
 
-    mount = pypogs.Mount(model='celestron', identity='/dev/ttyUSB0')
-    camera = pypogs.Camera(model='ptgrey', identity='18285284')
+    mount = openpogs.Mount(model='celestron', identity='/dev/ttyUSB0')
+    camera = openpogs.Camera(model='ptgrey', identity='18285284')
 
 The base classes hold everything that does not depend on the hardware: names, logging, settings such as rate and
 position limits, the slew controller, image flips and rotation, event callbacks and image caching.
@@ -57,7 +57,7 @@ def _get_logger(name, debug_folder):
         logger.setLevel(logging.DEBUG)
         ch = logging.StreamHandler()
         ch.setLevel(logging.INFO)
-        fh = logging.FileHandler(debug_folder / 'pypogs.txt')
+        fh = logging.FileHandler(debug_folder / 'openpogs.txt')
         fh.setLevel(logging.DEBUG)
         formatter = logging.Formatter('%(asctime)s:%(name)s-%(levelname)s: %(message)s')
         fh.setFormatter(formatter)
@@ -74,7 +74,7 @@ class _Device(ABC):
     Driver subclasses pass ``model='name'`` in the class statement to register themselves.
     """
     _drivers = None
-    _logger_name = 'pypogs.hardware'
+    _logger_name = 'openpogs.hardware'
     _default_name = 'UnnamedDevice'
     model = None
     """str: The model name of this driver (read only). Determines the hardware interface used."""
@@ -286,13 +286,13 @@ class Mount(_Device):
         auto_init (bool, optional): If identity is given when creating the Mount and auto_init is True (the default),
             Mount.initialize() will be called after creation.
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
-            the folder *pypogs*/debug will be used/created.
+            the folder *openpogs*/debug will be used/created.
 
     Example:
         ::
 
             # Create instance (will auto initialise)
-            mount = pypogs.Mount(model='celestron', identity='COM3', name='CPC800')
+            mount = openpogs.Mount(model='celestron', identity='COM3', name='CPC800')
             # Move to position
             mount.move_to_alt_az(30, 10) #degrees; by default blocks until finished
             # Set gimbal rates
@@ -310,7 +310,7 @@ class Mount(_Device):
         internal motion controller in the mount by passing rate_control=False, if the driver supports it.
     """
     _drivers = {}
-    _logger_name = 'pypogs.hardware.Mount'
+    _logger_name = 'openpogs.hardware.Mount'
     _default_name = 'UnnamedMount'
     _common_properties = ('home_alt_az', 'max_rate', 'alt_limit', 'azi_limit')
 
@@ -617,13 +617,13 @@ class Camera(_Device):
         auto_init (bool, optional): If identity is given when creating the Camera and auto_init is True (the
             default), Camera.initialize() will be called after creation.
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
-            the folder *pypogs*/debug will be used/created.
+            the folder *openpogs*/debug will be used/created.
 
     Example:
         ::
 
             # Create instance and set parameters (will auto initialise)
-            cam = pypogs.Camera(model='ptgrey', identity='18285284', name='CoarseCam')
+            cam = openpogs.Camera(model='ptgrey', identity='18285284', name='CoarseCam')
             cam.gain = 0 #decibel
             cam.exposure_time = 100 #milliseconds
             cam.frame_rate_auto = True
@@ -639,7 +639,7 @@ class Camera(_Device):
             cam.deinitialize()
     """
     _drivers = {}
-    _logger_name = 'pypogs.hardware.Camera'
+    _logger_name = 'openpogs.hardware.Camera'
     _default_name = 'UnnamedCamera'
     _common_properties = ('flip_x', 'flip_y', 'rotate_90', 'plate_scale', 'rotation')
 

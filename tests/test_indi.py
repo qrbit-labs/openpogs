@@ -2,7 +2,7 @@
 
 Most tests use the fake INDI server in tests/fake_indi.py, so they run without INDI installed. TestRealIndi runs
 against INDI's own simulators (indiserver, indi_simulator_ccd, indi_simulator_telescope) and is skipped if they are
-not installed. TestSatTrackSimulator runs against the SatTrack Mount Simulator (KAN-24), a separately built INDI
+not installed. TestSatTrackSimulator runs against the SatTrack Mount Simulator, a separately built INDI
 driver ($INDI_SATTRACK_SIM, see tests/sattrack_sim.py), and is skipped without it.
 """
 
@@ -18,9 +18,9 @@ from threading import Event
 
 import numpy as np
 
-import pypogs
-from pypogs.hardware.indi import IndiCamera, IndiMount, parse_identity, equatorial_to_horizontal
-from pypogs.hardware.indi_client import IndiClient, IndiError, parse_number
+import openpogs
+from openpogs.hardware.indi import IndiCamera, IndiMount, parse_identity, equatorial_to_horizontal
+from openpogs.hardware.indi_client import IndiClient, IndiError, parse_number
 from .fake_indi import FakeIndiServer, FakeCamera, FakeMount, FakeDevice, Prop
 from . import sattrack_sim
 
@@ -175,7 +175,7 @@ class TestIndiCamera(unittest.TestCase):
         self.ccd = FakeCamera(**kwargs)
         self.server = FakeIndiServer(self.ccd)
         self.addCleanup(self.server.close)
-        camera = pypogs.Camera(model='indi', identity='Fake CCD@127.0.0.1:{}'.format(self.server.port))
+        camera = openpogs.Camera(model='indi', identity='Fake CCD@127.0.0.1:{}'.format(self.server.port))
         self.addCleanup(lambda: camera.is_init and camera.deinitialize())
         return camera
 
@@ -207,9 +207,9 @@ class TestIndiCamera(unittest.TestCase):
     def test_unknown_device_or_server(self):
         self.make()
         with self.assertRaisesRegex(AssertionError, 'not found.*Fake CCD'):
-            pypogs.Camera(model='indi', identity='Other@127.0.0.1:{}'.format(self.server.port))
+            openpogs.Camera(model='indi', identity='Other@127.0.0.1:{}'.format(self.server.port))
         with self.assertRaises(AssertionError):
-            pypogs.Camera(model='indi', identity='Fake CCD@127.0.0.1:1')
+            openpogs.Camera(model='indi', identity='Fake CCD@127.0.0.1:1')
 
     def test_fast_mode_frames_and_timestamps(self):
         camera = self.make()
@@ -227,7 +227,7 @@ class TestIndiCamera(unittest.TestCase):
         self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_EXPOSURE']), 1)  # One fast run
 
     def test_fast_exposure_refused_falls_back_to_loop(self):
-        """INDI refuses fast exposure shorter than the upload time (ZWO ASI662MC: 0.18 s, KAN-17). The camera then
+        """INDI refuses fast exposure shorter than the upload time (ZWO ASI662MC: 0.18 s). The camera then
         takes single exposures instead of retrying fast exposure after every failure."""
         camera = self.make(upload_time=0.1)
         camera.exposure_time = 10
@@ -251,7 +251,7 @@ class TestIndiCamera(unittest.TestCase):
                               and r[1].get('INDI_ENABLED') == 'On']), 3)
 
     def test_lost_exposure_is_asked_for_again(self):
-        """An exposure that never returns (no image, no error; a ZWO ASI662MC on 2026-12-08, KAN-17) is aborted and
+        """An exposure that never returns (no image, no error; seen on a ZWO ASI662MC) is aborted and
         asked for again after the exposure time plus stall_timeout, instead of stopping the camera for good."""
         camera = self.make(fast=False)
         camera.stall_timeout = 0.5
@@ -274,7 +274,7 @@ class TestIndiCamera(unittest.TestCase):
         camera.stall_timeout = 0.3
         camera.exposure_time = 10
         self.ccd.lose_next = 100
-        with self.assertLogs('pypogs.hardware.Camera', level='ERROR'):
+        with self.assertLogs('openpogs.hardware.Camera', level='ERROR'):
             camera.start()
             self.assertTrue(wait_until(lambda: not camera.is_running, 10))
         self.assertEqual(camera.stalled_exposures, camera.max_stall_restarts + 1)
@@ -402,7 +402,7 @@ class TestIndiCamera(unittest.TestCase):
         self.assertEqual((camera.gain, self.ccd.props['CCD_GAIN'].values['GAIN']), (120.0, 120.0))
 
     def test_pypogs_tracker_follows_the_spot(self):
-        from pypogs.tracking import TrackingThread
+        from openpogs.tracking import TrackingThread
         camera = self.make()
         camera.exposure_time = 20
         camera.plate_scale = 2.0
@@ -423,7 +423,7 @@ class TestIndiMount(unittest.TestCase):
         self.fake = FakeMount(**kwargs)
         self.server = FakeIndiServer(self.fake)
         self.addCleanup(self.server.close)
-        mount = pypogs.Mount(model='indi', identity='Fake Mount@127.0.0.1:{}'.format(self.server.port))
+        mount = openpogs.Mount(model='indi', identity='Fake Mount@127.0.0.1:{}'.format(self.server.port))
         self.addCleanup(lambda: mount.is_init and mount.deinitialize())
         return mount
 
@@ -488,7 +488,7 @@ class TestIndiMount(unittest.TestCase):
 
     def test_slew_rate_commands_are_paced(self):
         """Each rate command goes on to the mount (a Celestron's serial line): a slew sends them at 5 Hz, not as fast
-        as the server answers (thousands a second, KAN-17)."""
+        as the server answers (thousands a second)."""
         mount = self.make()
         sent = []
         send = mount._send_rates
@@ -512,7 +512,7 @@ class TestIndiMount(unittest.TestCase):
         self.server = FakeIndiServer(self.fake)
         self.addCleanup(self.server.close)
         with self.assertRaisesRegex(RuntimeError, 'no TELESCOPE_TRACK_RATE'):
-            pypogs.Mount(model='indi', identity='Fake Mount@127.0.0.1:{}'.format(self.server.port))
+            openpogs.Mount(model='indi', identity='Fake Mount@127.0.0.1:{}'.format(self.server.port))
 
     def test_deinitialize_stops_and_switches_tracking_off(self):
         mount = self.make()
@@ -567,7 +567,7 @@ class TestRealIndi(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_ccd_simulator_fast_frames(self):
-        camera = pypogs.Camera(model='indi', identity='CCD Simulator@127.0.0.1:{}'.format(self.port))
+        camera = openpogs.Camera(model='indi', identity='CCD Simulator@127.0.0.1:{}'.format(self.port))
         try:
             camera.size_readout = (320, 240)
             camera.exposure_time = 50
@@ -589,7 +589,7 @@ class TestRealIndi(unittest.TestCase):
             camera.deinitialize()
 
     def test_telescope_simulator_rates_and_reversal(self):
-        mount = pypogs.Mount(model='indi', identity='Telescope Simulator@127.0.0.1:{}'.format(self.port))
+        mount = openpogs.Mount(model='indi', identity='Telescope Simulator@127.0.0.1:{}'.format(self.port))
         try:
             self.assertEqual(mount.position_source, 'MOUNT_AXES')
             for alt, az in ((0.0, 0.1), (0.0, -0.1), (-0.1, 0.1)):
@@ -623,7 +623,7 @@ class TestSatTrackSimulator(unittest.TestCase):
         self.server.set('SIM_OPTIONS', {'ALLOW_REVERSAL': 'Off'})
         self.server.set('SIM_SETTINGS', {'ACCELERATION': 0, 'RATE_DELAY_MS': 0, 'RATE_STEP': 0.25})
         self.server.set('SIM_POSITION', {'ALT': 40.0, 'AZ': 100.0})
-        self.mount = pypogs.Mount(model='indi', identity=self.server.identity)
+        self.mount = openpogs.Mount(model='indi', identity=self.server.identity)
 
     def tearDown(self):
         self.mount.deinitialize()

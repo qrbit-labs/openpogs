@@ -77,8 +77,9 @@ OpenPOGS is tested on Python 3.14 on Linux. Track a simulated pass, without any 
     pip install -r requirements.txt
     python examples/sim_pass.py
 
-and click *Start Tracking* in the GUI within a minute, before the simulated pass begins. The Python package is still
-called ``pypogs``, so pypogs scripts keep working (the changelog lists the few differences).
+and click *Start Tracking* in the GUI within a minute, before the simulated pass begins. The Python package is
+``openpogs``; pypogs scripts work after changing their imports from ``pypogs`` to ``openpogs`` (the changelog lists
+the few other differences).
 
 Documentation
 -------------

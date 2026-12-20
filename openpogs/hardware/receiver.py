@@ -52,13 +52,13 @@ class Receiver:
             is True (the default), Receiver.initialize() will be called after creation.
         data_folder (pathlib.Path, optional): The folder for data saving. If None (the default) no data will be saved.
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default) the folder
-            *pypogs*/debug will be used/created.
+            *openpogs*/debug will be used/created.
 
     Example:
         ::
 
             # Create instance and set parameters (will auto initialise)
-            rec = pypogs.Receiver(model='ni_daq', identity='Dev1/ai1', name='PhotoDiode')
+            rec = openpogs.Receiver(model='ni_daq', identity='Dev1/ai1', name='PhotoDiode')
             rec.sample_rate = 1000 #Samples per second
             rec.smoothing_parameter = 100 #number of samples to smooth over
             rec.measurement_range = (-10, 10) #Volts for ni_daq
@@ -86,7 +86,7 @@ class Receiver:
             self.debug_folder = Path(__file__).parent.parent / 'debug'
         else:
             self.debug_folder = debug_folder
-        self._logger = logging.getLogger('pypogs.hardware.Receiver')
+        self._logger = logging.getLogger('openpogs.hardware.Receiver')
         if not self._logger.hasHandlers():
             # Add new handlers to the logger if there are none
             self._logger.setLevel(logging.DEBUG)
@@ -94,7 +94,7 @@ class Receiver:
             ch = logging.StreamHandler()
             ch.setLevel(logging.INFO)
             # File handler at DEBUG level
-            fh = logging.FileHandler(self.debug_folder / 'pypogs.txt')
+            fh = logging.FileHandler(self.debug_folder / 'openpogs.txt')
             fh.setLevel(logging.DEBUG)
             # Format and add
             formatter = logging.Formatter('%(asctime)s:%(name)s-%(levelname)s: %(message)s')

@@ -8,7 +8,7 @@
 
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # The repository: pypogs and tetra3
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # The repository: openpogs and tetra3
 master_doc = 'index'
 
 # -- Project information -----------------------------------------------------

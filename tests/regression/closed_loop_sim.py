@@ -14,7 +14,7 @@ With --mount indi, pypogs controls the mount through its INDI driver (IndiMount)
 tests/fake_indi.py: axis rates in arcsec/s, rate reversals refused while tracking (as INDI's base class does) and
 positions reported only every --indi-poll seconds. The simulated cameras draw what that mount really points at.
 
-With --mount indi-server, pypogs controls the SatTrack Mount Simulator (KAN-24, a C++ INDI driver built separately,
+With --mount indi-server, pypogs controls the SatTrack Mount Simulator (a C++ INDI driver built separately,
 see tests/sattrack_sim.py) through a real indiserver: INDI's own telescope base class, positions every second, and
 optionally an acceleration limit (--acceleration) and a delay before rate commands take effect (--rate-delay).
 
@@ -40,10 +40,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 sys.path.insert(1, str(Path(__file__).resolve().parent.parent))  # tests/, for fake_indi
-import pypogs
-from pypogs.hardware.simulated import attach
-from pypogs.sim.clock import clock
-from pypogs.sim.sky import Observer, Satellite
+import openpogs
+from openpogs.hardware.simulated import attach
+from openpogs.sim.clock import clock
+from openpogs.sim.sky import Observer, Satellite
 
 TLE = ('1 25544U 98067A   26290.50000000  .00010000  00000+0  18000-3 0  9990',
        '2 25544  51.6400 120.0000 0004000  90.0000 270.0000 15.50000000400000')
@@ -77,7 +77,7 @@ def main():
         start = CULMINATION - timedelta(seconds=args.duration / 2)
         clock.set_time(start - timedelta(seconds=3))
         with clock.patch_astropy():
-            system = pypogs.System()
+            system = openpogs.System()
             system.alignment.set_location_lat_lon(*LOCATION)
             system.alignment.set_alignment_enu()
             system.target.set_target_from_tle(TLE)

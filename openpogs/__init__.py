@@ -7,4 +7,4 @@ __all__ = ['System', 'Alignment', 'Target',
            'ControlLoopThread', 'TrackingThread', 'SpotTracker',
            'Camera', 'Mount', 'Receiver', 'GUI']
 
-name = 'pypogs'
+name = 'openpogs'
