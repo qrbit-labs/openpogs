@@ -62,13 +62,10 @@ Space surveillance (SST and SDA)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Optical observations of satellites and debris feed space surveillance and tracking (SST) and space domain awareness
-(SDA). Small telescopes usually follow satellites in open loop from the TLE, and errors of a few arcminutes easily
-put a narrow field off the target. In closed loop the target stays centred in the fine camera for minutes, which
-makes imaging, light curves (of tumbling rocket bodies, for example) and narrow-field instruments practical for
-observatories, astronomers and citizen scientists. Every run logs, at 5 Hz, where the mount points, where the TLE
-puts the satellite and where the camera sees it: the raw material for measuring objects against their TLEs. Turning
-these logs into standard observations, for example for orbit updates, is not part of OpenPOGS yet. Contributions are
-welcome.
+(SDA). OpenPOGS brings closed-loop tracking to small telescopes: the target stays centred in a narrow field for
+minutes, instead of drifting away from its TLE prediction. This lets observatories, astronomers and citizen
+scientists image and monitor satellites and debris, record their light curves, and collect data to check them
+against their predicted orbits.
 
 Quick start
 -----------
