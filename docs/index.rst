@@ -1,16 +1,17 @@
-.. pypogs documentation master file, created by
-   sphinx-quickstart on Wed Jun 19 11:22:42 2019.
-   You can adapt this file completely to your liking, but it should at least
-   contain the root `toctree` directive.
+.. OpenPOGS documentation: the README, then the guides. The GUI and optics guides are pypogs' own.
 
 .. include:: ../README.rst
 
 .. toctree::
    :maxdepth: 3
    :caption: Contents:
-   
+
    self
    installation
-   fpa_build
-   gui_instructions
    api_docs
+
+.. toctree::
+   :caption: From pypogs:
+
+   Using the GUI <https://pypogs.readthedocs.io/en/latest/gui_instructions.html>
+   Building the focal plane assembly <https://pypogs.readthedocs.io/en/latest/fpa_build.html>

@@ -4,6 +4,7 @@ This describes the code inherited from ESA's pypogs (the `master` branch at comm
 work on it since: the baseline (KAN-13), the hardware abstraction layer (KAN-14), the simulator (KAN-20), INDI
 support (KAN-15) and the INDI mount simulator (KAN-24).
 [CHANGELOG.md](CHANGELOG.md) lists every change from pypogs, including what may need changing in existing scripts.
+[EXPERIMENTS.md](EXPERIMENTS.md) reports the results on the simulator and on the sky.
 
 ## Repository layout
 
@@ -16,7 +17,7 @@ support (KAN-15) and the INDI mount simulator (KAN-24).
 | `pypogs/gui.py` | ~1,800 | The Tkinter GUI (`GUI` and its frames) |
 | `tetra3/` | ~1,350 | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | | `run_pypogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` (start the GUI with INDI devices) |
-| `docs/` | | Sphinx documentation: installation and API reference (updated for OpenPOGS), optics build and GUI guide (from pypogs) |
+| `docs/` | | Sphinx documentation: installation and API reference; the GUI and optics guides are pypogs' own, linked from the README. `docs/media/` holds the README's images |
 
 ## How the pieces fit
 

@@ -4,10 +4,24 @@ OpenPOGS is a fork of ESA's [pypogs](https://github.com/esa/pypogs), taken from 
 `a0340bf` (11 March 2022). This file lists what has changed since then. [ARCHITECTURE.md](ARCHITECTURE.md) explains
 the design and the reasons in more detail.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There is no release yet; version
-numbers start with the first one. Each pull request adds its changes under **Unreleased**, with its Jira key.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/). Each pull request adds its changes under the next version, with its
+Jira key.
 
-## Unreleased
+## [0.1.0] - not released yet
+
+The first release of OpenPOGS: everything since the fork.
+
+### Highlights
+
+- **Simulation**: a simulated mount and cameras that draw the satellite and the star field with motion blur and
+  noise, so that a whole pass can be tracked, from open loop to fine closed loop, without hardware or a clear night.
+- **INDI**: INDI cameras and mounts, behind common `Mount` and `Camera` interfaces. Field-tested with a Celestron
+  CPC 800 (through a modified `indi_celestron_gps`) and ZWO cameras: 464 s of unbroken fine closed loop on a rocket
+  body, 3.8″ RMS on the sky once settled ([EXPERIMENTS.md](EXPERIMENTS.md)).
+- **Tests and verification**: 136 unit tests, comparisons with the original pypogs code, end-to-end closed-loop
+  runs on the simulator, and CI on every pull request.
+- Runs on current Python (3.14) and libraries.
 
 ### Upgrading from pypogs
 
@@ -70,6 +84,10 @@ Check your scripts for these differences:
   show the same satellite in KStars. (KAN-18)
 - CI with GitHub Actions on every pull request: `ruff check .`, checking for bugs only (settings in `ruff.toml`), and
   the unit tests. (KAN-26)
+- EXPERIMENTS.md: the simulator and field results so far, written up as a short paper (setup, method, results,
+  limitations). (KAN-18)
+- `docs/media/`: a timelapse of a pass tracked on the sky, its tracking-error plot, and a simulated pass shown in
+  KStars, for the README. (KAN-18)
 
 ### Changed
 
@@ -77,15 +95,22 @@ Check your scripts for these differences:
   serial line. (KAN-14)
 - The GUI lists the mount's `zero_altitude` setting last instead of first. (KAN-14)
 - tetra3 is patched for numpy 1.24 and later and for current scipy. Tested on Python 3.14. (KAN-13)
-- README.rst describes OpenPOGS instead of pypogs: what it adds, supported hardware, installation and testing, with
-  pypogs' attribution and citation under *Based on pypogs*. pypogs' performance figures are left out, as they were
-  measured with ESA's hardware and haven't been repeated with OpenPOGS. (KAN-18)
+- README.rst describes OpenPOGS instead of pypogs: what it adds (simulation, INDI, tests), a timelapse and the
+  results of a pass tracked on the sky, applications, quick start, supported hardware, and links to pypogs'
+  documentation for what OpenPOGS hasn't changed, with pypogs' attribution and citation under *Based on pypogs*.
+  pypogs' own performance figures are left out, as they were measured with ESA's hardware. (KAN-18)
 - The installation guide (`docs/installation.rst`) is for OpenPOGS: its repository, tetra3 included, current
   Python, and INDI and simulator setup. The Sphinx documentation builds from any directory and is titled OpenPOGS.
   (KAN-18)
 - `examples/setupCLI_runGUI.py` has its hardware and location settings (camera serial numbers, mount port,
   location) at the top, saves images in `examples/saved_images` instead of a Windows path on ESA's laptop, and
   runs from any directory, as does `run_pypogsGUI.py`. (KAN-18)
+
+### Removed
+
+- The GUI guide (`docs/gui_instructions.rst`) and the focal plane assembly guide (`docs/fpa_build.rst`), with their
+  figures. They were pypogs' own and still apply, so the README and the documentation's contents link to them in
+  [pypogs' documentation](https://pypogs.readthedocs.io/en/latest/) instead. (KAN-18)
 
 ### Fixed
 
@@ -115,3 +140,5 @@ Check your scripts for these differences:
   logs it. (KAN-17)
 - Wrong figures in ARCHITECTURE.md and this file (the Celestron wrap-around, the unit-test time, line counts), and
   ARCHITECTURE.md brought up to date with INDI and the simulator. (KAN-18)
+
+[0.1.0]: https://github.com/qrbit-labs/openpogs/releases/tag/v0.1.0

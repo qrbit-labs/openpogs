@@ -51,3 +51,14 @@ html_title = 'OpenPOGS documentation'
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = []
+
+
+def _readme_image_paths(app, relative_path, parent_docname, content):
+    """README.rst refers to its images as docs/media/... (from the repository root, for GitHub); here they are in
+    media/, next to this file."""
+    if relative_path.name == 'README.rst':
+        content[0] = content[0].replace('docs/media/', 'media/')
+
+
+def setup(app):
+    app.connect('include-read', _readme_image_paths)  # Sphinx 7.2 and later

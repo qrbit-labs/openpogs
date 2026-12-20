@@ -59,6 +59,8 @@ and start the Graphical User Interface with::
     cd examples
     python run_pypogsGUI.py
 
+pypogs' `GUI guide <https://pypogs.readthedocs.io/en/latest/gui_instructions.html>`_ explains how to use it.
+
 Adding hardware support
 -----------------------
 To connect hardware devices you need to install the drivers and Python packages for each device. The models are
