@@ -76,11 +76,11 @@ Check your scripts for these differences:
   camera's frame rate and latency. ([#2], [#3], [#4], [#5])
 - CI with GitHub Actions on every pull request: `ruff check .`, checking for bugs only (settings in `ruff.toml`),
   and the unit tests. ([#11])
-- Documentation of what OpenPOGS adds: *Trying INDI without hardware* in the installation guide (INDI, the SatTrack
-  Mount Simulator, and KStars as a second INDI client), `docs/hardware.rst` (supported devices, what an INDI mount
-  driver needs, and how other drivers' custom rates compare), ARCHITECTURE.md (the design and every change), and
-  EXPERIMENTS.md (the simulator results and the latest field test), with a timelapse and plots in `docs/media/`.
-  ([#1], [#8], [#9], [#17])
+- Documentation of what OpenPOGS adds: the installation guide's INDI sections (building the Celestron driver with
+  custom tracking, and trying INDI without hardware with the SatTrack Mount Simulator and KStars as a second
+  client), `docs/hardware.rst` (supported devices, what an INDI mount driver needs, and how other drivers' custom
+  rates compare), ARCHITECTURE.md (the design and every change), and EXPERIMENTS.md (the simulator results and the
+  latest field test), with a timelapse and plots in `docs/media/`. ([#1], [#8], [#9], [#17])
 - `LICENSE`: the Apache License 2.0, the license of pypogs, which OpenPOGS keeps. ([#17])
 
 ### Changed

@@ -54,13 +54,12 @@ Few INDI drivers do this fully. Most have no custom rates, and others take sky r
 tracking, with limits below what a low satellite needs near the zenith (up to several degrees per second). Drivers that
 work with OpenPOGS today:
 
-- **Celestron** mounts with a NexStar or StarSense hand controller (CPC, Evolution, NexStar SE, CGEM, CGX, AVX):
-  ``indi_celestron_gps`` with an axis-rate custom tracking mode, from `our INDI fork
-  <https://github.com/karampitsos/indi/tree/celestron-custom-track-rate>`_, to be contributed to INDI. Needs hand
-  controller firmware 2.3 or later; rates up to 4.55°/s per axis. Field-tested on a CPC 800 in alt-azimuth mode
-  (see ``EXPERIMENTS.md``).
-- **Meade LX200 GPS** protocol mounts that accept the ``:RA#``/``:RE#`` axis-rate commands: ``indi_lx200gps`` with
-  the same mode. In development; tested in simulation only.
+- **Celestron** mounts: ``indi_celestron_gps`` with an axis-rate custom tracking mode, proposed to INDI in
+  `karampitsos/indi#1 <https://github.com/karampitsos/indi/pull/1>`_ (the installation guide shows how to build it).
+  Needs hand controller firmware 2.3 or later; rates up to 4.55°/s per axis. Field-tested on a CPC 800 in
+  alt-azimuth mode (see `EXPERIMENTS.md <https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__). Other
+  Celestron mounts with a NexStar or StarSense hand controller use the same protocol and should work, but haven't
+  been tried.
 - **SatTrack Mount Simulator** (``indi_sattrack_simulator``): an INDI driver that simulates an alt-azimuth mount with
   signed axis rates, optionally with acceleration limits and command delays. Used to test the INDI path without
   hardware.
@@ -92,17 +91,16 @@ it on again, which stops the mount for a moment (about 0.3 s on the CPC 800).
 Only alt-azimuth mounts have been tested. Equatorial mounts (on a wedge or a German mount) need pypogs' alignment
 checked with a tilted mount frame first.
 
-**Adding a mount.** Add the same axis-rate mode to the mount's INDI driver: the Celestron branch above is an example,
-with its documentation page. Or write an OpenPOGS driver: a subclass of ``Mount`` in ``pypogs/hardware/`` (see the
+**Adding a mount.** Add the same axis-rate mode to the mount's INDI driver: the Celestron pull request above is an
+example. Or write an OpenPOGS driver: a subclass of ``Mount`` in ``pypogs/hardware/`` (see the
 *Hardware abstraction layer* section of ``ARCHITECTURE.md``).
 
-ASCOM Alpaca (in development)
+ASCOM Alpaca (on the roadmap)
 -----------------------------
 
-`ASCOM Alpaca <https://ascom-standards.org/About/Alpaca.htm>`_ is the network protocol of the ASCOM standard. It will
-bring Alpaca mounts and cameras and, through ASCOM Remote, the Windows ASCOM drivers. Mounts will be driven with
-``MoveAxis``, which takes signed axis rates directly. It is tested against the ASCOM simulators, not yet on
-hardware.
+`ASCOM Alpaca <https://ascom-standards.org/About/Alpaca.htm>`_ is the network protocol of the ASCOM standard. Support
+for it is on the roadmap: it would bring Alpaca mounts and cameras and, through ASCOM Remote, the Windows ASCOM
+drivers.
 
 Simulated devices
 -----------------
