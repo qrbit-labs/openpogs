@@ -109,7 +109,7 @@ axis: `Supported hardware <https://github.com/qrbit-labs/openpogs/blob/main/docs
 do. The *INDI* section of ``ARCHITECTURE.md`` has the details.
 
 **Celestron mounts.** The custom tracking mode OpenPOGS needs is in a modified ``indi_celestron_gps``, proposed to
-INDI in `karampitsos/indi#1 <https://github.com/karampitsos/indi/pull/1>`_. Until it is part of an INDI release,
+INDI in `indilib/indi#2591 <https://github.com/indilib/indi/pull/2591>`_. Until it is part of an INDI release,
 build the driver alone against the installed INDI (the ``libindi-dev`` and ``libnova-dev`` packages, see *Trying
 INDI without hardware* below)::
 

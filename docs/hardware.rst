@@ -55,7 +55,7 @@ tracking, with limits below what a low satellite needs near the zenith (up to se
 work with OpenPOGS today:
 
 - **Celestron** mounts: ``indi_celestron_gps`` with an axis-rate custom tracking mode, proposed to INDI in
-  `karampitsos/indi#1 <https://github.com/karampitsos/indi/pull/1>`_ (the installation guide shows how to build it).
+  `indilib/indi#2591 <https://github.com/indilib/indi/pull/2591>`_ (the installation guide shows how to build it).
   Needs hand controller firmware 2.3 or later; rates up to 4.55°/s per axis. Field-tested on a CPC 800 in
   alt-azimuth mode (see `EXPERIMENTS.md <https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__). Other
   Celestron mounts with a NexStar or StarSense hand controller use the same protocol and should work, but haven't

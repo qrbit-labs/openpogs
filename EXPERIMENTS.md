@@ -32,7 +32,7 @@ This note reports the simulator baseline and the latest field test, on 2026-12-1
 | | |
 |---|---|
 | Mount | Celestron CPC Deluxe 800 HD, alt-azimuth, 203 mm SCT with f/6.3 reducer (1280 mm), NexStar+ hand controller |
-| INDI drivers | Mount: `indi_celestron_gps`, modified to accept signed custom rates on both axes (to be contributed to INDI). Cameras: INDI's ZWO driver `indi_asi_ccd` |
+| INDI drivers | Mount: `indi_celestron_gps`, modified to accept signed custom rates on both axes (proposed to INDI in [indilib/indi#2591](https://github.com/indilib/indi/pull/2591)). Cameras: INDI's ZWO driver `indi_asi_ccd` |
 | Fine camera | ZWO ASI662MC at the telescope's focus, 2×2 binned: 0.93″/px, 15′ × 8′ field |
 | Coarse camera | ZWO ASI120MM Mini on a 40 mm f/4 guide scope: 4.95″/px, 1.8° × 1.3° field |
 | Software | OpenPOGS (`main`, December 2026) and INDI 2.2 on a Linux laptop; control loop at 5 Hz, fine-loop gain 2.0 |
