@@ -90,8 +90,9 @@ without a break, until the end of the pass.
 | All | 16.3″ | 3.0″ | 7.2″ |
 
 From the second 30-s window on, away from culmination, the RMS was 3.0–5.0″. Near culmination, at 19:40 local time,
-the azimuth rate changed sign three times, and each reversal moved the satellite 150–230″ in azimuth before the loop
-pulled it back (Figure 1).
+the commanded altitude rate crossed zero and changed sign five times in 8 s. At each reversal the mount stopped for
+about 0.3 s while the driver turned tracking off and on, and the satellite, moving at 0.2°/s in azimuth, drifted
+150–230″ before the loop pulled it back. The table excludes these 15 s (Figure 1).
 
 This was the best of six passes that night. Two others, with the default gain of 1.0 on faster passes (1.0–1.3°/s),
 held fine lock for 88–109 s at 10–12″ RMS; there the mount's worm-gear periodic error (2.0° period, up to 25″ peak
@@ -102,8 +103,11 @@ other three, one never reached the fine camera because of a configuration error,
 ![Tracking error of SL-14 R/B 20262 on 2026-12-16](docs/media/sl14-20262-tracking-error.png)
 
 *Figure 1. SL-14 R/B 20262, 2026-12-16. Top: tracking error on the sky (log scale), from open loop to fine closed
-loop. Middle: fine-loop error in altitude and azimuth. Bottom: the azimuth rate. The spikes near 19:40 are the
-rate reversals at culmination. A timelapse of the cameras is at the top of the [README](README.rst).*
+loop; the black line is the settled RMS of 3.8″. In open loop the error is measured against the predicted path, not
+the satellite. Middle: fine-loop error in altitude and azimuth on a ±15″ scale; the grey band is ±3.8″. Bottom: the
+commanded altitude rate. The shaded window near 19:40 is the culmination, where the altitude rate changes sign and
+the mount stops briefly at each reversal; its jumps are off the middle panel's scale and excluded from the 3.8″. A
+timelapse of the cameras is at the top of the [README](README.rst).*
 
 ## 5. Discussion and limitations
 
