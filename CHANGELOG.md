@@ -16,12 +16,12 @@ The first release of OpenPOGS: everything since the fork.
 
 - **Simulation**: a simulated mount and cameras that draw the satellite and the star field with motion blur and
   noise, so that a whole pass can be tracked, from open loop to fine closed loop, without hardware or a clear night.
-- **INDI**: INDI cameras and mounts, behind common `Mount` and `Camera` interfaces. Field-tested with a Celestron
-  CPC 800 (through a modified `indi_celestron_gps`) and ZWO cameras: 464 s of unbroken fine closed loop on a rocket
-  body, 3.8″ RMS on the sky once settled ([EXPERIMENTS.md](EXPERIMENTS.md)).
+- **Open protocols (INDI)**: INDI cameras and mounts, behind common `Mount` and `Camera` interfaces. Field-tested
+  with a Celestron CPC 800 (through a modified `indi_celestron_gps`) and ZWO cameras: 464 s of unbroken fine closed
+  loop on a rocket body, 3.8″ RMS on the sky once settled ([EXPERIMENTS.md](EXPERIMENTS.md)).
 - **Tests and verification**: 136 unit tests, comparisons with the original pypogs code, end-to-end closed-loop
   runs on the simulator, and CI on every pull request.
-- Runs on current Python (3.14) and libraries.
+- **Modernised** for current Python (3.14) and libraries.
 
 ### Upgrading from pypogs
 
@@ -49,48 +49,39 @@ Check your scripts for these differences:
 ### Added
 
 - Common `Mount` and `Camera` interfaces (`pypogs/hardware/base.py`). A driver is a subclass in its own module,
-  registered by its model name; ARCHITECTURE.md lists what a driver implements. ([#2])
-- `Mount.rate_limit`: the fastest rate the driver allows. ([#2])
-- Simulated mount and camera, model `sim` (`SimMount`, `SimCamera`), to run pypogs and its GUI without hardware.
+  registered by its model name, and `Mount.rate_limit` gives the fastest rate it allows. ARCHITECTURE.md lists what
+  a driver implements. ([#2])
+- A simulated mount and camera, model `sim` (`SimMount`, `SimCamera`), to run pypogs and its GUI without hardware.
   The camera draws the System's target and the tetra3 stars where the mount points, with motion blur, noise and
-  configurable errors (mount misalignment, TLE timing, camera offset). `attach(system)` connects them. ([#3])
-- `pypogs.sim`: sky and exposure simulation (satellite and star positions, image rendering) and a simulation clock
-  that can start at any time, e.g. at a satellite pass. It doesn't depend on the rest of pypogs. ([#3])
+  configurable errors (mount misalignment, TLE timing, camera offset); `attach(system)` connects them. The sky and
+  exposure simulation and the simulation clock are in `pypogs.sim`, which doesn't depend on the rest of pypogs.
+  ([#3])
 - INDI cameras and mounts, model `indi` (`IndiCamera`, `IndiMount`), with identity `'Device name'` or
-  `'Device name@host:port'`. Cameras are written for any INDI CCD driver (ZWO, QHY, …; so far measured with INDI's
-  CCD simulator), with mid-exposure timestamps from `DATE-OBS`. Mounts need a driver whose `TELESCOPE_TRACK_RATE`
-  sets signed axis rates, such as the modified Celestron driver; INDI's standard drivers and its telescope simulator
-  can't do continuous rate control. ([#4])
-- `pypogs.hardware.indi_client`: a small INDI client using only the standard library. ([#4])
-- Tests of `IndiMount` through indiserver with the SatTrack Mount Simulator, a C++ INDI driver of an alt-az mount with
-  signed axis rates (built separately; see ARCHITECTURE.md), and `closed_loop_sim.py --mount indi-server`. ([#5])
-- Tests, run with `python -m unittest discover -s tests -t .`: unit tests with fake Celestron and FLIR hardware,
-  comparisons with the original pypogs code, the simulator, and the INDI drivers against a fake INDI server. Scripts
-  in `tests/regression/`, run by hand, compare open-loop tracking with the original code, run a simulated pass
-  closed loop (with `SimMount` or through INDI), and measure an INDI camera's frame rate and latency. ([#2], [#3], [#4])
-- ARCHITECTURE.md, describing the inherited code and the changes. ([#1])
-- Examples `examples/sim_pass.py`, which sets up a simulated satellite pass and starts the GUI to track it without
-  hardware, and `examples/indi_GUI.py`, which starts the GUI with INDI devices given by name. ([#8])
-- *Trying INDI without hardware* in the installation guide: installing INDI, building the SatTrack Mount Simulator
-  (now in the private repository qrbit-labs/indi-sattrack-simulator), running the GUI and the INDI tests with
-  INDI's simulators. ([#8])
-- An optional step in *Trying INDI without hardware*: watching the mount in KStars, as a second INDI client, while
-  OpenPOGS drives it. ([#9])
-- `examples/sim_pass.py --indi-mount NAME [--server HOST:PORT]`: the simulated pass with an INDI mount, so the
-  satellite is tracked through INDI while the simulated cameras draw what that mount points at. ([#10])
-- `examples/satellite_pass.py --tle FILE [--satellite NAME]`: like `sim_pass.py`, with the next pass of a real
-  satellite, found from its TLE; the simulation clock starts a minute before it. The installation guide shows how to
-  show the same satellite in KStars. ([#12])
-- CI with GitHub Actions on every pull request: `ruff check .`, checking for bugs only (settings in `ruff.toml`), and
-  the unit tests. ([#11])
-- `LICENSE`: the Apache License 2.0, the license of pypogs, which OpenPOGS keeps; the README says so. ([#17])
-- EXPERIMENTS.md: the simulator results and the latest field test (2026-12-16), written up as a short paper
-  (setup, method, results, limitations). ([#17])
-- `docs/hardware.rst`: the supported devices, the tested INDI cameras and mounts, what an INDI mount driver needs
-  for tracking, how other INDI mount drivers' custom rates compare (OnStepX, Celestron AUX, EQMod, …), and ASCOM
-  Alpaca (in development). ([#17])
-- `docs/media/`: a timelapse of a pass tracked on the sky, its tracking-error plot, and a simulated pass shown in
-  KStars, for the README. ([#17])
+  `'Device name@host:port'`, through a small INDI client that uses only the standard library
+  (`pypogs.hardware.indi_client`). Cameras work with INDI CCD drivers (field-tested with ZWO's) and take
+  mid-exposure timestamps from `DATE-OBS`; they fall back to single exposures when the driver refuses fast exposure,
+  ask again for an exposure that never returns, and capture in 16 bits. Mounts need a driver that sets signed axis
+  rates through `TELESCOPE_TRACK_RATE`, such as the modified Celestron driver; rate-controlled slews are sent at
+  5 Hz. [Supported hardware](docs/hardware.rst) lists the tested devices and which mount drivers qualify.
+  ([#4], [#14], [#15])
+- Examples that track a pass without hardware: `examples/sim_pass.py`, a simulated pass, and
+  `examples/satellite_pass.py --tle FILE`, the next pass of a real satellite. With `--indi-mount NAME`, both track
+  through an INDI mount while the simulated cameras draw what it points at. `examples/indi_GUI.py` starts the GUI
+  with INDI devices given by name. ([#8], [#10], [#12])
+- Tests, run with `python -m unittest discover -s tests -t .`: unit tests with fake Celestron, FLIR and INDI
+  hardware (and INDI's simulators and the SatTrack Mount Simulator when installed), comparisons with the original
+  pypogs code, and the simulator. Scripts in `tests/regression/`, run by hand, compare open-loop tracking with the
+  original code, run a simulated pass closed loop (directly, through a fake INDI mount, or through indiserver and
+  the SatTrack Mount Simulator, a C++ INDI driver of an alt-az mount with signed axis rates), and measure an INDI
+  camera's frame rate and latency. ([#2], [#3], [#4], [#5])
+- CI with GitHub Actions on every pull request: `ruff check .`, checking for bugs only (settings in `ruff.toml`),
+  and the unit tests. ([#11])
+- Documentation of what OpenPOGS adds: *Trying INDI without hardware* in the installation guide (INDI, the SatTrack
+  Mount Simulator, and KStars as a second INDI client), `docs/hardware.rst` (supported devices, what an INDI mount
+  driver needs, and how other drivers' custom rates compare), ARCHITECTURE.md (the design and every change), and
+  EXPERIMENTS.md (the simulator results and the latest field test), with a timelapse and plots in `docs/media/`.
+  ([#1], [#8], [#9], [#17])
+- `LICENSE`: the Apache License 2.0, the license of pypogs, which OpenPOGS keeps. ([#17])
 
 ### Changed
 
@@ -128,21 +119,6 @@ Check your scripts for these differences:
 - `from pypogs import *` failed with AttributeError, because of missing commas in `__all__`; it now also exports
   `GUI`. ([#11])
 - Setting `System.tetra3` raised NameError (a typo, after the instance was already set). ([#11])
-- A rate-controlled slew of an INDI mount sent thousands of rate commands a second, each passed on by the driver
-  to the mount (a Celestron hand controller at 9600 baud). `IndiMount` slews now send them at 5 Hz, as the tracking
-  loop does; the new `Mount.slew_update_period` sets the period (0, as before, for the other drivers). ([#14])
-- INDI cameras whose driver refuses fast exposure (INDI does when the exposure is shorter than the upload time, e.g.
-  a ZWO ASI662MC under 0.18 s) got one frame per retry, about 1 frame/s, or none after a settings change. They now
-  switch to single exposures (about 5 frames/s with the ASI662MC). ([#14])
-- An INDI camera stopped for good when the driver never answered one exposure (no image, no error; a ZWO ASI662MC
-  in the field test of 2026-12-08). The exposure is now asked for again after the exposure time plus
-  `IndiCamera.stall_timeout` (3 s), counted in `stalled_exposures`; after `max_stall_restarts` (5) in a row the
-  camera is stopped with an error. ([#15])
-- An INDI camera kept the capture format the driver had (ZWO drivers keep it between runs); an 8-bit format made
-  the spot trackers miss everything. `IndiCamera` now selects the driver's 16-bit capture format on connect and
-  logs it. ([#15])
-- Wrong figures in ARCHITECTURE.md and this file (the Celestron wrap-around, the unit-test time, line counts), and
-  ARCHITECTURE.md brought up to date with INDI and the simulator. ([#7])
 
 [0.1.0]: https://github.com/qrbit-labs/openpogs/releases/tag/v0.1.0
 [#1]: https://github.com/qrbit-labs/openpogs/pull/1
