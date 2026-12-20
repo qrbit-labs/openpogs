@@ -50,6 +50,13 @@ Drivers
    :members: position_source, indi_client
 .. automodule:: openpogs.hardware.indi_client
    :members: IndiClient, Vector, IndiError
+.. automodule:: openpogs.hardware.alpaca
+.. autoclass:: openpogs.hardware.alpaca.AlpacaCamera
+   :members: exposure_time_limit, gain, expose, alpaca_client
+.. autoclass:: openpogs.hardware.alpaca.AlpacaMount
+   :members: rate_signs, axis_rates, allowed_rate, alpaca_client
+.. automodule:: openpogs.hardware.alpaca_client
+   :members: AlpacaClient, AlpacaError, parse_identity, management, find_device, discover, decode_imagebytes
 
 Simulation
 ----------

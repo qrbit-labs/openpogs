@@ -10,6 +10,20 @@ link to the pull request.
 
 ## [Unreleased]
 
+### Added
+
+- ASCOM Alpaca cameras and mounts, model `alpaca` (`AlpacaCamera`, `AlpacaMount`), with identity
+  `'[device@]host[:port]'`, through a small Alpaca client that uses only the standard library and numpy
+  (`openpogs.hardware.alpaca_client`, with ImageBytes, the management API and discovery). Mounts move with
+  `MoveAxis`, within the rates from `AxisRates`, and must be in alt-az mode. Cameras take exposures one after
+  another, download them as ImageBytes, and timestamp them mid-exposure. Tested against ASCOM's Alpaca simulators.
+  `examples/alpaca_GUI.py` starts the GUI with Alpaca devices. ([#13])
+- `tests/alpaca_sim_server.py`, a test tool: an Alpaca server that serves the simulated mount and cameras as Alpaca
+  devices, so the Alpaca path can be tried and tested without hardware. It passes ASCOM's ConformU conformance
+  checks. Alpaca tests (`tests/test_alpaca.py`; against ASCOM's simulators when `ASCOM_ALPACA_SIMULATORS` is set),
+  `closed_loop_sim.py --mount alpaca --cameras alpaca`, and `tests/regression/alpaca_check.py` to check a real Alpaca
+  mount or camera. ([#13])
+
 ## [0.1.0] - 2026-12-20
 
 The first release of OpenPOGS: everything since the fork.
@@ -144,6 +158,7 @@ Check your scripts for these differences:
 [#10]: https://github.com/qrbit-labs/openpogs/pull/10
 [#11]: https://github.com/qrbit-labs/openpogs/pull/11
 [#12]: https://github.com/qrbit-labs/openpogs/pull/12
+[#13]: https://github.com/qrbit-labs/openpogs/pull/13
 [#14]: https://github.com/qrbit-labs/openpogs/pull/14
 [#15]: https://github.com/qrbit-labs/openpogs/pull/15
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17
