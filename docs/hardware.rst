@@ -1,8 +1,9 @@
 Supported hardware
 ==================
 
-OpenPOGS drives each device through a driver chosen by its ``model``. Installing the drivers is described in the
-`installation guide <https://github.com/qrbit-labs/openpogs/blob/main/docs/installation.rst>`_; ``ARCHITECTURE.md`` describes the drivers' design.
+OpenPOGS drives each device through a driver chosen by its ``model``. How to install the drivers is in the
+`installation guide <https://github.com/qrbit-labs/openpogs/blob/main/docs/installation.rst>`_, and
+``ARCHITECTURE.md`` describes the drivers' design.
 
 =========  ======================================  ============================================================
 Model      Devices                                 Notes
