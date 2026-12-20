@@ -3,7 +3,7 @@
 import logging
 import unittest
 
-import pypogs
+import openpogs
 from tetra3 import Tetra3
 
 logging.disable(logging.INFO)  # Keep test output readable
@@ -12,14 +12,14 @@ logging.disable(logging.INFO)  # Keep test output readable
 class TestExports(unittest.TestCase):
     def test_star_import(self):
         namespace = {}
-        exec('from pypogs import *', namespace)
-        for name in pypogs.__all__:
+        exec('from openpogs import *', namespace)
+        for name in openpogs.__all__:
             self.assertIn(name, namespace)
 
 
 class TestSystem(unittest.TestCase):
     def test_set_tetra3(self):
-        system = pypogs.System()
+        system = openpogs.System()
         self.addCleanup(system.deinitialize)
         tetra3 = Tetra3('default_database')
         system.tetra3 = tetra3

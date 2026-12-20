@@ -30,10 +30,6 @@ next to the Python project you are writing, or alone if you will just use the Gr
     git clone https://github.com/qrbit-labs/openpogs.git
     cd openpogs
 
-While the repository is private, you need access to it and a GitHub login for Git: clone with the GitHub CLI
-(``gh repo clone qrbit-labs/openpogs``) or over SSH (``git clone git@github.com:qrbit-labs/openpogs.git``) if the
-HTTPS clone asks for a username.
-
 The default branch is ``main``. tetra3, the plate solver used for star alignment, is included in the repository
 (``tetra3/``), so no submodules or separate downloads are needed. To update later, type::
 
@@ -42,7 +38,8 @@ The default branch is ``main``. tetra3, the plate solver used for star alignment
 Changes to tetra3 are made in this repository: the copy here is a pinned version patched for current numpy and
 scipy.
 
-The Python package is still called ``pypogs``: scripts use ``import pypogs``.
+The Python package is called ``openpogs``: scripts use ``import openpogs``. Scripts written for pypogs work after
+changing ``pypogs`` to ``openpogs`` in their imports.
 
 Installing OpenPOGS
 -------------------
@@ -57,14 +54,18 @@ Test that everything works by running the unit tests (about a minute and a half,
 and start the Graphical User Interface with::
 
     cd examples
-    python run_pypogsGUI.py
+    python run_openpogsGUI.py
+
+pypogs' `GUI guide <https://pypogs.readthedocs.io/en/latest/gui_instructions.html>`_ explains how to use it.
 
 Adding hardware support
 -----------------------
 To connect hardware devices you need to install the drivers and Python packages for each device. The models are
-listed by ``pypogs.Mount.supported_models()`` and ``pypogs.Camera.supported_models()``.
+listed by ``openpogs.Mount.supported_models()`` and ``openpogs.Camera.supported_models()``.
 
-Missing support for your hardware? `File an issue <https://github.com/qrbit-labs/openpogs/issues>`_.
+`Supported hardware <https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`_ lists the devices that
+have been tested and what a mount driver needs. Missing support for your hardware? `File an issue
+<https://github.com/qrbit-labs/openpogs/issues>`_.
 
 Mount: Celestron, Orion, or SkyWatcher
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -103,9 +104,30 @@ The identity is the INDI device name, optionally followed by the server: ``'ZWO 
 ``'ZWO CCD ASI662MC@localhost:7624'`` (the default server is ``localhost:7624``). No extra Python packages are
 needed.
 
-Cameras work with INDI CCD drivers (ZWO, QHY, …). Mounts need a driver whose ``TELESCOPE_TRACK_RATE`` sets signed
-axis rates; INDI's standard mount drivers can't do the continuous rate control that tracking needs. See the *INDI*
-section of ``ARCHITECTURE.md`` for details and for how to test with INDI's simulators.
+Cameras work with INDI CCD drivers (ZWO, QHY, …). Mounts need a driver that takes continuous, signed rates on each
+axis: `Supported hardware <https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`_ lists which ones
+do. The *INDI* section of ``ARCHITECTURE.md`` has the details.
+
+**Celestron mounts.** The custom tracking mode OpenPOGS needs is in a modified ``indi_celestron_gps``, proposed to
+INDI in `karampitsos/indi#1 <https://github.com/karampitsos/indi/pull/1>`_. Until it is part of an INDI release,
+build the driver alone against the installed INDI (the ``libindi-dev`` and ``libnova-dev`` packages, see *Trying
+INDI without hardware* below)::
+
+    git clone --depth 1 -b celestron-custom-track-rate https://github.com/karampitsos/indi.git indi-celestron
+    cd indi-celestron/drivers/telescope
+    g++ -std=c++17 -O2 -I/usr/include/libindi celestrondriver.cpp celestrongps.cpp -lindidriver -lnova \
+        -o indi_celestron_gps
+
+Connect the hand controller (firmware 2.3 or later) by USB and start the server with this driver and your cameras'
+driver::
+
+    indiserver ./indi_celestron_gps indi_asi_ccd
+
+Then, in another terminal, set the hand controller's serial port (OpenPOGS connects the device itself)::
+
+    indi_setprop "Celestron GPS.DEVICE_PORT.PORT=/dev/ttyUSB0"
+
+The mount's identity in OpenPOGS is ``'Celestron GPS'``.
 
 ``examples/indi_GUI.py`` starts the GUI with INDI devices given by their names, e.g.::
 
@@ -116,20 +138,18 @@ Its ``--help`` describes the options and how to try it with INDI's CCD simulator
 Trying INDI without hardware
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 INDI's CCD simulator and the SatTrack Mount Simulator (an INDI driver of an alt-az mount with signed axis rates,
-kept in the private repository `qrbit-labs/indi-sattrack-simulator
-<https://github.com/qrbit-labs/indi-sattrack-simulator>`_) stand in for a camera and a mount. On Ubuntu, starting
-in the folder that contains ``openpogs`` (``cd ..`` from inside it):
+from `qrbit-labs/indi-sattrack-simulator <https://github.com/qrbit-labs/indi-sattrack-simulator>`_) stand in for a
+camera and a mount. On Ubuntu, starting in the folder that contains ``openpogs`` (``cd ..`` from inside it):
 
-1. Install INDI 2 with its simulators and development files. OpenPOGS is tested with INDI 2.2.5 from the INDI
+1. Install INDI 2 with its simulators and development files. OpenPOGS is tested with INDI 2.2.6 from the INDI
    project's PPA; the older INDI in Ubuntu's own archive hasn't been tried::
 
        sudo add-apt-repository ppa:mutlaqja/ppa
        sudo apt install indi-bin libindi-dev libnova-dev cmake
 
-2. Get and build the SatTrack Mount Simulator, next to the ``openpogs`` folder. The repository is private, so clone
-   it with the GitHub CLI (or with ``git clone git@github.com:qrbit-labs/indi-sattrack-simulator.git`` over SSH)::
+2. Get and build the SatTrack Mount Simulator, next to the ``openpogs`` folder::
 
-       gh repo clone qrbit-labs/indi-sattrack-simulator
+       git clone https://github.com/qrbit-labs/indi-sattrack-simulator.git
        cd indi-sattrack-simulator
        cmake -B build && cmake --build build
        cd ..
@@ -169,7 +189,7 @@ in the folder that contains ``openpogs`` (``cd ..`` from inside it):
 
    The first runs the INDI tests, including those against INDI's own simulators and the SatTrack Mount Simulator;
    the second tracks a simulated satellite pass through indiserver and the SatTrack Mount Simulator (about a
-   minute). The *INDI* section of ``ARCHITECTURE.md`` describes the simulators and the results.
+   minute). The *INDI* section of ``ARCHITECTURE.md`` describes the simulators.
 
 6. Optionally, watch the mount in KStars while OpenPOGS moves it. KStars connects to the same INDI server as a
    second client and shows the telescope on its sky map (tested with KStars 3.8.5 from the INDI PPA:
@@ -193,7 +213,7 @@ Simulated mount and cameras
 Use ``model='sim'`` to try OpenPOGS without hardware: a simulated mount (any identity) and cameras (identity
 ``'coarse'``, ``'fine'`` or ``'star'``) that draw the target satellite and the stars where the mount points. No extra
 packages are needed. The cameras are connected to the System's mount, location and target with
-``pypogs.hardware.simulated.attach(system)``, and a pass is flown at any time with the simulation clock, so this is
+``openpogs.hardware.simulated.attach(system)``, and a pass is flown at any time with the simulation clock, so this is
 done from a script. ``examples/sim_pass.py`` sets up a simulated pass and starts the GUI; click *Start Tracking* to
 track it::
 

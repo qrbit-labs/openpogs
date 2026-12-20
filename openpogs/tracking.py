@@ -1,13 +1,13 @@
 """Feedback and tracking algorithms
 ===================================
 
-- :class:`pypogs.ControlLoopThread` is the main control loop for pypyogs. It manages the transition
+- :class:`openpogs.ControlLoopThread` is the main control loop for pypyogs. It manages the transition
    logic and feedback loop.
 
-- :class:`pypogs.TrackingThread` is the target tracking loop. One is created for each camera to
-  read arriving images. It provides the current error etc. to the pypogs.ControlLoopThread.
+- :class:`openpogs.TrackingThread` is the target tracking loop. One is created for each camera to
+  read arriving images. It provides the current error etc. to the openpogs.ControlLoopThread.
 
-- :class:`pypogs.SpotTracker` is attached to each pypogs.TrackingThread and implements the spot
+- :class:`openpogs.SpotTracker` is attached to each openpogs.TrackingThread and implements the spot
   detection and tracking.
 
 This is Free and Open-Source Software originally written by Gustav Pettersson at ESA.
@@ -55,7 +55,7 @@ DEG = chr(176)  # Degree (unicode) character
 class ControlLoopThread:
     """Run a control loop for satellite tracking.
 
-    This thread holds a reference to the *parent* pypogs.System instance and takes control of all
+    This thread holds a reference to the *parent* openpogs.System instance and takes control of all
     devices. Set up this thread with your desired tracking parameters (such as gains, frequency,
     feedback maximum rates, etc.) and then call ControlLoopThread.start(). The thread runs with a
     maximum frequency defined by max_frequency, it defaults to 5 Hz. The target (and start and end
@@ -130,23 +130,23 @@ class ControlLoopThread:
     the start time (as an ISO timestamp) and _ControlLoopThread.csv.
 
     Args:
-        parent (pypogs.System): The System to control.
+        parent (openpogs.System): The System to control.
         data_folder (pathlib.Path, optional): The folder for data saving. If None (the default) the
-            folder *pypogs*/data will be used/created.
+            folder *openpogs*/data will be used/created.
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
-            the folder *pypogs*/debug will be used/created.
+            the folder *openpogs*/debug will be used/created.
     """
     def __init__(self, parent, data_folder=None, debug_folder=None):
         """Create ControlLoopThread instance. See class documentation."""
         from . import system
-        assert isinstance(parent, system.System), 'Parent must be pypogs.System instance.'
+        assert isinstance(parent, system.System), 'Parent must be openpogs.System instance.'
         # Logger setup
         self._debug_folder = None
         if debug_folder is None:
             self.debug_folder = Path(__file__).parent / 'debug'
         else:
             self.debug_folder = debug_folder
-        self._logger = logging.getLogger('pypogs.tracking.ControlLoopThread')
+        self._logger = logging.getLogger('openpogs.tracking.ControlLoopThread')
         if not self._logger.hasHandlers():
             # Add new handlers to the logger if there are none
             self._logger.setLevel(logging.DEBUG)
@@ -154,7 +154,7 @@ class ControlLoopThread:
             ch = logging.StreamHandler()
             ch.setLevel(logging.INFO)
             # File handler at DEBUG level
-            fh = logging.FileHandler(self.debug_folder / 'pypogs.txt')
+            fh = logging.FileHandler(self.debug_folder / 'openpogs.txt')
             fh.setLevel(logging.DEBUG)
             # Format and add
             formatter = logging.Formatter('%(asctime)s:%(name)s-%(levelname)s: %(message)s')
@@ -1268,7 +1268,7 @@ class ControlLoopThread:
 class TrackingThread:
     """Run a thread to track a point on a camera.
 
-    This thread should be given a pypogs.Camera object and a pypogs.SpotTracker object. An empty
+    This thread should be given a openpogs.Camera object and a openpogs.SpotTracker object. An empty
     SpotTracker will be created and attached if not given as input. The camera acquisition
     properties are set directly in the Camera and the spot detection parameters are set directly in
     the SpotTracker. They may be accessed (and set) by TrackingThread.camera and
@@ -1306,8 +1306,8 @@ class TrackingThread:
         arcseconds.
 
     Args:
-        camera (pypogs.Camera, optional): The Camera object to read from.
-        spot_tracker (pypogs.SpotTracker, optional): The SpotTracker used to detect and track from
+        camera (openpogs.Camera, optional): The Camera object to read from.
+        spot_tracker (openpogs.SpotTracker, optional): The SpotTracker used to detect and track from
             the images. If this is not supplied an empty SpotTracker will be created.
         name (str, optional): A name for the TrackingThread.
         image_folder (pathlib.Path, optional): The folder for data saving. If None (the default)
@@ -1315,17 +1315,17 @@ class TrackingThread:
         img_save_frequency (float, optional): Maximum frequency for saving images. If None every
             image will be saved (this may use a lot of disk space and computer resources).
         data_folder (pathlib.Path, optional): The folder for data saving. If None (the default) the
-            folder *pypogs*/data will be used/created.
+            folder *openpogs*/data will be used/created.
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
-            the folder *pypogs*/debug will be used/created.
+            the folder *openpogs*/debug will be used/created.
 
     Example:
         ::
 
-            # Create a camera instance (see pypogs.camera.Camera)
-            cam = pypogs.Camera(model='ptgrey', identity='18285284', name='CoarseCam')
+            # Create a camera instance (see openpogs.camera.Camera)
+            cam = openpogs.Camera(model='ptgrey', identity='18285284', name='CoarseCam')
             # Create a TrackingThread instance
-            tt = pypogs.TrackingThread(camera=cam, name='CoarseTrackThread')
+            tt = openpogs.TrackingThread(camera=cam, name='CoarseTrackThread')
             # Set up tracking parameters (see SpotTracker in this module for details)
             tt.spot_tracker.max_search_radius = 500
             tt.spot_tracker.min_search_radius = 100
@@ -1353,7 +1353,7 @@ class TrackingThread:
             self.debug_folder = Path(__file__).parent / 'debug'
         else:
             self.debug_folder = debug_folder
-        self._logger = logging.getLogger('pypogs.tracking.TrackingThread')
+        self._logger = logging.getLogger('openpogs.tracking.TrackingThread')
         if not self._logger.hasHandlers():
             # Add new handlers to the logger if there are none
             self._logger.setLevel(logging.DEBUG)
@@ -1361,7 +1361,7 @@ class TrackingThread:
             ch = logging.StreamHandler()
             ch.setLevel(logging.INFO)
             # File handler at DEBUG level
-            fh = logging.FileHandler(self.debug_folder / 'pypogs.txt')
+            fh = logging.FileHandler(self.debug_folder / 'openpogs.txt')
             fh.setLevel(logging.DEBUG)
             # Format and add
             formatter = logging.Formatter('%(asctime)s:%(name)s-%(levelname)s: %(message)s')
@@ -1674,7 +1674,7 @@ class TrackingThread:
 
     @property
     def camera(self):
-        """pypogs.Camera: Get or set the Camera object for the tracking thread."""
+        """openpogs.Camera: Get or set the Camera object for the tracking thread."""
         return self._camera
 
     @camera.setter
@@ -1684,7 +1684,7 @@ class TrackingThread:
         if self.camera is not None:
             self.camera.remove_event_callback(self._on_image_event)
         if camera is not None:
-            assert isinstance(camera, Camera), 'Camera must be pypogs.Camera object'
+            assert isinstance(camera, Camera), 'Camera must be openpogs.Camera object'
             self._camera = camera
             self._camera.add_event_callback(self._on_image_event)
         else:
@@ -1957,9 +1957,9 @@ class SpotTracker:
     Args:
         name (str, optional): A name for the SpotTracker.
         data_folder (pathlib.Path, optional): The folder for data saving. If None (the default) the
-            folder *pypogs*/data will be used/created. *TODO! Currently does nothing*
+            folder *openpogs*/data will be used/created. *TODO! Currently does nothing*
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
-            the folder *pypogs*/debug will be used/created.
+            the folder *openpogs*/debug will be used/created.
 
     """
     def __init__(self, name=None, data_folder=None, debug_folder=None):
@@ -1970,7 +1970,7 @@ class SpotTracker:
             self.debug_folder = Path(__file__).parent / 'debug'
         else:
             self.debug_folder = debug_folder
-        self._logger = logging.getLogger('pypogs.tracking.SpotTracker')
+        self._logger = logging.getLogger('openpogs.tracking.SpotTracker')
         if not self._logger.hasHandlers():
             # Add new handlers to the logger if there are none
             self._logger.setLevel(logging.DEBUG)
@@ -1978,7 +1978,7 @@ class SpotTracker:
             ch = logging.StreamHandler()
             ch.setLevel(logging.INFO)
             # File handler at DEBUG level
-            fh = logging.FileHandler(self.debug_folder / 'pypogs.txt')
+            fh = logging.FileHandler(self.debug_folder / 'openpogs.txt')
             fh.setLevel(logging.DEBUG)
             # Format and add
             formatter = logging.Formatter('%(asctime)s:%(name)s-%(levelname)s: %(message)s')

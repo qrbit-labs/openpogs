@@ -113,7 +113,7 @@ class IndiClient:
 
     def __init__(self, host='localhost', port=7624, timeout=5.0):
         self.host, self.port, self.timeout = host, int(port), float(timeout)
-        self._logger = logging.getLogger('pypogs.hardware.indi')
+        self._logger = logging.getLogger('openpogs.hardware.indi')
         self._socket = None
         self._send_lock = Lock()
         self._condition = Condition()

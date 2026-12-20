@@ -11,8 +11,8 @@ your INDI client, e.g. KStars, or by ``indi_getprop``)::
 Each device is optional; add the others in the GUI's hardware windows (model ``indi``, identity the device name or
 ``'Device name@host:port'``). Set the cameras' plate scale and other settings there too.
 
-The mount needs an INDI driver whose TELESCOPE_TRACK_RATE sets signed axis rates; INDI's standard mount drivers
-can't do the continuous rate control that tracking needs (see the INDI section of ARCHITECTURE.md).
+The mount needs an INDI driver whose TELESCOPE_TRACK_RATE sets continuous, signed axis rates; docs/hardware.rst
+lists which drivers do, and the INDI section of ARCHITECTURE.md explains why.
 
 To try it without hardware, use INDI's CCD simulator and the SatTrack Mount Simulator (built separately from
 qrbit-labs/indi-sattrack-simulator; see "Trying INDI without hardware" in docs/installation.rst)::
@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import pypogs
+import openpogs
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--server', help='INDI server host:port (default localhost:7624)')
@@ -53,7 +53,7 @@ def add(add_device, name):
               'available.'.format(identity, err))
 
 
-system = pypogs.System()
+system = openpogs.System()
 try:
     if args.location:
         system.alignment.set_location_lat_lon(*args.location)
@@ -64,6 +64,6 @@ try:
     if args.fine:
         add(system.add_fine_camera, args.fine)
 
-    pypogs.GUI(system, 500)
+    openpogs.GUI(system, 500)
 finally:
     system.deinitialize()

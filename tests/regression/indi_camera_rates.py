@@ -1,4 +1,4 @@
-"""Measure frame rate and latency of a camera over INDI (the KAN-15 check), with pypogs' IndiCamera.
+"""Measure frame rate and latency of a camera over INDI, with OpenPOGS' IndiCamera.
 
 For each readout size and exposure, takes frames for a few seconds and reports frames per second, the time from the
 end of each exposure (DATE-OBS + EXPTIME) to the image arriving in pypogs, and the image size.
@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-import pypogs
+import openpogs
 
 
 def main():
@@ -37,7 +37,7 @@ def main():
     args = parser.parse_args()
     logging.disable(logging.INFO)
 
-    camera = pypogs.Camera(model='indi', identity='{}@{}'.format(args.device, args.server))
+    camera = openpogs.Camera(model='indi', identity='{}@{}'.format(args.device, args.server))
     try:
         camera.frame_rate = args.frame_rate
         camera.bayer_bin = args.bayer_bin

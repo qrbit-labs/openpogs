@@ -23,9 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from astropy.time import Time
 
-import pypogs
-from pypogs.hardware.simulated import attach
-from pypogs.sim.clock import clock
+import openpogs
+from openpogs.hardware.simulated import attach
+from openpogs.sim.clock import clock
 
 LOCATION = (37.98, 23.73, 100)  # Latitude, longitude (degrees) and height (m): Athens
 MIN_ALT = 30  # Degrees: the lowest culmination of a pass to track
@@ -82,7 +82,7 @@ print('Next pass of {}: {:%Y-%m-%d %H:%M:%S} to {:%H:%M:%S} UTC, highest {:.0f} 
           start - timedelta(seconds=WAIT)))
 clock.set_time(start - timedelta(seconds=WAIT))
 with clock.patch_astropy():  # pypogs uses the simulation clock too
-    system = pypogs.System()
+    system = openpogs.System()
     try:
         system.alignment.set_location_lat_lon(*LOCATION)
         system.alignment.set_alignment_enu()
@@ -105,7 +105,7 @@ with clock.patch_astropy():  # pypogs uses the simulation clock too
             camera.tle_time_offset = ERRORS['tle_time_offset']
         attach(system)  # The cameras draw what the System's mount points at: its target and the stars
 
-        pypogs.GUI(system, 500)
+        openpogs.GUI(system, 500)
     finally:
         system.deinitialize()
         clock.reset()

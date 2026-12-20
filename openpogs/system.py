@@ -1,13 +1,13 @@
 """High-level control of pypogs core
 ====================================
 
-- :class:`pypogs.System` is the main instance for interfacing with and controlling the pypogs core.
+- :class:`openpogs.System` is the main instance for interfacing with and controlling the pypogs core.
   It allows the user to create and manage the hardware, tracking threads, targets etc.
 
-- :class:`pypogs.Alignment` manages the alignment and location of the system, including coordinate
+- :class:`openpogs.Alignment` manages the alignment and location of the system, including coordinate
   transformations.
 
-- :class:`pypogs.Target` manages the target and start/end times.
+- :class:`openpogs.Target` manages the target and start/end times.
 
 This is Free and Open-Source Software originally written by Gustav Pettersson at ESA.
 
@@ -72,21 +72,21 @@ class System:
     Example:
         ::
 
-            import pypogs
-            sys = pypogs.System()
+            import openpogs
+            sys = openpogs.System()
 
     Add and control hardware:
         There are five possible hardware instances:
 
-        - :attr:`mount` (:class:`pypogs.Mount`)
+        - :attr:`mount` (:class:`openpogs.Mount`)
 
-        - :attr:`star_camera` (:class:`pypogs.Camera`)
+        - :attr:`star_camera` (:class:`openpogs.Camera`)
 
-        - :attr:`coarse_camera` (:class:`pypogs.Camera`)
+        - :attr:`coarse_camera` (:class:`openpogs.Camera`)
 
-        - :attr:`fine_camera` (:class:`pypogs.Camera`)
+        - :attr:`fine_camera` (:class:`openpogs.Camera`)
 
-        - :attr:`receiver` (:class:`pypogs.Receiver`)
+        - :attr:`receiver` (:class:`openpogs.Receiver`)
 
         They should be added to the System by using an add method, e.g. :meth:`add_mount` for
         :attr:`mount`, and may be removed by the respective :meth:`clear_mount`. One special case
@@ -108,12 +108,12 @@ class System:
     Settings for closed loop tracking:
         When a coarse or fine Camera object is added, a corresponding tracking thread (e.g.
         :attr:`coarse_track_thread` for :attr:`coarse_camera`) is also created. This is a
-        :class:`pypogs.TrackingThread` object which also holds a :class:`pypogs.SpotTracker` object
+        :class:`openpogs.TrackingThread` object which also holds a :class:`openpogs.SpotTracker` object
         (accessible via :attr:`coarse_track_thread.spot_tracker`). The parameters for these (see
         respective documentation) are used to set up the detection for tracking. For best
         performance it is critical to set up these well.
 
-        Further, a :class:`pypogs.ControlLoopThread` object is available as
+        Further, a :class:`openpogs.ControlLoopThread` object is available as
         :attr:`control_loop_thread` and defines the feedback parameters used for closed loop
         tracking (e.g. gains, modes, switching logic).
 
@@ -125,7 +125,7 @@ class System:
                 sys.control_loop_thread.CCL_P = 1
 
     Set location and alignment:
-        :attr:`alignment` references the :class:`pypogs.Alignment` instance (auto created) used to
+        :attr:`alignment` references the :class:`openpogs.Alignment` instance (auto created) used to
         determine and calibrate the location, alignment, and mount corrections. See the class
         documentation for how to set location and alignments. To do auto-alignment, use the
         :meth:`do_auto_star_alignment` method (requires a star camera). Plate solving for the auto
@@ -146,7 +146,7 @@ class System:
                 sys.do_auto_star_alignment()
 
     Set target:
-        :attr:`target` references the :class:`pypogs.Target` instance (auto created) which holds
+        :attr:`target` references the :class:`openpogs.Target` instance (auto created) which holds
         the target and (optional) tracking start and end times. The target may be set directly to
         an *astropy SkyCoord* or a *skyfield EarthSatellite* by :meth:`target.set_target` or these
         can be created by pypogs by e.g. calling :meth:`target.set_target_from_tle` with a
@@ -175,9 +175,9 @@ class System:
 
     Args:
         data_folder (pathlib.Path, optional): The folder for data saving. If None (the default) the
-            folder *pypogs*/data will be used/created.
+            folder *openpogs*/data will be used/created.
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
-            the folder *pypogs*/debug will be used/created.
+            the folder *openpogs*/debug will be used/created.
     """
 
     @staticmethod
@@ -194,7 +194,7 @@ class System:
             self.debug_folder = Path(__file__).parent / 'debug'
         else:
             self.debug_folder = debug_folder
-        self._logger = logging.getLogger('pypogs.system.System')
+        self._logger = logging.getLogger('openpogs.system.System')
         if not self._logger.hasHandlers():
             # Add new handlers to the logger if there are none
             self._logger.setLevel(logging.DEBUG)
@@ -202,7 +202,7 @@ class System:
             ch = logging.StreamHandler()
             ch.setLevel(logging.INFO)
             # File handler at DEBUG level
-            fh = logging.FileHandler(self.debug_folder / 'pypogs.txt')
+            fh = logging.FileHandler(self.debug_folder / 'openpogs.txt')
             fh.setLevel(logging.DEBUG)
             # Format and add
             formatter = logging.Formatter('%(asctime)s:%(name)s-%(levelname)s: %(message)s')
@@ -429,17 +429,17 @@ class System:
 
     @property
     def alignment(self):
-        """pypogs.Alignment: Get the system alignment object."""
+        """openpogs.Alignment: Get the system alignment object."""
         return self._alignment
 
     @property
     def target(self):
-        """pypogs.Alignment: Get the system target object."""
+        """openpogs.Alignment: Get the system target object."""
         return self._target
 
     @property
     def star_camera(self):
-        """pypogs.Camera: Get or set the star camera."""
+        """openpogs.Camera: Get or set the star camera."""
         return self._star_cam
 
     @star_camera.setter
@@ -455,12 +455,12 @@ class System:
             self._star_cam = None
             self._logger.debug('Cleared')
         if cam is not None:
-            assert isinstance(cam, Camera), 'Must be pypogs.Camera'
+            assert isinstance(cam, Camera), 'Must be openpogs.Camera'
             self._star_cam = cam
         self._logger.debug('Star camera set to: ' + str(self.star_camera))
 
     def add_star_camera(self, model=None, identity=None, name='StarCamera', auto_init=True):
-        """Create and set the star camera. Calls pypogs.Camera constructor with
+        """Create and set the star camera. Calls openpogs.Camera constructor with
         name='StarCamera' and the given arguments.
 
         Args:
@@ -509,7 +509,7 @@ class System:
 
     @property
     def coarse_camera(self):
-        """pypogs.Camera: Get or set the coarse camera. Will create System.coarse_track_thread if
+        """openpogs.Camera: Get or set the coarse camera. Will create System.coarse_track_thread if
         not existing.
         """
         if self._coarse_track_thread is None:
@@ -530,7 +530,7 @@ class System:
             self._coarse_track_thread.camera = None
             self._logger.debug('Cleared')
         if cam is not None:
-            assert isinstance(cam, Camera), 'Must be pypogs.Camera object'
+            assert isinstance(cam, Camera), 'Must be openpogs.Camera object'
             if self._coarse_track_thread is None:
                 self._logger.info('Creating coarse tracker thread')
                 self._coarse_track_thread = TrackingThread(name='CoarseTracker')
@@ -538,7 +538,7 @@ class System:
         self._logger.debug('Set coarse camera to: ' + str(self.coarse_camera))
 
     def add_coarse_camera(self, model=None, identity=None, name='CoarseCamera', auto_init=True):
-        """Create and set the coarse camera. Calls pypogs.Camera constructor with
+        """Create and set the coarse camera. Calls openpogs.Camera constructor with
         name='CoarseCamera' and the given arguments.
 
         Args:
@@ -589,7 +589,7 @@ class System:
 
     @property
     def fine_camera(self):
-        """pypogs.Camera: Get or set the fine camera. Will create System.fine_track_thread if not
+        """openpogs.Camera: Get or set the fine camera. Will create System.fine_track_thread if not
         existing.
         """
         if self._fine_track_thread is None:
@@ -610,7 +610,7 @@ class System:
             self._fine_track_thread.camera = None
             self._logger.debug('Cleared')
         if cam is not None:
-            assert isinstance(cam, Camera), 'Must be pypogs.Camera object'
+            assert isinstance(cam, Camera), 'Must be openpogs.Camera object'
             if self._fine_track_thread is None:
                 self._logger.info('Creating fine tracker thread')
                 self._fine_track_thread = TrackingThread(name='FineTracker')
@@ -618,7 +618,7 @@ class System:
         self._logger.debug('Set fine camera to: ' + str(self.fine_camera))
 
     def add_fine_camera(self, model=None, identity=None, name='FineCamera', auto_init=True):
-        """Create and set the fine camera. Calls pypogs.Camera constructor with
+        """Create and set the fine camera. Calls openpogs.Camera constructor with
         name='FineCamera' and the given arguments.
 
         Args:
@@ -659,17 +659,17 @@ class System:
 
     @property
     def coarse_track_thread(self):
-        """pypogs.TrackingThread: Get the coarse tracking thread."""
+        """openpogs.TrackingThread: Get the coarse tracking thread."""
         return self._coarse_track_thread
 
     @property
     def fine_track_thread(self):
-        """pypogs.TrackingThread: Get the fine tracking thread."""
+        """openpogs.TrackingThread: Get the fine tracking thread."""
         return self._fine_track_thread
 
     @property
     def receiver(self):
-        """Get or set a pypogs.Receiver for the telescope."""
+        """Get or set a openpogs.Receiver for the telescope."""
         return self._receiver
 
     @receiver.setter
@@ -685,12 +685,12 @@ class System:
             self._receiver = None
             self._logger.debug('Cleared')
         if rec is not None:
-            assert isinstance(rec, Receiver), 'Must be pypogs.Receiver'
+            assert isinstance(rec, Receiver), 'Must be openpogs.Receiver'
             self._receiver = rec
         self._logger.debug('Receiver set to: ' + str(self._receiver))
 
     def add_receiver(self, *args, **kwargs):
-        """Create and set a pypogs.Receiver for the system. Arguments passed to constructor.
+        """Create and set a openpogs.Receiver for the system. Arguments passed to constructor.
 
         Args:
             model (str, optional): The model used to determine the correct hardware API. Supported:
@@ -718,7 +718,7 @@ class System:
 
     @property
     def mount(self):
-        """pypogs.Mount: Get or set the mount."""
+        """openpogs.Mount: Get or set the mount."""
         return self._mount
 
     @mount.setter
@@ -734,12 +734,12 @@ class System:
             self._mount = None
             self._logger.debug('Cleared')
         if mount is not None:
-            assert isinstance(mount, Mount), 'Must be pypogs.Mount'
+            assert isinstance(mount, Mount), 'Must be openpogs.Mount'
             self._mount = mount
         self._logger.debug('Mount set to: ' + str(self._mount))
 
     def add_mount(self, *args, **kwargs):
-        """Create and set a pypogs.Mount for System.mount. Arguments passed to constructor.
+        """Create and set a openpogs.Mount for System.mount. Arguments passed to constructor.
 
         Args:
             model (str, optional): The model used to determine the the hardware control interface.
@@ -791,7 +791,7 @@ class System:
             max_trials (int, optional): Maximum attempts to take each image and solve the position.
                 Default 1.
             rate_control (bool, optional): If True (the default) rate control
-                (see pypogs.Mount) is used.
+                (see openpogs.Mount) is used.
         """
         assert self.mount is not None, 'No mount'
         assert self.star_camera is not None, 'No star camera'
@@ -942,7 +942,7 @@ class System:
             block (bool, optional): If True (the default), execution is blocked until move
                 finishes.
             rate_control (bool, optional): If True (the default) rate control
-                (see pypogs.Mount) is used.
+                (see openpogs.Mount) is used.
         """
         assert self.mount is not None, 'No Mount'
         assert self.is_init, 'System not initialized'
@@ -999,7 +999,7 @@ class System:
             max_trials (int, optional): Maximum attempts to take each image and solve the position.
                 Default 2.
             rate_control (bool, optional): If True (the default) rate control
-                (see pypogs.Mount) is used.
+                (see openpogs.Mount) is used.
         """
         # Took 12 min without backlash_comp (no images)
         # Took 21 min with backlash_comp (no images)
@@ -1163,9 +1163,9 @@ class Alignment:
 
     Args:
         data_folder (pathlib.Path, optional): The folder for data saving. If None (the default) the
-            folder *pypogs*/data will be used/created.
+            folder *openpogs*/data will be used/created.
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
-            the folder *pypogs*/debug will be used/created.
+            the folder *openpogs*/debug will be used/created.
     """
     def __init__(self, data_folder=None, debug_folder=None):
         """Create Alignment instance. See class documentation."""
@@ -1175,7 +1175,7 @@ class Alignment:
             self.debug_folder = Path(__file__).parent / 'debug'
         else:
             self.debug_folder = debug_folder
-        self._logger = logging.getLogger('pypogs.system.Alignment')
+        self._logger = logging.getLogger('openpogs.system.Alignment')
         if not self._logger.hasHandlers():
             # Add new handlers to the logger if there are none
             self._logger.setLevel(logging.DEBUG)
@@ -1183,7 +1183,7 @@ class Alignment:
             ch = logging.StreamHandler()
             ch.setLevel(logging.INFO)
             # File handler at DEBUG level
-            fh = logging.FileHandler(self.debug_folder / 'pypogs.txt')
+            fh = logging.FileHandler(self.debug_folder / 'openpogs.txt')
             fh.setLevel(logging.DEBUG)
             # Format and add
             formatter = logging.Formatter('%(asctime)s:%(name)s-%(levelname)s: %(message)s')

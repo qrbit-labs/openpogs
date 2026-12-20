@@ -1,7 +1,7 @@
 """Graphical User Interface
 ===========================
 
-:class:`pypogs.GUI` implements the GUI. Call pypogs.GUI(*sys*) where *sys* is an instance of pypogs.System to start.
+:class:`openpogs.GUI` implements the GUI. Call openpogs.GUI(*sys*) where *sys* is an instance of openpogs.System to start.
 
 This is Free and Open-Source Software originally written by Gustav Pettersson at ESA.
 
@@ -47,10 +47,10 @@ class GUI:
     """Create a Graphical User Interface which controls the given System.
 
     Args:
-        pypogs_system (pypogs.System): The System instance to control.
+        pypogs_system (openpogs.System): The System instance to control.
         gui_update_ms (int, optional): How often (in milliseconds) the GUI should update (default 500).
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
-            the folder *pypogs*/debug/ will be used/created.
+            the folder *openpogs*/debug/ will be used/created.
     """
     def __init__(self, pypogs_system, gui_update_ms=500, debug_folder=None):
         # Logger setup
@@ -60,7 +60,7 @@ class GUI:
         else:
             self.debug_folder = debug_folder
 
-        self.logger = logging.getLogger('pypogs.gui')
+        self.logger = logging.getLogger('openpogs.gui')
         if not self.logger.hasHandlers():
             # Add new handlers to the logger if there are none
             self.logger.setLevel(logging.DEBUG)
@@ -81,7 +81,7 @@ class GUI:
                                                    .format(pypogs_system, gui_update_ms))
         gui_update_ms = int(gui_update_ms)
         self.root = tk.Tk()
-        self.root.title('pypogs: the PYthon Portable Optical Ground Station')
+        self.root.title('OpenPOGS: Open Portable Optical Ground Station')
         self.root.resizable(False, False)
         self.sys = pypogs_system
         self.logger.debug('Setting styles')
@@ -129,7 +129,7 @@ class GUI:
         self.status_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
         self.status_frame.start(gui_update_ms)
 
-        self.logger.info('pypogs GUI created')
+        self.logger.info('OpenPOGS GUI created')
         self.logger.debug('Setting delete function and starting tkinter mainloop')
 
         self.root.protocol('WM_DELETE_WINDOW', self.__del__)

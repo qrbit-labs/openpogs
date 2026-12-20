@@ -1,106 +1,152 @@
 OpenPOGS
 ========
 
-*OpenPOGS is an automated closed-loop satellite tracker for portable telescopes, written in Python.*
+.. image:: https://github.com/qrbit-labs/openpogs/actions/workflows/ci.yml/badge.svg?branch=main
+   :target: https://github.com/qrbit-labs/openpogs/actions/workflows/ci.yml
+   :alt: CI status
 
-It controls an optical ground station: aligns the telescope to the stars, then acquires and tracks a satellite,
-first in open loop from its TLE and then with closed-loop feedback from a coarse and a fine camera. A GUI manages
-alignment, tracking and hardware settings, and everything can also be scripted.
+*Closed-loop satellite tracking for portable optical ground stations, in Python.*
 
-OpenPOGS is a fork of ESA's `pypogs <https://github.com/esa/pypogs>`_ (see `Based on pypogs`_). The Python package
-is still called ``pypogs``, so most existing scripts keep working; the changelog lists the differences.
+OpenPOGS points a commercial telescope at a satellite and keeps it there. It aligns the mount, follows the satellite
+in open loop from its TLE, then closes the loop on a wide coarse camera and a narrow fine camera, all from a GUI or
+a script. It is a fork of ESA's `pypogs <https://github.com/esa/pypogs>`_ that interfaces with hardware through open
+protocols and adds a simulator. It also modernises the code for current Python and libraries, with test coverage
+that makes further development easier.
 
-What OpenPOGS adds
-------------------
+.. image:: docs/media/sl14-20262-timelapse.gif
+   :alt: Coarse and fine camera views while tracking the SL-14 rocket body 20262: the satellite stays at the centre
+         of the fine camera while the stars streak past.
+   :width: 100%
 
-- **Hardware abstraction layer**: common ``Mount`` and ``Camera`` interfaces with one driver per model, so new
-  hardware is added as a driver without touching the tracking code.
-- **INDI support** (model ``indi``): INDI cameras (ZWO, QHY, …) and mounts with continuous axis-rate control.
-- **Simulator** (model ``sim``): a simulated mount and cameras that draw the satellite and stars with motion blur
-  and noise, so closed-loop tracking can be tested without hardware or a clear night.
-- **Tests**: unit tests, comparisons with the original pypogs code, and end-to-end runs of simulated passes.
-- Runs on current Python and libraries (tested on Python 3.14).
+*SL-14 rocket body, 2026-12-16: an 8-inch Celestron CPC 800 and two ZWO cameras, all through INDI drivers; coarse
+camera left, fine camera right, 5× speed. 464 s of unbroken fine lock, 3.8″ RMS once settled (16.3″ with the
+culmination jumps). Details in* `EXPERIMENTS.md
+<https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__.
 
-`CHANGELOG.md <https://github.com/qrbit-labs/openpogs/blob/main/CHANGELOG.md>`_ lists every change from pypogs,
-including what may need changing in existing scripts.
-`ARCHITECTURE.md <https://github.com/qrbit-labs/openpogs/blob/main/ARCHITECTURE.md>`_ explains the design and the
-reasons.
+Interfacing through open protocols
+----------------------------------
 
-Supported hardware
-------------------
+OpenPOGS drives cameras and mounts through `INDI <https://www.indilib.org>`_, the open protocol behind KStars/Ekos,
+so it works with the drivers amateur astronomers already use and can share the hardware with other INDI clients.
+INDI cameras serve as the coarse and fine cameras, and mounts whose INDI driver supports continuous axis-rate
+control can track satellites. `Supported hardware
+<https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`__ lists which ones. On the
+`roadmap <https://github.com/qrbit-labs/openpogs/issues?q=is%3Aissue+label%3Aroadmap>`__:
+`equatorial mounts <https://github.com/qrbit-labs/openpogs/issues/20>`__ and
+`ASCOM Alpaca <https://github.com/qrbit-labs/openpogs/issues/19>`__.
 
-=========  ======================================  ===========================================================
-Model      Devices                                 Notes
-=========  ======================================  ===========================================================
-celestron  Celestron, Orion and SkyWatcher mounts  Through the hand controller (NexStar protocol); from pypogs
-ptgrey     FLIR (Point Grey) cameras               Needs the Spinnaker SDK; from pypogs
-ni_daq     National Instruments DAQ receiver       Needs NI-DAQmx; from pypogs
-indi       INDI cameras and mounts                 Mounts need signed axis-rate control
-sim        Simulated mount and cameras             For testing, see ARCHITECTURE.md
-=========  ======================================  ===========================================================
+Simulation
+----------
 
-Testing on real hardware is still in progress.
+OpenPOGS can track a whole pass, from open loop to fine closed loop, without a telescope or a clear night. Simulated
+cameras draw the satellite and the real star field where the mount points, with motion blur, noise and deliberate
+errors, and the simulator reports the true tracking error, which no camera can measure on the sky. The simulated
+cameras also work with a real mount, to rehearse a pass indoors with the hardware.
 
-Installation
+.. image:: docs/media/sim-pass-indi-kstars.gif
+   :alt: The OpenPOGS GUI tracking a simulated pass through an INDI mount simulator, with KStars showing the mount.
+   :width: 100%
+
+*OpenPOGS tracking a simulated pass through an INDI mount simulator, with KStars following the same mount as a
+second INDI client.*
+
+Applications
 ------------
 
-::
+Optical space-to-ground links
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Laser communication and quantum key distribution (QKD) downlinks need a ground telescope that acquires a fast-moving
+satellite and holds it to a few arcseconds, which is what pypogs was built for at ESA. With OpenPOGS a team can
+rehearse the whole sequence (alignment, acquisition, coarse and fine tracking) on any sunlit satellite with
+off-the-shelf equipment, or on the simulator, before a link campaign.
+
+Space surveillance (SST and SDA)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Optical observations of satellites and debris feed space surveillance and tracking (SST) and space domain awareness
+(SDA). OpenPOGS brings closed-loop tracking to small telescopes: the target stays centred in a narrow field for
+minutes, instead of drifting away from its TLE prediction. This lets observatories, astronomers and citizen
+scientists image and monitor satellites and debris, record their light curves, and collect data to check them
+against their predicted orbits.
+
+Quick start
+-----------
+
+OpenPOGS is tested on Python 3.14 on Linux. Track a simulated pass, without any hardware::
 
     git clone https://github.com/qrbit-labs/openpogs.git
     cd openpogs
+    python -m venv .venv && source .venv/bin/activate
     pip install -r requirements.txt
+    python examples/sim_pass.py
 
-Hardware drivers need their own packages (for example the Spinnaker SDK, or an INDI server with the device's
-driver). Then start the GUI::
+and click *Start Tracking* in the GUI within a minute, before the simulated pass begins. The Python package is
+``openpogs``; pypogs scripts work after changing their imports from ``pypogs`` to ``openpogs`` (the changelog lists
+the few other differences).
 
-    cd examples
-    python run_pypogsGUI.py
+Documentation
+-------------
 
-To try it without hardware, track a simulated satellite pass in the GUI (then click *Start Tracking*)::
+For the GUI, alignment, tracking and optics, which OpenPOGS keeps from pypogs, see pypogs' documentation:
 
-    python sim_pass.py
+- `pypogs documentation <https://pypogs.readthedocs.io/en/latest/>`_: how pypogs works.
+  `Using the GUI <https://pypogs.readthedocs.io/en/latest/gui_instructions.html>`_ walks through hardware setup,
+  alignment, targets and tracking.
+  `Building the focal plane assembly <https://pypogs.readthedocs.io/en/latest/fpa_build.html>`_ covers the optics.
+- pypogs' paper (see `Based on pypogs`_) describes the system and its control loop.
 
-``indi_GUI.py`` starts the GUI with INDI devices, and ``sim_pass.py --indi-mount`` tracks the simulated pass
-with an INDI mount (the installation guide shows how to try both with INDI's simulators).
-``satellite_pass.py --tle FILE`` is ``sim_pass.py`` with the next pass of a real satellite.
-``setupCLI_runGUI.py`` shows how to configure the hardware in code first.
+What is specific to OpenPOGS is documented here:
 
-The ``docs/`` folder has the full documentation: installation (including hardware drivers), the GUI guide, building
-the Focal Plane Assembly, and the API reference. The GUI and Focal Plane Assembly guides come from pypogs.
+- `Installation <https://github.com/qrbit-labs/openpogs/blob/main/docs/installation.rst>`__: Python, hardware
+  drivers, INDI, and trying INDI and real satellites without hardware.
+- `Supported hardware <https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`__: devices, tested
+  cameras and mounts, and adding a mount.
+- `ARCHITECTURE.md <https://github.com/qrbit-labs/openpogs/blob/main/ARCHITECTURE.md>`__: the design, the hardware
+  abstraction layer, the simulator, INDI and the tests.
+- `CHANGELOG.md <https://github.com/qrbit-labs/openpogs/blob/main/CHANGELOG.md>`__: every change from pypogs,
+  including what may need changing in existing scripts.
+- `EXPERIMENTS.md <https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__: the simulator results and
+  the latest field test.
 
-Testing
--------
+Tests and verification
+----------------------
 
-Run the unit tests (about a minute and a half, no hardware needed)::
+OpenPOGS changes pypogs' hardware layer under a tracking loop that has to keep working, so every change is checked:
+
+- **Unit tests** of the mount and camera drivers against fake hardware: a NexStar hand controller, a FLIR camera,
+  an INDI server.
+- **Equivalence tests** that run the same scenarios through the original pypogs code and the new drivers, and compare
+  every command sent, every result and every exception.
+- **End-to-end runs** of a simulated pass with deliberate errors, checked against the true pointing error, also
+  through INDI.
+- **CI** on every pull request: the linter and the unit tests.
+
+Run the unit tests (about a minute and a half, no hardware needed) with::
 
     python -m unittest discover -s tests -t .
 
-Check the code for bugs with `ruff <https://docs.astral.sh/ruff/>`__ (settings in ``ruff.toml``)::
+The *Testing* section of ARCHITECTURE.md describes every test, including the end-to-end runs. Bugs, questions and
+hardware requests: `open an issue <https://github.com/qrbit-labs/openpogs/issues>`_. Contributions are welcome: see
+`CONTRIBUTING.md <https://github.com/qrbit-labs/openpogs/blob/main/CONTRIBUTING.md>`__.
 
-    ruff check .
+License
+-------
 
-GitHub Actions runs both on every pull request (``.github/workflows/ci.yml``).
-
-Track a simulated satellite pass end to end, from open loop to fine tracking (about a minute)::
-
-    python tests/regression/closed_loop_sim.py
-
-The *Testing* and *Simulator* sections of
-`ARCHITECTURE.md <https://github.com/qrbit-labs/openpogs/blob/main/ARCHITECTURE.md>`__ describe every test and the
-expected results; its *INDI* section explains how to run the INDI tests against INDI's own simulators and the
-SatTrack Mount Simulator.
+Copyright 2026 QRBIT. OpenPOGS is released under the
+`Apache License 2.0 <https://github.com/qrbit-labs/openpogs/blob/main/LICENSE>`_, like pypogs;
+`NOTICE.txt <https://github.com/qrbit-labs/openpogs/blob/main/NOTICE.txt>`_ gives the notices of the code it
+includes. Its author is Nikolaos Karampitsos (QRBIT).
 
 Based on pypogs
 ---------------
 
-OpenPOGS started from ESA's pypogs (``master`` at commit ``a0340bf``, March 2022). pypogs was written by the European
-Space Agency and released under the Apache License 2.0; see
-`NOTICE.txt <https://github.com/qrbit-labs/openpogs/blob/main/NOTICE.txt>`_ for the license, and the
-headers of the original source files for their copyright notices. OpenPOGS is not affiliated with or endorsed by
-ESA.
+OpenPOGS started from ESA's pypogs (``master`` at commit ``a0340bf``, March 2022). pypogs was written by the
+European Space Agency and released under the Apache License 2.0; the headers of the original source files keep its
+copyright notices. OpenPOGS is not affiliated with or endorsed by ESA.
 
-pypogs was described at IEEE ICSOS 2019 (`paper <https://ieeexplore.ieee.org/abstract/document/8978992>`_,
-preprint in ``article_preprint.pdf``). If OpenPOGS is useful in your work, please cite it:
+pypogs was described at IEEE ICSOS 2019 (`paper <https://ieeexplore.ieee.org/abstract/document/8978992>`_, preprint
+in ``article_preprint.pdf``). If OpenPOGS is useful in your work, please cite pypogs' paper:
 
 G. M. Pettersson, J. Perdigues, and Z. Sodnik, "Unmodified Portable Telescope for Space-to-Ground Optical Links,"
 in *Proc. IEEE International Conference on Space Optical Systems and Applications (ICSOS)*, 2019.

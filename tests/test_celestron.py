@@ -4,8 +4,8 @@ import unittest
 from unittest import mock
 import logging
 
-from pypogs import Mount
-from pypogs.hardware.celestron import CelestronMount
+from openpogs import Mount
+from openpogs.hardware.celestron import CelestronMount
 from .fake_nexstar import FakeNexStar, fake_comports
 
 logging.disable(logging.INFO)  # Keep test output readable
