@@ -14,8 +14,8 @@ master_doc = 'index'
 # -- Project information -----------------------------------------------------
 
 project = 'OpenPOGS'
-copyright = '2019 the European Space Agency'
-author = 'Gustav Pettersson @ ESA'
+copyright = '2026 QRBIT; pypogs: 2019 the European Space Agency'
+author = 'Nikolaos Karampitsos (QRBIT)'
 
 # The full version, including alpha/beta/rc tags
 release = ''  # No release yet, see CHANGELOG.md

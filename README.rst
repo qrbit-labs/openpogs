@@ -129,16 +129,17 @@ hardware requests: `open an issue <https://github.com/qrbit-labs/openpogs/issues
 License
 -------
 
-OpenPOGS is released under the `Apache License 2.0 <https://github.com/qrbit-labs/openpogs/blob/main/LICENSE>`_,
-like pypogs.
+Copyright 2026 QRBIT. OpenPOGS is released under the
+`Apache License 2.0 <https://github.com/qrbit-labs/openpogs/blob/main/LICENSE>`_, like pypogs;
+`NOTICE.txt <https://github.com/qrbit-labs/openpogs/blob/main/NOTICE.txt>`_ gives the notices of the code it
+includes. Its author is Nikolaos Karampitsos (QRBIT).
 
 Based on pypogs
 ---------------
 
-OpenPOGS started from ESA's pypogs (``master`` at commit ``a0340bf``, March 2022). pypogs was written by the European
-Space Agency and released under the Apache License 2.0; see
-`NOTICE.txt <https://github.com/qrbit-labs/openpogs/blob/main/NOTICE.txt>`_ for the license, and the headers of the
-original source files for their copyright notices. OpenPOGS is not affiliated with or endorsed by ESA.
+OpenPOGS started from ESA's pypogs (``master`` at commit ``a0340bf``, March 2022). pypogs was written by the
+European Space Agency and released under the Apache License 2.0; the headers of the original source files keep its
+copyright notices. OpenPOGS is not affiliated with or endorsed by ESA.
 
 pypogs was described at IEEE ICSOS 2019 (`paper <https://ieeexplore.ieee.org/abstract/document/8978992>`_, preprint
 in ``article_preprint.pdf``). If OpenPOGS is useful in your work, please cite pypogs' paper:

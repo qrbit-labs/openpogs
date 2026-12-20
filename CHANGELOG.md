@@ -87,7 +87,9 @@ Check your scripts for these differences:
   rates compare), ARCHITECTURE.md (a developer guide), and EXPERIMENTS.md (the simulator results and the latest
   field test), with a timelapse and plots in `docs/media/`. ([#1], [#8], [#9], [#17])
 - CONTRIBUTING.md, with issue forms for bug reports and hardware reports. ([#17])
-- `LICENSE`: the Apache License 2.0, the license of pypogs, which OpenPOGS keeps. ([#17])
+- `LICENSE`: the Apache License 2.0, the license of pypogs, which OpenPOGS keeps. `NOTICE.txt` gives the copyright
+  (QRBIT) and the notices of pypogs, tetra3 and Tetra; it held a copy of the license before. `AUTHORS` names the
+  author. ([#17])
 
 ### Changed
 

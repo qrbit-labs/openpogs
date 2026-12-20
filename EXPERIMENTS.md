@@ -1,6 +1,6 @@
 # Closed-loop satellite tracking with an 8-inch commercial telescope: first results of OpenPOGS
 
-*December 2026. Results of OpenPOGS before its first release (0.1.0).*
+*Nikolaos Karampitsos, QRBIT. December 2026. Results of OpenPOGS before its first release (0.1.0).*
 
 ## Abstract
 
