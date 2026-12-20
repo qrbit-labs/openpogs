@@ -14,11 +14,9 @@ that makes further development easier.
          of the fine camera while the stars streak past.
    :width: 100%
 
-*SL-14 rocket body (NORAD 20262), 2026-12-16, tracked with an 8-inch Celestron CPC 800 and two ZWO cameras, all
-driven through INDI drivers (the Celestron GPS driver with our axis-rate custom tracking mode, and the ZWO camera
-driver); 5× speed. Left: coarse camera (1.8° field). Right: fine camera (15′ field) through the telescope. The fine
-loop held the satellite for 464 s without a break, with 3.8″ RMS on the sky once settled (16.3″ including three
-rate-reversal jumps at culmination). See* `EXPERIMENTS.md
+*SL-14 rocket body, 2026-12-16: an 8-inch Celestron CPC 800 and two ZWO cameras, all through INDI drivers; coarse
+camera left, fine camera right, 5× speed. 464 s of unbroken fine lock, 3.8″ RMS once settled (16.3″ with the
+culmination jumps). Details in* `EXPERIMENTS.md
 <https://github.com/qrbit-labs/openpogs/blob/main/EXPERIMENTS.md>`__.
 
 Interfacing through open protocols
