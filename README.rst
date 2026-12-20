@@ -1,6 +1,10 @@
 OpenPOGS
 ========
 
+.. image:: https://github.com/qrbit-labs/openpogs/actions/workflows/ci.yml/badge.svg?branch=main
+   :target: https://github.com/qrbit-labs/openpogs/actions/workflows/ci.yml
+   :alt: CI status
+
 *Closed-loop satellite tracking for portable optical ground stations, in Python.*
 
 OpenPOGS points a commercial telescope at a satellite and keeps it there. It aligns the mount, follows the satellite
