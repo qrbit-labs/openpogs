@@ -66,7 +66,9 @@ Adding hardware support
 To connect hardware devices you need to install the drivers and Python packages for each device. The models are
 listed by ``pypogs.Mount.supported_models()`` and ``pypogs.Camera.supported_models()``.
 
-Missing support for your hardware? `File an issue <https://github.com/qrbit-labs/openpogs/issues>`_.
+`Supported hardware <https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst>`_ lists the devices that
+have been tested and what a mount driver needs. Missing support for your hardware? `File an issue
+<https://github.com/qrbit-labs/openpogs/issues>`_.
 
 Mount: Celestron, Orion, or SkyWatcher
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

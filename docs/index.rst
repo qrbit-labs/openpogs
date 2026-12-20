@@ -8,6 +8,7 @@
 
    self
    installation
+   hardware
    api_docs
 
 .. toctree::

@@ -86,6 +86,8 @@ Check your scripts for these differences:
   the unit tests. (KAN-26)
 - EXPERIMENTS.md: the simulator and field results so far, written up as a short paper (setup, method, results,
   limitations). (KAN-18)
+- `docs/hardware.rst`: the supported devices, the tested INDI cameras and mounts, what an INDI mount driver needs
+  for tracking, and ASCOM Alpaca (in development). (KAN-18)
 - `docs/media/`: a timelapse of a pass tracked on the sky, its tracking-error plot, and a simulated pass shown in
   KStars, for the README. (KAN-18)
 
@@ -95,8 +97,8 @@ Check your scripts for these differences:
   serial line. (KAN-14)
 - The GUI lists the mount's `zero_altitude` setting last instead of first. (KAN-14)
 - tetra3 is patched for numpy 1.24 and later and for current scipy. Tested on Python 3.14. (KAN-13)
-- README.rst describes OpenPOGS instead of pypogs: what it adds (simulation, INDI, tests), a timelapse and the
-  results of a pass tracked on the sky, applications, quick start, supported hardware, and links to pypogs'
+- README.rst describes OpenPOGS instead of pypogs: a timelapse and the results of a pass tracked on the sky,
+  simulation, open protocols (INDI, ASCOM Alpaca next), applications, quick start, tests, and links to pypogs'
   documentation for what OpenPOGS hasn't changed, with pypogs' attribution and citation under *Based on pypogs*.
   pypogs' own performance figures are left out, as they were measured with ESA's hardware. (KAN-18)
 - The installation guide (`docs/installation.rst`) is for OpenPOGS: its repository, tetra3 included, current
