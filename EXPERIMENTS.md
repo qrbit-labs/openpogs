@@ -4,16 +4,15 @@
 
 ## Abstract
 
-OpenPOGS is a fork of ESA's pypogs [1], the software of a portable optical ground station. It adds a satellite and
-star-field simulator, INDI hardware support and a test suite. We report its verification, first on the simulator and
-then on the sky with an off-the-shelf setup: an 8-inch Celestron CPC 800 alt-azimuth telescope and two ZWO cameras,
-all driven through INDI. On the simulator, the control loop goes from deliberate 12′ errors to fine tracking within
-about 15 s, with a 5″ final true error. On the sky, over two nights near Athens, OpenPOGS took low-Earth-orbit
-satellites and rocket bodies from open loop through the coarse camera to the fine camera on 6 of 11 passes; the
-others failed on alignment, configuration, acquisition or a camera stall, as described below. The best pass, an
-SL-14 rocket body (NORAD 20262), stayed in fine closed loop for 464 s without a break. The settled error measured on
-the sky was 3.8″ RMS (median 3.0″, 95 % within 6.8″), or 16.3″ RMS including three jumps at culmination. These jumps
-come from rate reversals, and they and the mount's worm-gear periodic error are the main errors left.
+OpenPOGS is a fork of ESA's pypogs [1], the software of a portable optical ground station. It interfaces with
+hardware through open protocols (INDI), adds a satellite and star-field simulator, and modernises the code with test
+coverage. We report its verification, first on the simulator and then on the sky with an off-the-shelf setup: an
+8-inch Celestron CPC 800 alt-azimuth telescope and two ZWO cameras, all driven through INDI. On the simulator, the
+control loop goes from deliberate 12′ errors to fine tracking within about 15 s, with a 5″ final true error. On the
+sky, over two nights near Athens, OpenPOGS took low-Earth-orbit satellites and rocket bodies from open loop through
+the coarse camera to the fine camera on 6 of 11 passes. The best pass, an SL-14 rocket body (NORAD 20262), stayed in
+fine closed loop for 464 s without a break, with a settled error on the sky of 3.8″ RMS (median 3.0″, 95 % within
+6.8″), or 16.3″ RMS including three jumps at culmination.
 
 ## 1. Introduction
 
@@ -22,10 +21,13 @@ optical links. It acquires a satellite in open loop from its TLE, then closes th
 (CCL) and a narrow-field fine camera (FCL). The control loop sends angular rates to the mount at about 5 Hz. pypogs
 supported one mount protocol and one camera family, and had no way to test the control loop without hardware.
 
-OpenPOGS keeps pypogs' tracking and adds three things: hardware drivers behind common interfaces, with INDI as the
-main route to cameras and mounts; a simulator of the mount, cameras and sky; and tests that compare the new code with
-the original. This note records how the result was verified: first on the simulator, then in an indoor rehearsal
-with the real mount, then on the sky.
+Closed-loop tracking with commodity hardware lets teams rehearse optical space-to-ground links, and brings
+narrow-field observation of satellites and debris, for space surveillance and tracking (SST) and space domain
+awareness (SDA), within reach of small observatories and citizen scientists. OpenPOGS keeps pypogs' tracking and
+adds three things: interfaces to hardware through open protocols, starting with INDI; a simulator of the mount,
+cameras and sky; and a modernised code base with tests, including tests that compare the new code with the original.
+This note records how the result was verified: first on the simulator, then in an indoor rehearsal with the real
+mount, then on the sky.
 
 ## 2. Setup
 
@@ -38,12 +40,12 @@ with the real mount, then on the sky.
 | Software | OpenPOGS (`main`, December 2026) and INDI 2.2 on a Linux laptop; control loop at 5 Hz |
 | Site | Suburban site near Athens, Greece |
 
-The field runs used OpenPOGS' `System` and GUI through a small field script. Besides the hardware settings, the
-script adds two things OpenPOGS doesn't have yet. The first is a two-object pointing model: the hand controller's
-alt/az after its own alignment was off by about 2°, so the model was fitted on two objects (Saturn and Vega on
-2026-12-16, with residuals of 2.7′ and 1.7′). The second is the camera rotations and the coarse camera's goal (where
-the fine camera points in the coarse image), measured on a bright star. Star alignment by plate solving was not
-used, because pypogs' tetra3 database doesn't cover a 1.8° field.
+The field runs used OpenPOGS' `System` and GUI through a small field script, not part of this release. Besides the
+hardware settings, the script adds two things OpenPOGS doesn't have yet. The first is a two-object pointing model:
+the hand controller's alt/az after its own alignment was off by about 2°, so the model was fitted on two objects
+(Saturn and Vega on 2026-12-16, with residuals of 2.7′ and 1.7′). The second is the camera rotations and the coarse
+camera's goal (where the fine camera points in the coarse image), measured on a bright star. Star alignment by plate
+solving was not used, because pypogs' tetra3 database doesn't cover a 1.8° field.
 
 ## 3. Method
 
