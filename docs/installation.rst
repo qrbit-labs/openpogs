@@ -188,7 +188,7 @@ camera and a mount. On Ubuntu, starting in the folder that contains ``openpogs``
 
    The first runs the INDI tests, including those against INDI's own simulators and the SatTrack Mount Simulator;
    the second tracks a simulated satellite pass through indiserver and the SatTrack Mount Simulator (about a
-   minute). The *INDI* section of ``ARCHITECTURE.md`` describes the simulators and the results.
+   minute). The *INDI* section of ``ARCHITECTURE.md`` describes the simulators.
 
 6. Optionally, watch the mount in KStars while OpenPOGS moves it. KStars connects to the same INDI server as a
    second client and shows the telescope on its sky map (tested with KStars 3.8.5 from the INDI PPA:
