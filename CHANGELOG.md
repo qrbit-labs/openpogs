@@ -8,7 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 [Semantic Versioning](https://semver.org/). Each pull request adds its changes under the next version, with a
 link to the pull request.
 
-## [0.1.0] - not released yet
+## [Unreleased]
+
+## [0.1.0] - 2026-12-20
 
 The first release of OpenPOGS: everything since the fork.
 
@@ -128,6 +130,7 @@ Check your scripts for these differences:
   `GUI`. ([#11])
 - Setting `System.tetra3` raised NameError (a typo, after the instance was already set). ([#11])
 
+[Unreleased]: https://github.com/qrbit-labs/openpogs/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/qrbit-labs/openpogs/releases/tag/v0.1.0
 [#1]: https://github.com/qrbit-labs/openpogs/pull/1
 [#2]: https://github.com/qrbit-labs/openpogs/pull/2
