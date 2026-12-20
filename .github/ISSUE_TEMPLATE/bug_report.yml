@@ -1,0 +1,44 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: A script, the GUI steps, or the command you ran. Say if it happens on the simulator too.
+    validations:
+      required: true
+  - type: dropdown
+    id: devices
+    attributes:
+      label: Devices
+      multiple: true
+      options:
+        - Simulator (model sim)
+        - INDI (model indi)
+        - Native driver (celestron, ptgrey, ni_daq)
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OpenPOGS commit, operating system, Python version, and the INDI version and drivers if used.
+      placeholder: |
+        OpenPOGS: main at abc1234
+        Ubuntu 26.04, Python 3.14
+        INDI 2.2.6, indi_celestron_gps, indi_asi_ccd
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant part of the debug log (in the package's debug folder), and any traceback.
+      render: text

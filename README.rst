@@ -123,7 +123,8 @@ Run the unit tests (about a minute and a half, no hardware needed) with::
     python -m unittest discover -s tests -t .
 
 The *Testing* section of ARCHITECTURE.md describes every test, including the end-to-end runs. Bugs, questions and
-hardware requests: `open an issue <https://github.com/qrbit-labs/openpogs/issues>`_.
+hardware requests: `open an issue <https://github.com/qrbit-labs/openpogs/issues>`_. Contributions are welcome: see
+`CONTRIBUTING.md <https://github.com/qrbit-labs/openpogs/blob/main/CONTRIBUTING.md>`__.
 
 License
 -------

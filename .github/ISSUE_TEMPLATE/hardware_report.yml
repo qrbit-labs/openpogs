@@ -1,0 +1,63 @@
+name: Hardware report or support request
+description: How OpenPOGS works with your mount or camera, or a request to support it.
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports from new hardware help everyone, including "it didn't work". [Supported hardware](https://github.com/qrbit-labs/openpogs/blob/main/docs/hardware.rst) lists what has been tested and what a mount driver needs.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Device
+      options:
+        - Mount
+        - Camera
+        - Mount and camera
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Make and model
+      placeholder: e.g. Celestron CPC 800, hand controller firmware 5.x; ZWO ASI662MC
+    validations:
+      required: true
+  - type: dropdown
+    id: mount-type
+    attributes:
+      label: Mount type
+      options:
+        - Alt-azimuth
+        - Equatorial
+        - Not a mount
+  - type: input
+    id: driver
+    attributes:
+      label: Driver and version
+      description: The INDI driver (and INDI version), or the OpenPOGS model you used.
+      placeholder: e.g. indi_lx200_OnStep, INDI 2.2.6
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works
+        - Works partly
+        - Doesn't work
+        - Not tried yet (support request)
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What you tried and what happened
+      description: For mounts, whether the driver accepted custom tracking rates and how fast; for cameras, the frame rate you got. Tracking results (RMS error, time in fine tracking) are welcome.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant part of OpenPOGS' debug log and of the INDI server or driver log.
+      render: text
