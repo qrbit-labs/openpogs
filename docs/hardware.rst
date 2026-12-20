@@ -88,8 +88,8 @@ INDI telescope simulator             Alt-azimuth mode: azimuth only, no    No: u
 INDI drivers refuse to reverse a rate while tracking. OpenPOGS then switches tracking off, sets the rate and switches
 it on again, which stops the mount for a moment (about 0.3 s on the CPC 800).
 
-Only alt-azimuth mounts have been tested. Equatorial mounts (on a wedge or a German mount) need pypogs' alignment
-checked with a tilted mount frame first.
+Only alt-azimuth mounts have been tested. Equatorial mounts (on a wedge or a German mount) need the alignment
+checked with a tilted mount frame first (`roadmap issue <https://github.com/qrbit-labs/openpogs/issues/20>`__).
 
 **Adding a mount.** Add the same axis-rate mode to the mount's INDI driver: the Celestron pull request above is an
 example. Or write an OpenPOGS driver: a subclass of ``Mount`` in ``openpogs/hardware/`` (see the
