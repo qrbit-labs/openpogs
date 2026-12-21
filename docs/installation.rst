@@ -47,7 +47,7 @@ In the ``openpogs`` directory, with your environment activated, install the requ
 
     pip install -r requirements.txt
 
-Test that everything works by running the unit tests (about a minute and a half, no hardware needed)::
+Test that everything works by running the unit tests (about two and a half minutes, no hardware needed)::
 
     python -m unittest discover -s tests -t .
 

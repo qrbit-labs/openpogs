@@ -10,6 +10,22 @@ link to the pull request.
 
 ## [Unreleased]
 
+### Added
+
+- Periodic error correction (PEC) for the mount's worm error: `openpogs.pec` models it per axis as a function of the
+  mount's reported angle (period 2°, harmonics 1 and 2), fits it from a fine-closed-loop run's ControlLoopThread and
+  FineTracker logs (`python -m openpogs.pec RUN_ControlLoopThread.csv -o pec.json`), and saves and loads it as JSON.
+  `ControlLoopThread` feeds it forward in every mode when `PEC_enable` is set (off by default; model from `PEC_file`
+  or `PEC_model`, scaled by `PEC_gain`). `SimMount.periodic_error` adds a worm error to the simulated mount.
+  `tests/regression/pec_validation.py` fits field passes and predicts others. ([#16])
+
+### Changed
+
+- The ControlLoopThread log has six more columns at the end: `MOUNT_COM_ALT`, `MOUNT_COM_AZ` (the mount's reported
+  angles; `MOUNT_MNT_*` are after the alignment's Alt0/Cvd/Cnp corrections), `PEC_ERR_ALT`, `PEC_ERR_AZ` (degrees)
+  and `PEC_RATE_ALT`, `PEC_RATE_AZ` (degrees/s): the periodic error correction applied, zero when it is off.
+  `FF_ALT`/`FF_AZ` (the rate fed forward to the trackers) leave out the PEC rate. ([#16])
+
 ## [0.1.0] - 2026-12-20
 
 The first release of OpenPOGS: everything since the fork.
@@ -146,5 +162,6 @@ Check your scripts for these differences:
 [#12]: https://github.com/qrbit-labs/openpogs/pull/12
 [#14]: https://github.com/qrbit-labs/openpogs/pull/14
 [#15]: https://github.com/qrbit-labs/openpogs/pull/15
+[#16]: https://github.com/qrbit-labs/openpogs/pull/16
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17
 [#18]: https://github.com/qrbit-labs/openpogs/pull/18

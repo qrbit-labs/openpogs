@@ -126,7 +126,7 @@ OpenPOGS changes pypogs' hardware layer under a tracking loop that has to keep w
   through INDI.
 - **CI** on every pull request: the linter and the unit tests.
 
-Run the unit tests (about a minute and a half, no hardware needed) with::
+Run the unit tests (about two and a half minutes, no hardware needed) with::
 
     python -m unittest discover -s tests -t .
 
