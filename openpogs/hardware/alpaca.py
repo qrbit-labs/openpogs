@@ -119,10 +119,16 @@ class AlpacaMount(_AlpacaDevice, Mount, model='alpaca'):
         turned into axis angles taking the pier side into account.
 
     Moves:
-        move_to_alt_az(..., rate_control=False) uses the mount's own SlewToAltAzAsync if it has it.
+        move_to_alt_az(..., rate_control=False) uses the mount's own SlewToAltAzAsync if it has it. A rate-controlled
+        move sends a new rate every slew_update_period seconds.
     """
     _device_type = 'telescope'
     _driver_properties = ('rate_signs',)
+    # MoveAxis returns as soon as the server has the request, but the mount behind it may take much longer for each
+    # rate: a Celestron behind INDI's Alpaca server about 70 ms on its serial line. Without a period a slew sent
+    # thousands of MoveAxis a second, the rates queued up in the driver, and the mount went on moving at old ones.
+    # 5 Hz, as the tracking loop.
+    slew_update_period = 0.2
 
     def __init__(self, *args, **kwargs):
         self._client = None

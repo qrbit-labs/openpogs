@@ -347,6 +347,19 @@ class TestAlpacaMount(ServerTestCase):
         self.assertAlmostEqual(self.mount.get_alt_az()[1], 99.8, delta=0.01)
         self.assertFalse(mount.is_moving)
 
+    def test_slew_rate_commands_are_paced(self):
+        """A slew sends rates at 5 Hz, not as fast as the server answers: each may take the mount tens of
+        milliseconds."""
+        mount = self.make()
+        sent = []
+        send = mount._set_rate_alt_az
+        mount._set_rate_alt_az = lambda alt, azi: (sent.append(time.time()), send(alt, azi))[1]
+        t0 = time.time()
+        mount.move_to_alt_az(30.2, 101.0)
+        elapsed = time.time() - t0
+        self.assertAlmostEqual(self.mount.get_alt_az()[1], 101.0, delta=0.01)
+        self.assertLessEqual(len(sent), elapsed / mount.slew_update_period + 3)
+
     def test_mount_goto(self):
         mount = self.make()
         mount.move_to_alt_az(30.2, 100.1, block=False, rate_control=False)

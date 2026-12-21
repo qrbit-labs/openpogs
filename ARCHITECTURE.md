@@ -238,7 +238,9 @@ driver does. [docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
 - **Slews are paced.** pypogs' rate-controlled slew (`move_to_alt_az`, used by the GUI, *Start Tracking* and the
   star alignment) sends a new rate as soon as the previous one returns, which through INDI meant thousands of
   commands a second to a 9600-baud hand controller. `Mount.slew_update_period` sets the time between rate commands
-  in a slew: 0 (as in pypogs) for the native drivers, 0.2 s (5 Hz, as the tracking loop) for `IndiMount`.
+  in a slew: 0 (as in pypogs) for the native drivers, 0.2 s (5 Hz, as the tracking loop) for `IndiMount` and
+  `AlpacaMount`. Alpaca needs it as much: a Celestron behind INDI's Alpaca server takes about 70 ms for each rate,
+  and an unpaced slew queued so many in the driver that the mount kept moving at old rates.
 
 ### INDI mount simulator
 
