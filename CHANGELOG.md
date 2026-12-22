@@ -17,8 +17,9 @@ link to the pull request.
   (`openpogs.hardware.alpaca_client`, with ImageBytes, the management API and discovery). Mounts move with
   `MoveAxis`, within the rates from `AxisRates`, and must be in alt-az mode. Cameras take exposures one after
   another, download them as ImageBytes, and timestamp them mid-exposure. Rate-controlled slews send a new rate every
-  0.2 s, as for INDI mounts. Tested against ASCOM's Alpaca simulators and a Celestron CPC behind INDI's Alpaca
-  server. `examples/alpaca_GUI.py` starts the GUI with Alpaca devices. ([#13])
+  0.2 s, as for INDI mounts. Tested against ASCOM's Alpaca simulators and, on two real satellites, with a Celestron
+  CPC behind INDI's Alpaca server and the cameras over INDI; real cameras over Alpaca are not proven in closed loop
+  yet. `examples/alpaca_GUI.py` starts the GUI with Alpaca devices. ([#13])
 - `tests/alpaca_sim_server.py`, a test tool: an Alpaca server that serves the simulated mount and cameras as Alpaca
   devices, so the Alpaca path can be tried and tested without hardware. It passes ASCOM's ConformU conformance
   checks. Alpaca tests (`tests/test_alpaca.py`; against ASCOM's simulators when `ASCOM_ALPACA_SIMULATORS` is set),

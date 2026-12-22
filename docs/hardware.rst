@@ -101,8 +101,18 @@ ASCOM Alpaca
 
 `ASCOM Alpaca <https://ascom-standards.org/About/Alpaca.htm>`__ is the network protocol of the ASCOM standard.
 OpenPOGS is an Alpaca client (``model='alpaca'``): it works with devices that have Alpaca built in, and with Windows
-ASCOM drivers made available on the network by ASCOM Remote. So far it has been tested against ASCOM's own Alpaca
-simulators and the Alpaca simulator server in OpenPOGS' tests, not yet with real hardware.
+ASCOM drivers made available on the network by ASCOM Remote. Tested so far:
+
+- **Simulators**: ASCOM's own Alpaca simulators, and the Alpaca simulator server in OpenPOGS' tests.
+- **A real mount**: a Celestron CPC 800 behind INDI's Alpaca server, with `a patch for exact MoveAxis rates
+  <https://github.com/karampitsos/indi/pull/4>`__. It tracked two satellites in fine closed loop, at 7.7″ and 8.6″ RMS
+  (December 2026), with the cameras over INDI.
+- **Real cameras**: not yet usable in closed loop. ZWO cameras behind INDI's Alpaca server connected, but their images
+  came upside down (``flip_y`` corrects it) and too slowly for a stable loop. Use ``model='indi'`` for cameras on INDI.
+
+Mounts and cameras with Alpaca built in, and ASCOM Remote, have not been tested yet.
+
+What OpenPOGS needs from a device:
 
 - **Cameras**: any Alpaca camera. Images come in Alpaca's binary ImageBytes format and are timestamped mid-exposure.
 - **Mounts**: must support ``MoveAxis`` on both axes and be in alt-az mode; OpenPOGS reads the allowed rates from
