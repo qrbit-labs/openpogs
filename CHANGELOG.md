@@ -15,12 +15,12 @@ link to the pull request.
 - **Equatorial mounts over INDI (experimental)**: `IndiMount.equatorial` for drivers whose `TELESCOPE_TRACK_RATE` is a
   rate in hour angle and declination, such as OnStepX (INDI 2.2.6, up to about 0.49°/s), and
   `Alignment.set_alignment_equatorial()` for a polar aligned mount. Rate reversals go through zero, so tracking isn't
-  switched off. Tested with the real OnStep driver and an emulated mount, not yet on the sky. ([#PR])
+  switched off. Tested with the real OnStep driver and an emulated mount, not yet on the sky. ([#29])
 
 ### Fixed
 
-- `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#PR])
-- Open-loop and spiral offsets in azimuth are now also scaled correctly at negative altitudes (declinations). ([#PR])
+- `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
+- Open-loop and spiral offsets in azimuth are now also scaled correctly at negative altitudes (declinations). ([#29])
 
 ## [0.1.0] - 2026-12-20
 
@@ -160,3 +160,4 @@ Check your scripts for these differences:
 [#15]: https://github.com/qrbit-labs/openpogs/pull/15
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17
 [#18]: https://github.com/qrbit-labs/openpogs/pull/18
+[#29]: https://github.com/qrbit-labs/openpogs/pull/29
