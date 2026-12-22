@@ -525,8 +525,9 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         The two axes are hour angle ("azimuth", degrees, positive west) and declination ("altitude"). For drivers whose
         TELESCOPE_TRACK_RATE is a rate in hour angle and declination, as OnStepX's (15.04 arcsec/s in RA follows the
         stars, 0 stands still). The position is read from EQUATORIAL_EOD_COORD. Use it with
-        System.alignment.set_alignment_equatorial(), and set max_rate to what the mount can do: INDI's OnStep driver
-        refuses rates further than 1800 arcsec/s from sidereal, so at most 0.49 deg/s.
+        System.alignment.set_alignment_equatorial(), and set max_rate to what the mount can do. For OnStepX use at most
+        0.16 deg/s: at 0.2 deg/s and above, an axis (firmware 10.29a) kept moving the wrong way after a reversal. INDI's
+        OnStep driver itself accepts rates up to 1800 arcsec/s from sidereal (0.49 deg/s).
 
     Rate limit:
         From the TELESCOPE_TRACK_RATE limits (often 16384 arcsec/s, about 4.55 deg/s).

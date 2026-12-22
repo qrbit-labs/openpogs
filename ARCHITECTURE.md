@@ -14,7 +14,7 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 | `openpogs/sim/` | Sky and camera simulation, see [Simulator](#simulator) |
 | `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
-| `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` (start the GUI with INDI devices) |
+| `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` and `alpaca_GUI.py` (start the GUI with INDI or Alpaca devices) |
 | `tests/` | Unit tests, comparisons with the original pypogs code, and end-to-end scripts in `tests/regression/`, see [Testing](#testing) |
 | `docs/` | Sphinx documentation: installation, supported hardware and API reference. `docs/media/` holds the README's images |
 
@@ -50,7 +50,7 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 ## Hardware abstraction layer
 
 pypogs' `hardware.py` is split into a package, so that each device can use a different backend (native driver,
-INDI, and later Alpaca) without the tracking code knowing which.
+INDI, Alpaca) without the tracking code knowing which.
 
 | File | Contents |
 |---|---|
@@ -60,6 +60,7 @@ INDI, and later Alpaca) without the tracking code knowing which.
 | `openpogs/hardware/receiver.py` | `Receiver`, unchanged from pypogs (optional photodetector) |
 | `openpogs/hardware/simulated.py` | `SimMount` and `SimCamera`, model `sim` (see [Simulator](#simulator)) |
 | `openpogs/hardware/indi.py`, `indi_client.py` | `IndiCamera` and `IndiMount`, model `indi`, and a small INDI client (see [INDI](#indi)) |
+| `openpogs/hardware/alpaca.py`, `alpaca_client.py` | `AlpacaCamera` and `AlpacaMount`, model `alpaca`, and a small Alpaca client (see [Alpaca](#alpaca)) |
 
 ### What the rest of the code uses from the devices
 
@@ -239,13 +240,16 @@ driver does. [docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
   (`TRACK_RATE_RA`: 15.04″/s follows the stars, 0 stands still) and declination. These are the axes of the tilted
   gimbal, so the rates pass unchanged and the position is hour angle (from RA and sidereal time) and declination. The
   firmware handles the pier side, but stops at its meridian limits, and the camera image turns by 180° on the other
-  side. Reversals are sent through zero, which INDI accepts while tracking. Set `max_rate` to at most 0.49°/s for
-  OnStepX: its INDI driver refuses rates over 1800″/s from sidereal.
+  side. Reversals are sent through zero, which INDI accepts while tracking. Set `max_rate` to at most 0.16°/s for
+  OnStepX. Its INDI driver accepts up to 1800″/s from sidereal (0.49°/s), but at 0.2°/s and above an axis kept moving
+  the wrong way after a reversal (firmware 10.29a; above 40× sidereal, 0.167°/s, it steps the motors differently).
 - **Rate limit** from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
 - **Slews are paced.** pypogs' rate-controlled slew (`move_to_alt_az`, used by the GUI, *Start Tracking* and the
   star alignment) sends a new rate as soon as the previous one returns, which through INDI meant thousands of
   commands a second to a 9600-baud hand controller. `Mount.slew_update_period` sets the time between rate commands
-  in a slew: 0 (as in pypogs) for the native drivers, 0.2 s (5 Hz, as the tracking loop) for `IndiMount`.
+  in a slew: 0 (as in pypogs) for the native drivers, 0.2 s (5 Hz, as the tracking loop) for `IndiMount` and
+  `AlpacaMount`. Alpaca needs it as much: a Celestron behind INDI's Alpaca server takes about 70 ms for each rate,
+  and an unpaced slew queued so many in the driver that the mount kept moving at old rates.
 
 ### INDI mount simulator
 
@@ -267,18 +271,86 @@ without hardware* walks through the whole setup.
     python -m unittest tests.test_indi.TestSatTrackSimulator     # in openpogs
     python tests/regression/closed_loop_sim.py --mount indi-server [--acceleration 2 --rate-delay 50]
 
+## Alpaca
+
+ASCOM Alpaca is ASCOM's network protocol: HTTP requests to `/api/v1/{device type}/{number}/{member}`, answered with
+JSON. OpenPOGS is an Alpaca **client**; the servers belong to the hardware (devices with Alpaca built in, Windows
+ASCOM drivers through ASCOM Remote, simulators). The identity is `'[device@]host[:port]'`: the device number or name
+on the server (default 0) and the server (default port 11111), e.g. `'0@192.168.1.20:11111'`.
+
+**Client.** `openpogs/hardware/alpaca_client.py` uses the standard library (`http.client`) and numpy. ASCOM's Python
+library, `alpyca`, was considered but not used: one lock is held for every request of every device, image downloads
+included and without a timeout, so a mount command from the control loop waits while a camera downloads an image
+(measured: up to 17 ms on one computer, and about a third of a second for a 4 MB frame at 100 Mbit/s); it also returns
+images as nested lists and needs five more packages. This client keeps one connection open per device (keep-alive,
+Nagle's algorithm off), so a request costs one round trip (0.2–0.6 ms on the same computer). Errors come back as
+`AlpacaError` with the Alpaca error number, or the HTTP status for refused requests. It also reads the management API
+(`find_device()` finds a device by name) and finds servers on the network (`discover()`, UDP broadcast). Protocol
+details that matter: PUT parameter names must have exactly the API's case (`Axis`, `Rate`), GET parameter names any
+case; a refused request is HTTP 400 with a plain-text body, while a device error is HTTP 200 with `ErrorNumber` set.
+
+**Mounts (`AlpacaMount`)** move with `MoveAxis`: `set_rate_alt_az(alt, azi)` sends `MoveAxis(1, alt)` and
+`MoveAxis(0, azi)` in °/s. MoveAxis rates are absolute (tracking is suspended on an axis while it moves), so tracking
+is switched off when connecting, and a parked mount is unparked.
+
+- The mount must report `CanMoveAxis` for both axes and be in **alt-az mode**. Equatorial mounts are refused for now:
+  the driver would have to turn RA/Dec into axis angles, taking the pier side into account.
+- **Rate limits** come from `AxisRates`, a list of allowed ranges per axis. `rate_limit` is where the ranges stop
+  being continuous from the slowest (ASCOM's simulator reports 0–6.67 and 10–20°/s, so 6.67°/s). A rate between
+  ranges is moved to the nearest allowed one, or to 0.
+- **Position**: `Altitude` and `Azimuth`, one request each, both moved on to the same moment with the commanded
+  rates. Alpaca has no raw axis angles, so these come after the mount's own pointing model: they are the axis angles
+  OpenPOGS' alignment expects only if the mount applies no model of its own (at most a sync).
+- **Direction**: ASCOM leaves the direction of a positive `MoveAxis` rate undefined. `rate_signs` reverses an axis
+  if needed; `tests/regression/alpaca_check.py --move` measures it.
+- The mount's own goto (`move_to_alt_az(..., rate_control=False)`) uses `SlewToAltAzAsync`. Interface version 4
+  devices are connected with `Connect()`, older ones by setting `Connected`. Communication errors raise
+  AssertionError, as for the other mounts.
+
+**Cameras (`AlpacaCamera`)** take one exposure after another: `StartExposure`, `ImageReady` checked every 5 ms after
+the exposure time, then the image in **ImageBytes**, Alpaca's binary format (a 44-byte header, then the `[x][y]`
+array, turned into rows here), or JSON from devices without it.
+
+- **Timestamps** are mid-exposure: the start plus half of `LastExposureDuration`. The start is the camera's
+  `LastExposureStartTime` if it has fractions of a second and agrees with this computer's clock to 2 s, otherwise the
+  time `StartExposure` was sent. In a simulation, the `clock` attribute puts local times on the simulation clock.
+- Centred region of interest (in binned pixels), binning that keeps the sensor area, gain, colour planes summed, raw
+  Bayer images optionally binned 2×2 (`bayer_bin`), and a `frame_rate` cap. A camera that reports an error
+  (`CameraState` 5) is retried, as is a failed request.
+
+**Alpaca simulator server**, a test tool. `tests/alpaca_sim_server.py` stands in for Alpaca hardware, as the
+SatTrack Mount Simulator does for INDI; it is not part of the `openpogs` package. It serves an OpenPOGS `Mount` as a
+telescope (`ITelescopeV4`, alt-az, `MoveAxis`, `SlewToAltAzAsync`, RA/Dec of date) and cameras (`ICameraV4`) whose
+exposures are drawn by a `SimCamera` for the exact exposure time on the simulation clock, with the management API,
+discovery, and ImageBytes or JSON images. The tests run it in the same process; `python tests/alpaca_sim_server.py
+[--tle FILE]` serves the simulated mount (telescope 0) and coarse and fine cameras (camera 0 and 1) on port 11111.
+ASCOM's conformance checker ConformU 4.5.0 passes the telescope and the camera with no errors or warnings in its
+conformance checks.
+
+**Checked against ASCOM's Alpaca simulators** (v0.5.0, the cross-platform "OmniSim", on Linux without a display;
+`tests/ascom_simulators.py` switches its telescope from German equatorial to alt-az): rates commanded at ±1°/s were
+measured at ±0.998°/s on both axes, a position read or rate command (two requests each) takes about 2 ms, and its
+camera gives about 33 frames per second at 10 ms exposures, each image 18 ms after the exposure. Its
+`LastExposureStartTime` has whole seconds only, so the timestamps fall back to the time `StartExposure` was sent.
+
+**Closed loop.** `closed_loop_sim.py --mount alpaca` tracks the simulated pass through `AlpacaMount` and the server's
+telescope, and `--cameras alpaca` also takes both cameras' images over Alpaca. Over Alpaca, the loop reaches the fine
+camera in 15–16 s with a final true error of 4.8″, against 17.9 s and 5.1″ with the simulated devices directly.
+
 ## Testing
 
 Run all unit tests with `python -m unittest discover -s tests -t .` (about 1.5 minutes, no hardware needed). Most of
 the time is the INDI tests, two of which wait out 10 s timeouts; the mount, camera and equivalence tests take about
-5 s. The SatTrack Mount Simulator tests run only with `INDI_SATTRACK_SIM` set (about 17 s more).
+5 s, and the Alpaca tests about 15 s. The SatTrack Mount Simulator tests run only with `INDI_SATTRACK_SIM` set (about
+17 s more), and the tests against ASCOM's Alpaca simulators only with `ASCOM_ALPACA_SIMULATORS` set (about 6 s more).
 
 **CI** (`.github/workflows/ci.yml`, GitHub Actions) runs on every pull request and push to `main`: `ruff check .` and
 the unit tests on Python 3.14 with `requirements.txt`. Ruff checks only for bugs (pyflakes and syntax errors, see
 `ruff.toml`), not style, so the code from pypogs and tetra3 isn't rewritten. CI checks out the full git history,
 because the equivalence tests read the original pypogs code from it, and fails if the reference commit is missing
 rather than letting them skip. INDI isn't installed on the CI machines, so the tests against INDI's own simulators
-and the SatTrack Mount Simulator are skipped there; the fake INDI server tests run.
+and the SatTrack Mount Simulator are skipped there; the fake INDI server tests run, and so do the Alpaca tests
+(they use the Alpaca simulator server in `tests/`), except those against ASCOM's simulators.
 
 | Test | What it checks |
 |---|---|
@@ -288,7 +360,9 @@ and the SatTrack Mount Simulator are skipped there; the fake INDI server tests r
 | `tests/regression/compare_open_loop.py` | **Old vs new, whole system**: open-loop tracking of simulated satellite passes (about 1.5 minutes, run by hand) |
 | `tests/test_simulator.py` | The simulator: geometry, flux, motion blur (streak cases), noise, sky positions vs pypogs and astropy, the simulated mount and camera, and that pypogs' tracker reads the images with the right signs |
 | `tests/test_indi.py` | The INDI client and drivers against a fake INDI server (`tests/fake_indi.py`), against INDI's own simulators when installed (`indiserver`, `indi_simulator_ccd` and `indi_simulator_telescope` on the `PATH`), and `IndiMount` against the SatTrack Mount Simulator when `INDI_SATTRACK_SIM` is set |
-| `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand). `--mount indi` drives the mount through `IndiMount` and the fake INDI mount, `--mount indi-server` through indiserver and the SatTrack Mount Simulator |
+| `tests/test_alpaca.py` | The Alpaca client (ImageBytes, errors, keep-alive, management, discovery), `AlpacaMount` and `AlpacaCamera`, and the Alpaca simulator server (`tests/alpaca_sim_server.py`), run in the same process; against ASCOM's Alpaca simulators when `ASCOM_ALPACA_SIMULATORS` is set (see `tests/ascom_simulators.py`) |
+| `tests/regression/alpaca_check.py` | Checks a real Alpaca mount (capabilities, `AxisRates`, command times, measured rates and directions with `--move`) or camera (frame rate and latency), run by hand |
+| `tests/regression/closed_loop_sim.py` | **Closed loop, end to end**: a simulated pass from open loop to fine tracking with deliberate errors (about 1 minute, run by hand). `--mount indi` drives the mount through `IndiMount` and the fake INDI mount, `--mount indi-server` through indiserver and the SatTrack Mount Simulator, `--mount alpaca` through `AlpacaMount` and the Alpaca simulator server; `--cameras alpaca` takes the images over Alpaca too |
 
 **`test_pypogs_equivalence.py`** compares everything observable. For the mount, that's every byte sent, the final
 position and rates, and the result or exception of every call (connect, positions, rates, gotos, rate-controlled

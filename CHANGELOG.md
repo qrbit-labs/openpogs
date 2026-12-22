@@ -12,10 +12,26 @@ link to the pull request.
 
 ### Added
 
+- ASCOM Alpaca cameras and mounts, model `alpaca` (`AlpacaCamera`, `AlpacaMount`), with identity
+  `'[device@]host[:port]'`, through a small Alpaca client that uses only the standard library and numpy
+  (`openpogs.hardware.alpaca_client`, with ImageBytes, the management API and discovery). Mounts move with
+  `MoveAxis`, within the rates from `AxisRates`, and must be in alt-az mode. Cameras take exposures one after
+  another, download them as ImageBytes, and timestamp them mid-exposure. Rate-controlled slews send a new rate every
+  0.2 s, as for INDI mounts. Tested against ASCOM's Alpaca simulators and, on two real satellites, with a Celestron
+  CPC behind INDI's Alpaca server and the cameras over INDI; real cameras over Alpaca are not proven in closed loop
+  yet. `examples/alpaca_GUI.py` starts the GUI with Alpaca devices. ([#13])
+- `tests/alpaca_sim_server.py`, a test tool: an Alpaca server that serves the simulated mount and cameras as Alpaca
+  devices, so the Alpaca path can be tried and tested without hardware. It passes ASCOM's ConformU conformance
+  checks. Alpaca tests (`tests/test_alpaca.py`; against ASCOM's simulators when `ASCOM_ALPACA_SIMULATORS` is set),
+  `closed_loop_sim.py --mount alpaca --cameras alpaca`, and `tests/regression/alpaca_check.py` to check a real Alpaca
+  mount or camera. ([#13])
 - **Equatorial mounts over INDI (experimental)**: `IndiMount.equatorial` for drivers whose `TELESCOPE_TRACK_RATE` is a
-  rate in hour angle and declination, such as OnStepX (INDI 2.2.6, up to about 0.49°/s), and
-  `Alignment.set_alignment_equatorial()` for a polar aligned mount. Rate reversals go through zero, so tracking isn't
-  switched off. Tested with the real OnStep driver and an emulated mount, not yet on the sky. ([#29])
+  rate in hour angle and declination, such as OnStepX (INDI 2.2.6), and `Alignment.set_alignment_equatorial()` for a
+  polar aligned mount. Rate reversals go through zero, so tracking isn't switched off. Tested on the sky with an EQ-3
+  on OnStepX 10.29a: a star was held in coarse closed loop for 5 minutes, with a median error of 4″ in right ascension
+  and 86″ in declination, where the mount has about 0.45° of backlash. Not yet tested on a satellite. Keep `max_rate`
+  at 0.16°/s with OnStepX: at 0.2°/s and above, an axis of that mount kept moving the wrong way after a reversal.
+  ([#29])
 
 ### Fixed
 
@@ -158,6 +174,7 @@ Check your scripts for these differences:
 [#10]: https://github.com/qrbit-labs/openpogs/pull/10
 [#11]: https://github.com/qrbit-labs/openpogs/pull/11
 [#12]: https://github.com/qrbit-labs/openpogs/pull/12
+[#13]: https://github.com/qrbit-labs/openpogs/pull/13
 [#14]: https://github.com/qrbit-labs/openpogs/pull/14
 [#15]: https://github.com/qrbit-labs/openpogs/pull/15
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17

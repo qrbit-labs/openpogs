@@ -9,6 +9,7 @@ OpenPOGS drives each device through a driver chosen by its ``model``. How to ins
 Model      Devices                                 Notes
 =========  ======================================  ============================================================
 indi       INDI cameras and mounts                 See `INDI`_ below
+alpaca     ASCOM Alpaca cameras and mounts         See `ASCOM Alpaca`_ below
 sim        Simulated mount and cameras             For development and rehearsal, no hardware needed
 celestron  Celestron, Orion and SkyWatcher mounts  Directly through the hand controller (NexStar protocol); from
                                                    pypogs
@@ -70,8 +71,9 @@ Other INDI drivers with custom rates, from their source (INDI 2.2.6 and indi-3rd
 Driver                               Custom rates                          With OpenPOGS
 ===================================  ====================================  ===========================================
 OnStepX                              RA/Dec offsets from sidereal          Experimental: ``mount.equatorial = True``
-                                     tracking, up to about 0.5°/s (INDI    and ``set_alignment_equatorial()``, for
-                                     2.2.6)                                passes slower than about 0.5°/s
+                                     tracking, up to about 0.5°/s (INDI    and ``set_alignment_equatorial()``. Keep
+                                     2.2.6)                                ``max_rate`` at 0.16°/s: above it, firmware
+                                                                           10.29a can run the wrong way on reversals
 Celestron AUX                        Signed azimuth and altitude motor     On alt-azimuth mounts the driver's own
                                      rates, up to 4.55°/s                  tracking overrides them; equatorial setups
                                                                            only. Not tested
@@ -88,18 +90,39 @@ INDI telescope simulator             Alt-azimuth mode: azimuth only, no    No: u
 INDI drivers refuse to reverse a rate while tracking. OpenPOGS then switches tracking off, sets the rate and switches
 it on again, which stops the mount for a moment (about 0.3 s on the CPC 800).
 
-Only alt-azimuth mounts have been tested on the sky. Support for equatorial mounts is experimental (`roadmap issue <https://github.com/qrbit-labs/openpogs/issues/20>`__).
+Only alt-azimuth mounts have tracked satellites. Support for equatorial mounts is experimental: an EQ-3 on OnStepX has
+followed a star in closed loop, but not yet a satellite (`roadmap issue <https://github.com/qrbit-labs/openpogs/issues/20>`__).
 
 **Adding a mount.** Add the same axis-rate mode to the mount's INDI driver: the Celestron pull request above is an
 example. Or write an OpenPOGS driver: a subclass of ``Mount`` in ``openpogs/hardware/`` (see the
 *Hardware abstraction layer* section of ``ARCHITECTURE.md``).
 
-ASCOM Alpaca (on the roadmap)
------------------------------
+ASCOM Alpaca
+------------
 
-`ASCOM Alpaca <https://ascom-standards.org/About/Alpaca.htm>`_ is the network protocol of the ASCOM standard. Support
-for it is on the roadmap: it would bring Alpaca mounts and cameras and, through ASCOM Remote, the Windows ASCOM
-drivers.
+`ASCOM Alpaca <https://ascom-standards.org/About/Alpaca.htm>`__ is the network protocol of the ASCOM standard.
+OpenPOGS is an Alpaca client (``model='alpaca'``): it works with devices that have Alpaca built in, and with Windows
+ASCOM drivers made available on the network by ASCOM Remote. Tested so far:
+
+- **Simulators**: ASCOM's own Alpaca simulators, and the Alpaca simulator server in OpenPOGS' tests.
+- **A real mount**: a Celestron CPC 800 behind INDI's Alpaca server, with `a patch for exact MoveAxis rates
+  <https://github.com/karampitsos/indi/pull/4>`__. It tracked two satellites in fine closed loop, at 7.7″ and 8.6″ RMS
+  (December 2026), with the cameras over INDI.
+- **Real cameras**: not yet usable in closed loop. ZWO cameras behind INDI's Alpaca server connected, but their images
+  came upside down (``flip_y`` corrects it) and too slowly for a stable loop. Use ``model='indi'`` for cameras on INDI.
+
+Mounts and cameras with Alpaca built in, and ASCOM Remote, have not been tested yet.
+
+What OpenPOGS needs from a device:
+
+- **Cameras**: any Alpaca camera. Images come in Alpaca's binary ImageBytes format and are timestamped mid-exposure.
+- **Mounts**: must support ``MoveAxis`` on both axes and be in alt-az mode; OpenPOGS reads the allowed rates from
+  ``AxisRates``. Equatorial mounts are refused for now. ASCOM doesn't define which way a positive rate turns an axis,
+  so check it once with ``tests/regression/alpaca_check.py --move`` (``rate_signs`` reverses an axis if needed).
+
+The installation guide's *ASCOM Alpaca cameras and mounts* and *Trying Alpaca without hardware* show how to connect
+a device and how to try it with a simulator. ``tests/regression/alpaca_check.py`` checks what a real mount or camera
+reports and how fast it answers; reports from real Alpaca hardware are welcome.
 
 Simulated devices
 -----------------
