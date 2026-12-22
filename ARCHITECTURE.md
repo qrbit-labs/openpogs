@@ -147,8 +147,8 @@ To add a driver:
   estimates the orientation of the mount frame from star observations, so an equatorial mount can be described as
   a tilted alt-az gimbal (declination axis as "altitude", hour-angle axis as "azimuth").
   `Alignment.set_alignment_equatorial()` sets this frame for a polar aligned mount, without star observations. It
-  hasn't been checked on the sky yet. The automatic star alignment isn't suitable: two of its eight points would be
-  below the horizon.
+  has been checked on the sky on a star (EQ-3 on OnStepX), not yet on a satellite. The automatic star alignment isn't
+  suitable: two of its eight points would be below the horizon.
 - **Image timestamps** are timezone-aware UTC `datetime`s. The aim is the middle of the exposure; each driver
   documents what it actually gives. The Point Grey driver still gives the arrival time of the image (as in pypogs).
 - **Mount communication** errors still raise `AssertionError`, because `System`'s alignment routine catches that.
@@ -228,7 +228,8 @@ Measure a camera's frame rate and latency with:
 INDI's base class refuses to reverse a rate while tracking; pypogs' controller reverses rates all the time.
 `IndiMount` is therefore for drivers whose `TELESCOPE_TRACK_RATE` sets **axis rates** in ″/s, signed:
 `TRACK_RATE_RA` for azimuth (primary axis), `TRACK_RATE_DE` for altitude (secondary), as the modified Celestron
-driver does. [docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
+driver does, or, for equatorial mounts, rates in hour angle and declination (see below).
+[docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
 
 - **Reversals.** When the driver refuses a reversal, tracking is switched off, the rate set, tracking switched on and
   the rate sent again. The mount stops meanwhile (about 0.3 s on a CPC 800), and the position extrapolation knows

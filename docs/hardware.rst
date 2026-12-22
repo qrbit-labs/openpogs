@@ -80,15 +80,16 @@ Celestron AUX                        Signed azimuth and altitude motor     On al
 EQMod (SkyWatcher, Orion)            Signed RA and Dec motor rates,        Equatorial only. Won't change direction or
                                      0.05–800× sidereal                    cross 128× sidereal (0.53°/s) while moving
 AstroTrac                            Signed rate per axis                  Equatorial travel mount. Not tested
-Astro-Physics, Paramount, PlaneWave  RA/Dec offsets from sidereal          Need the sky-rate mode; limits differ per
-                                     tracking                              mount
+Astro-Physics, Paramount, PlaneWave  RA/Dec offsets from sidereal          Not tested. Might work as OnStepX does;
+                                     tracking                              limits differ per mount
 iOptron, PMC8                        RA rate only                          No
 INDI telescope simulator             Alt-azimuth mode: azimuth only, no    No: use the SatTrack Mount Simulator
                                      negative rates
 ===================================  ====================================  ===========================================
 
 INDI drivers refuse to reverse a rate while tracking. OpenPOGS then switches tracking off, sets the rate and switches
-it on again, which stops the mount for a moment (about 0.3 s on the CPC 800).
+it on again, which stops the mount for a moment (about 0.3 s on the CPC 800). With ``mount.equatorial = True`` it goes
+through zero instead, and tracking stays on.
 
 Only alt-azimuth mounts have tracked satellites. Support for equatorial mounts is experimental: an EQ-3 on OnStepX has
 followed a star in closed loop, but not yet a satellite (`roadmap issue <https://github.com/qrbit-labs/openpogs/issues/20>`__).
