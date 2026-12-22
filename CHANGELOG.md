@@ -25,6 +25,20 @@ link to the pull request.
   checks. Alpaca tests (`tests/test_alpaca.py`; against ASCOM's simulators when `ASCOM_ALPACA_SIMULATORS` is set),
   `closed_loop_sim.py --mount alpaca --cameras alpaca`, and `tests/regression/alpaca_check.py` to check a real Alpaca
   mount or camera. ([#13])
+- **Equatorial mounts over INDI (experimental)**: `IndiMount.equatorial` for drivers whose `TELESCOPE_TRACK_RATE` is a
+  rate in hour angle and declination, and `Alignment.set_alignment_equatorial()` for a polar aligned mount. Rate
+  reversals go through zero, so tracking isn't switched off. While INDI sends no new RA/Dec (following a star), the
+  hour angle follows from the last RA and the time. Tested on the sky with an EQ-3 on OnStepX 10.29a: a star was held
+  in coarse closed loop for 5 minutes, with a median error of 4″ in right ascension and 86″ in declination, where the
+  mount has about 0.45° of backlash. Not yet tested on a satellite or with other equatorial mounts; `docs/hardware.rst`
+  lists what is known about each driver. ([#29])
+
+### Fixed
+
+- `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
+- `IndiMount` sets the rates to zero before it switches tracking off. A mount can keep the last ones and use
+  them when tracking is next switched on. ([#29])
+- Open-loop and spiral offsets in azimuth are now also scaled correctly at negative altitudes (declinations). ([#29])
 
 ## [0.1.0] - 2026-12-20
 
@@ -165,3 +179,4 @@ Check your scripts for these differences:
 [#15]: https://github.com/qrbit-labs/openpogs/pull/15
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17
 [#18]: https://github.com/qrbit-labs/openpogs/pull/18
+[#29]: https://github.com/qrbit-labs/openpogs/pull/29

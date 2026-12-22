@@ -997,7 +997,7 @@ class ControlLoopThread:
                     speed_limit = self._OL_speed_limit
                     # XY to altaz flip order
                     offset = self._OL_goal_x_y[::-1] + self._OL_goal_offset_x_y[::-1]
-                    offset[1] /= np.cos(np.deg2rad(np.clip(mount_mnt_altaz[0], 0, 85)))
+                    offset[1] /= np.cos(np.deg2rad(np.clip(mount_mnt_altaz[0], -85, 85)))
                     err_alt_az = (((target_mnt_altaz - mount_mnt_altaz
                                     - offset + 180) % 360) - 180)
                     self._log_debug('OL error set: ' + str(err_alt_az))
@@ -1065,7 +1065,7 @@ class ControlLoopThread:
                     self._log_debug('STFSP angvel: '+str(spiral_angvel))
                     angvel_correction[0] -= spiral_angvel[1]
                     angvel_correction[1] -= (spiral_angvel[0] / np.cos(
-                            np.deg2rad(np.clip(mount_mnt_altaz[0], 0, 85))))
+                            np.deg2rad(np.clip(mount_mnt_altaz[0], -85, 85))))
                     rotation = self._parent.coarse_camera.rotation
                     rotmx = np.array([[np.cos(np.deg2rad(rotation)),
                                        - np.sin(np.deg2rad(rotation))],

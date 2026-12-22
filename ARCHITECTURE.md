@@ -145,8 +145,10 @@ To add a driver:
   the Celestron driver instead of wrapping around.
 - **Two gimbal axes, any mount type.** The interface is two axes called altitude and azimuth. pypogs' alignment
   estimates the orientation of the mount frame from star observations, so an equatorial mount can be described as
-  a tilted alt-az gimbal (declination axis as "altitude", hour-angle axis as "azimuth"). This hasn't been
-  checked on an equatorial mount yet.
+  a tilted alt-az gimbal (declination axis as "altitude", hour-angle axis as "azimuth").
+  `Alignment.set_alignment_equatorial()` sets this frame for a polar aligned mount, without star observations. It
+  has been checked on the sky on a star (EQ-3 on OnStepX), not yet on a satellite. The automatic star alignment isn't
+  suitable: two of its eight points would be below the horizon.
 - **Image timestamps** are timezone-aware UTC `datetime`s. The aim is the middle of the exposure; each driver
   documents what it actually gives. The Point Grey driver still gives the arrival time of the image (as in pypogs).
 - **Mount communication** errors still raise `AssertionError`, because `System`'s alignment routine catches that.
@@ -226,7 +228,8 @@ Measure a camera's frame rate and latency with:
 INDI's base class refuses to reverse a rate while tracking; pypogs' controller reverses rates all the time.
 `IndiMount` is therefore for drivers whose `TELESCOPE_TRACK_RATE` sets **axis rates** in ″/s, signed:
 `TRACK_RATE_RA` for azimuth (primary axis), `TRACK_RATE_DE` for altitude (secondary), as the modified Celestron
-driver does. [docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
+driver does, or, for equatorial mounts, rates in hour angle and declination (see below).
+[docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
 
 - **Reversals.** When the driver refuses a reversal, tracking is switched off, the rate set, tracking switched on and
   the rate sent again. The mount stops meanwhile (about 0.3 s on a CPC 800), and the position extrapolation knows
@@ -234,6 +237,15 @@ driver does. [docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
 - **Positions** come from `MOUNT_AXES`, `HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD` (converted with the driver's
   location), and are extrapolated with the commanded rates between the driver's updates, which may come only once
   a second.
+- **Equatorial mounts** (`IndiMount.equatorial = True`): for any driver that takes rates in hour angle
+  (`TRACK_RATE_RA`: 15.04″/s follows the stars, 0 stands still) and declination, which is INDI's convention. These are
+  the axes of the tilted gimbal, so the rates pass unchanged and the position is hour angle (from RA and sidereal time)
+  and declination. The mount's firmware or driver handles the pier side and the meridian; the camera image turns by
+  180° on the other side. INDI sends no new RA/Dec while they don't change, so between updates the hour angle grows at
+  the sidereal rate and only the commanded motion relative to the stars is added. Reversals are sent through zero,
+  which INDI's base class accepts while tracking; if the driver refuses, tracking is switched off and on as above.
+  Nothing here depends on the mount model: set `max_rate` to what the mount can do. What is known about each driver is
+  in [docs/hardware.rst](docs/hardware.rst).
 - **Rate limit** from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
 - **Slews are paced.** pypogs' rate-controlled slew (`move_to_alt_az`, used by the GUI, *Start Tracking* and the
   star alignment) sends a new rate as soon as the previous one returns, which through INDI meant thousands of

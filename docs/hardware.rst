@@ -70,27 +70,38 @@ Other INDI drivers with custom rates, from their source (INDI 2.2.6 and indi-3rd
 ===================================  ====================================  ===========================================
 Driver                               Custom rates                          With OpenPOGS
 ===================================  ====================================  ===========================================
-OnStepX                              RA/Dec offsets from sidereal          Needs a sky-rate mode in OpenPOGS
-                                     tracking, up to about 0.5°/s (INDI    (planned); then for passes slower than
-                                     2.2.6)                                about 0.5°/s
+OnStepX                              Signed hour angle and declination     Works (experimental), tested on a star. Use
+                                     rates, up to about 0.5°/s (INDI       ``max_rate`` 0.16°/s: above it, firmware
+                                     2.2.6)                                10.29a can run the wrong way on reversals
 Celestron AUX                        Signed azimuth and altitude motor     On alt-azimuth mounts the driver's own
                                      rates, up to 4.55°/s                  tracking overrides them; equatorial setups
                                                                            only. Not tested
-EQMod (SkyWatcher, Orion)            Signed RA and Dec motor rates,        Equatorial only. Won't change direction or
-                                     0.05–800× sidereal                    cross 128× sidereal (0.53°/s) while moving
-AstroTrac                            Signed rate per axis                  Equatorial travel mount. Not tested
-Astro-Physics, Paramount, PlaneWave  RA/Dec offsets from sidereal          Need the sky-rate mode; limits differ per
-                                     tracking                              mount
+EQMod (SkyWatcher, Orion)            Signed RA and Dec motor rates,        Not yet: refuses a rate of zero, and won't
+                                     0.05–800× sidereal                    change direction or cross 128× sidereal
+                                                                           (0.53°/s) while moving
+AstroTrac                            Signed rate per axis                  Should work. Not tested
+Astro-Physics                        Signed hour angle and declination     Should work; check which way declination
+                                     rates                                 turns. Not tested
+Paramount (TheSkyX)                  RA and Dec rates, passed to TheSkyX   Unclear if the RA rate includes sidereal.
+                                                                           Not tested
+PlaneWave, INDI's Alpaca telescope   RA/Dec rates added to sidereal        No: OpenPOGS would send the sidereal rate
+                                     tracking                              twice
 iOptron, PMC8                        RA rate only                          No
 INDI telescope simulator             Alt-azimuth mode: azimuth only, no    No: use the SatTrack Mount Simulator
                                      negative rates
 ===================================  ====================================  ===========================================
 
 INDI drivers refuse to reverse a rate while tracking. OpenPOGS then switches tracking off, sets the rate and switches
-it on again, which stops the mount for a moment (about 0.3 s on the CPC 800).
+it on again, which stops the mount for a moment (about 0.3 s on the CPC 800). With ``mount.equatorial = True`` it goes
+through zero instead, and tracking stays on.
 
-Only alt-azimuth mounts have been tested. Equatorial mounts (on a wedge or a German mount) need the alignment
-checked with a tilted mount frame first (`roadmap issue <https://github.com/qrbit-labs/openpogs/issues/20>`__).
+**Equatorial mounts.** ``mount.equatorial = True`` with ``System.alignment.set_alignment_equatorial()`` isn't tied to
+one mount. The driver must take rates for both axes, including zero, with 15.04″/s in RA to follow the stars and 0 to
+stand still, positive to the west and north. With a new mount, first check the direction of each axis and reversals at
+low rates, and set ``max_rate`` to what it does reliably.
+
+Only alt-azimuth mounts have tracked satellites. Support for equatorial mounts is experimental: an EQ-3 on OnStepX has
+followed a star in closed loop, but not yet a satellite (`roadmap issue <https://github.com/qrbit-labs/openpogs/issues/20>`__).
 
 **Adding a mount.** Add the same axis-rate mode to the mount's INDI driver: the Celestron pull request above is an
 example. Or write an OpenPOGS driver: a subclass of ``Mount`` in ``openpogs/hardware/`` (see the

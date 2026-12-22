@@ -1751,6 +1751,26 @@ class Alignment:
         self._Cvd = 0
         self._Cnp = 0
 
+    def set_alignment_equatorial(self):
+        """Set the MNT frame to that of a polar aligned equatorial mount and zero all correction terms.
+
+        MNT altitude is then declination and MNT azimuth is hour angle (degrees, positive west, zero on the
+        meridian). For mounts that report hour angle and declination, see openpogs.hardware.indi.IndiMount.equatorial.
+
+        Note:
+            If the location is changed after set_alignment_equatorial() the MNT frame will not be updated
+            automatically to the new meridian.
+        """
+        assert self.is_located, 'No location'
+        lon = np.deg2rad(self.get_location_lat_lon_height()[1])
+        self._MX_itrf2mnt = np.array([[np.sin(lon), -np.cos(lon), 0],  # Hour angle +90 deg, on the equator
+                                      [np.cos(lon), np.sin(lon), 0],  # The meridian, on the equator
+                                      [0, 0, 1]])  # The pole
+        self._MX_mnt2itrf = self._MX_itrf2mnt.transpose()
+        self._Alt0 = 0
+        self._Cvd = 0
+        self._Cnp = 0
+
 
 class Target:
     """Target to track and start and end times.

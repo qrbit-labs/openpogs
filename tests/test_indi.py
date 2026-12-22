@@ -15,11 +15,14 @@ import time
 import unittest
 import zlib
 from threading import Event
+from unittest import mock
 
 import numpy as np
 
 import openpogs
-from openpogs.hardware.indi import IndiCamera, IndiMount, parse_identity, equatorial_to_horizontal
+from openpogs.hardware import indi
+from openpogs.hardware.indi import IndiCamera, IndiMount, parse_identity, equatorial_to_horizontal, hour_angle
+from openpogs.sim.sky import skyfield_time
 from openpogs.hardware.indi_client import IndiClient, IndiError, parse_number
 from .fake_indi import FakeIndiServer, FakeCamera, FakeMount, FakeDevice, Prop
 from . import sattrack_sim
@@ -505,6 +508,76 @@ class TestIndiMount(unittest.TestCase):
         self.assertEqual(mount.position_source, 'EQUATORIAL_EOD_COORD')
         time.sleep(0.3)
         np.testing.assert_allclose(mount.get_alt_az(), (45, 120), atol=0.002)
+
+    def test_connect_while_tracking(self):
+        self.fake = FakeMount()
+        self.fake.props['TELESCOPE_TRACK_STATE'].values.update({'TRACK_ON': 'On', 'TRACK_OFF': 'Off'})
+        self.server = FakeIndiServer(self.fake)
+        self.addCleanup(self.server.close)
+        mount = openpogs.Mount(model='indi', identity='Fake Mount@127.0.0.1:{}'.format(self.server.port))
+        self.addCleanup(mount.deinitialize)
+        self.assertTrue(self.fake.tracking)
+        self.assertEqual(self.fake.props['TELESCOPE_TRACK_MODE'].values['TRACK_CUSTOM'], 'On')
+
+    def test_equatorial_mount(self):
+        mount = self.make(position='hadec')
+        self.fake.set_axes(-20, -30)
+        mount.equatorial = True
+        self.assertEqual(mount.alt_limit, (-90, 90))
+        time.sleep(0.3)
+        np.testing.assert_allclose(mount.get_alt_az(), (-20, -30), atol=0.002)
+        for rates in ((0.3, 0.4), (-0.3, 0.4), (0.2, -0.4)):  # Reversals go through zero: tracking stays on
+            mount.set_rate_alt_az(*rates)
+            time.sleep(0.4)
+            np.testing.assert_allclose(self.fake.rates, np.array(rates) * 3600)
+            self._advance_and_compare(mount)
+        self.assertEqual(mount.reversals, 0)
+        self.assertNotIn(('TELESCOPE_TRACK_STATE', {'TRACK_OFF': 'On'}), self.fake.received)
+
+    def test_equatorial_position_while_following_a_star(self):
+        """INDI sends no new RA/Dec while they don't change. The hour angle must keep up with the sky, also after more
+        rate commands than IndiMount remembers."""
+        mount = self.make(position='hadec')
+        mount.equatorial = True
+        ra, dec, lon, start = 3.0, 15.0, 23.73, 1.79e9
+        vectors = {'EQUATORIAL_EOD_COORD': {'RA': ra, 'DEC': dec}, 'GEOGRAPHIC_COORD': {'LONG': lon}}
+        position = mock.MagicMock(received=start)
+        position.__getitem__.side_effect = vectors['EQUATORIAL_EOD_COORD'].__getitem__
+        vectors['EQUATORIAL_EOD_COORD'] = position
+
+        def send_rates(alt, azi):
+            mount._sent = indi.system_time()
+            return True, []
+
+        with mock.patch.object(indi, 'system_time', return_value=start) as clock, \
+                mock.patch.object(mount, '_indi', vectors.__getitem__), \
+                mock.patch.object(mount, '_send_rates', send_rates):
+            for i in range(601):  # Two minutes at 5 Hz
+                clock.return_value = start + i * 0.2
+                mount.set_rate_alt_az(0, indi.SIDEREAL_RATE)
+            expected = hour_angle(ra, lon, clock.return_value)
+            np.testing.assert_allclose(mount.get_alt_az(), (dec, expected), atol=1e-4)
+            # A last move relative to the stars, not reported yet, is added
+            mount.set_rate_alt_az(0.1, 0)
+            clock.return_value += 0.5
+            np.testing.assert_allclose(mount.get_alt_az(), (dec + 0.05, expected), atol=1e-4)
+
+    def _advance_and_compare(self, mount):
+        now = time.time()
+        np.testing.assert_allclose(mount.get_alt_az(), self.fake.axes_at(now)[0], atol=0.005)
+
+    def test_equatorial_alignment(self):
+        """An hour angle and declination in the MNT frame is the same direction as its alt/az in ENU."""
+        lat, lon = 37.98, 23.73
+        alignment = openpogs.System().alignment
+        alignment.set_location_lat_lon(lat, lon, 100)
+        alignment.set_alignment_equatorial()
+        t = 1.79e9
+        for ha, dec in ((0, 0), (30, 50), (-60, -20), (100, 70), (-170, 60)):
+            ra = (skyfield_time(t).gast + (lon - ha) / 15) % 24
+            self.assertAlmostEqual(hour_angle(ra, lon, t), ha, places=6)
+            alt, az = equatorial_to_horizontal(ra, dec, lat, lon, t)
+            np.testing.assert_allclose(alignment.get_mnt_altaz_from_enu_altaz((alt, az)), (dec, ha), atol=1e-6)
 
     def test_driver_without_track_rate(self):
         self.fake = FakeMount()
