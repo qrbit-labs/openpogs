@@ -27,7 +27,8 @@ link to the pull request.
   mount or camera. ([#13])
 - **Equatorial mounts over INDI (experimental)**: `IndiMount.equatorial` for drivers whose `TELESCOPE_TRACK_RATE` is a
   rate in hour angle and declination, such as OnStepX (INDI 2.2.6), and `Alignment.set_alignment_equatorial()` for a
-  polar aligned mount. Rate reversals go through zero, so tracking isn't switched off. Tested on the sky with an EQ-3
+  polar aligned mount. Rate reversals go through zero, so tracking isn't switched off. While INDI sends no new RA/Dec
+  (following a star), the hour angle follows from the last RA and the time. Tested on the sky with an EQ-3
   on OnStepX 10.29a: a star was held in coarse closed loop for 5 minutes, with a median error of 4″ in right ascension
   and 86″ in declination, where the mount has about 0.45° of backlash. Not yet tested on a satellite. Keep `max_rate`
   at 0.16°/s with OnStepX: at 0.2°/s and above, an axis of that mount kept moving the wrong way after a reversal.

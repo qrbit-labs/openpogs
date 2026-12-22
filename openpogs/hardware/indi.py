@@ -46,6 +46,9 @@ def parse_identity(identity):
     return device, host or 'localhost', int(port) if port else 7624
 
 
+SIDEREAL_RATE = 360 / 86164.0905  # deg/s: how fast the hour angle of a star grows
+
+
 class _IndiDevice:
     """PRIVATE: Connection handling shared by the INDI camera and mount."""
     connect_timeout = 10.0
@@ -693,10 +696,14 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         """
         alt, az, t = self._raw_position()
         now = system_time()
-        # Clock mismatch between computers, or very old data: don't extrapolate. Except for equatorial mounts: the OnStep
-        # driver only sends RA/Dec when they change, so while following a star the latest position gets old.
+        # Clock mismatch between computers, or very old data: don't extrapolate. Except for equatorial mounts: INDI only
+        # sends RA/Dec when they change, so while following a star the latest position gets old.
         if not 0 <= now - t < (np.inf if self._equatorial else 30):
             return alt, az
+        # With an unchanged RA the hour angle grows at the sidereal rate, however old the position is. Only the motion
+        # relative to the stars comes from the rates. It soon brings a new position, so a short history is enough.
+        sky_rate = SIDEREAL_RATE if self._equatorial else 0.0
+        az += sky_rate * (now - t)
         # Integrate the commanded rates over [t, now]
         history = self._rate_history
         for i, (start, alt_rate, az_rate) in enumerate(history):
@@ -704,7 +711,7 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
             overlap = min(end, now) - max(start, t)
             if overlap > 0:
                 alt += alt_rate * overlap
-                az += az_rate * overlap
+                az += (az_rate - sky_rate) * overlap
         return alt, az
 
 

@@ -15,10 +15,12 @@ import time
 import unittest
 import zlib
 from threading import Event
+from unittest import mock
 
 import numpy as np
 
 import openpogs
+from openpogs.hardware import indi
 from openpogs.hardware.indi import IndiCamera, IndiMount, parse_identity, equatorial_to_horizontal, hour_angle
 from openpogs.sim.sky import skyfield_time
 from openpogs.hardware.indi_client import IndiClient, IndiError, parse_number
@@ -531,6 +533,34 @@ class TestIndiMount(unittest.TestCase):
             self._advance_and_compare(mount)
         self.assertEqual(mount.reversals, 0)
         self.assertNotIn(('TELESCOPE_TRACK_STATE', {'TRACK_OFF': 'On'}), self.fake.received)
+
+    def test_equatorial_position_while_following_a_star(self):
+        """INDI sends no new RA/Dec while they don't change. The hour angle must keep up with the sky, also after more
+        rate commands than IndiMount remembers."""
+        mount = self.make(position='hadec')
+        mount.equatorial = True
+        ra, dec, lon, start = 3.0, 15.0, 23.73, 1.79e9
+        vectors = {'EQUATORIAL_EOD_COORD': {'RA': ra, 'DEC': dec}, 'GEOGRAPHIC_COORD': {'LONG': lon}}
+        position = mock.MagicMock(received=start)
+        position.__getitem__.side_effect = vectors['EQUATORIAL_EOD_COORD'].__getitem__
+        vectors['EQUATORIAL_EOD_COORD'] = position
+
+        def send_rates(alt, azi):
+            mount._sent = indi.system_time()
+            return True, []
+
+        with mock.patch.object(indi, 'system_time', return_value=start) as clock, \
+                mock.patch.object(mount, '_indi', vectors.__getitem__), \
+                mock.patch.object(mount, '_send_rates', send_rates):
+            for i in range(601):  # Two minutes at 5 Hz
+                clock.return_value = start + i * 0.2
+                mount.set_rate_alt_az(0, indi.SIDEREAL_RATE)
+            expected = hour_angle(ra, lon, clock.return_value)
+            np.testing.assert_allclose(mount.get_alt_az(), (dec, expected), atol=1e-4)
+            # A last move relative to the stars, not reported yet, is added
+            mount.set_rate_alt_az(0.1, 0)
+            clock.return_value += 0.5
+            np.testing.assert_allclose(mount.get_alt_az(), (dec + 0.05, expected), atol=1e-4)
 
     def _advance_and_compare(self, mount):
         now = time.time()
