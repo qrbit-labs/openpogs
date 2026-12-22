@@ -521,6 +521,13 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         every polling period (often 1 s), so the position is extrapolated from the driver's timestamp with the
         commanded rates.
 
+    Equatorial mounts (equatorial = True, set after connecting):
+        The two axes are hour angle ("azimuth", degrees, positive west) and declination ("altitude"). For drivers whose
+        TELESCOPE_TRACK_RATE is a rate in hour angle and declination, as OnStepX's (15.04 arcsec/s in RA follows the
+        stars, 0 stands still). The position is read from EQUATORIAL_EOD_COORD. Use it with
+        System.alignment.set_alignment_equatorial(), and set max_rate to what the mount can do: INDI's OnStep driver
+        refuses rates further than 1800 arcsec/s from sidereal, so at most 0.49 deg/s.
+
     Rate limit:
         From the TELESCOPE_TRACK_RATE limits (often 16384 arcsec/s, about 4.55 deg/s).
     """
@@ -534,6 +541,7 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         self._device = None
         self._position_source = None
         self._rate_history = [(0.0, 0.0, 0.0)]  # (time, alt rate, az rate) of recent rate commands, deg/s
+        self._equatorial = False
         self._lock = Lock()
         self.reversals = 0  # Number of times tracking was switched off and on to reverse a rate
         super().__init__(*args, **kwargs)
@@ -573,7 +581,9 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
             self._send_rates(0.0, 0.0)
             client.set_and_wait(self._device, 'TELESCOPE_TRACK_MODE', {'TRACK_CUSTOM': 'On'},
                                 ok_states=('Ok', 'Idle', 'Busy'))
-            self._tracking(True)
+            # Already tracking (e.g. after a GoTo): the OnStep driver (INDI 2.2.6) doesn't answer a second TRACK_ON
+            if self._indi('TELESCOPE_TRACK_STATE')['TRACK_ON'] != 'On':
+                self._tracking(True)
         except BaseException:
             client.close()
             self._client = None
@@ -593,6 +603,23 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         """str: The INDI property the position is read from."""
         return self._position_source
 
+    @property
+    def equatorial(self):
+        """bool: Get or set if the axes are hour angle ("azimuth") and declination ("altitude"), for a driver of an
+        equatorial mount that takes hour angle and declination rates. Default False. Setting it to True also sets
+        alt_limit to (-90, 90), as declinations are often negative."""
+        return self._equatorial
+    @equatorial.setter
+    def equatorial(self, equatorial):
+        equatorial = bool(equatorial)
+        if equatorial:
+            assert self.is_init, 'Must be initialised'
+            for name in ('EQUATORIAL_EOD_COORD', 'GEOGRAPHIC_COORD'):
+                self._indi_wait(name)
+            self.alt_limit = (-90, 90)
+        self._equatorial = equatorial
+        self._log_debug('Set equatorial to: ' + str(equatorial))
+
     def _tracking(self, on):
         self._client.set_and_wait(self._device, 'TELESCOPE_TRACK_STATE', {'TRACK_ON' if on else 'TRACK_OFF': 'On'},
                                   ok_states=('Ok', 'Idle', 'Busy'))
@@ -609,8 +636,16 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
 
     def _set_rate_alt_az(self, alt, azi):
         with self._lock:
-            accepted, messages = self._send_rates(alt, azi)
             history = []
+            if self._equatorial:
+                # INDI refuses to go from one direction to the other while tracking, but not to go through zero. So the
+                # mount keeps tracking; the firmware reverses the motor.
+                _, last_alt, last_azi = self._rate_history[-1]
+                if alt * last_alt < 0 or azi * last_azi < 0:
+                    via = (0.0 if alt * last_alt < 0 else alt, 0.0 if azi * last_azi < 0 else azi)
+                    if self._send_rates(*via)[0]:
+                        history.append((self._sent, *via))
+            accepted, messages = self._send_rates(alt, azi)
             if not accepted:
                 # Usually "Cannot reverse tracking while tracking is engaged": switch tracking off and on around it.
                 # The mount stops while tracking is off; note that for the position extrapolation.
@@ -635,8 +670,10 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     def _raw_position(self):
         """PRIVATE: (alt, az, time) of the latest position from the driver. The time is when it arrived here: INDI
         timestamps are often only to the second, and come from the driver's computer clock."""
-        vector = self._indi(self._position_source)
+        vector = self._indi('EQUATORIAL_EOD_COORD' if self._equatorial else self._position_source)
         t = vector.received or system_time()
+        if self._equatorial:
+            return vector['DEC'], hour_angle(vector['RA'], self._indi('GEOGRAPHIC_COORD')['LONG'], t), t
         if self._position_source == 'MOUNT_AXES':
             return vector['SECONDARY'], vector['PRIMARY'], t
         if self._position_source == 'HORIZONTAL_COORD':
@@ -650,7 +687,9 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         """
         alt, az, t = self._raw_position()
         now = system_time()
-        if not 0 <= now - t < 30:  # Clock mismatch between computers, or very old data: don't extrapolate
+        # Clock mismatch between computers, or very old data: don't extrapolate. Except for equatorial mounts: the OnStep
+        # driver only sends RA/Dec when they change, so while following a star the latest position gets old.
+        if not 0 <= now - t < (np.inf if self._equatorial else 30):
             return alt, az
         # Integrate the commanded rates over [t, now]
         history = self._rate_history
@@ -661,6 +700,13 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
                 alt += alt_rate * overlap
                 az += az_rate * overlap
         return alt, az
+
+
+def hour_angle(ra_hours, lon, posix):
+    """Hour angle (degrees, -180 to 180, positive west) of RA (hours) of date at longitude lon (degrees, east positive)
+    at time posix."""
+    from ..sim.sky import skyfield_time
+    return float((skyfield_time(posix).gast * 15 + lon - ra_hours * 15 + 180) % 360 - 180)
 
 
 def equatorial_to_horizontal(ra_hours, dec, lat, lon, posix):

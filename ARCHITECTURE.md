@@ -144,8 +144,10 @@ To add a driver:
   the Celestron driver instead of wrapping around.
 - **Two gimbal axes, any mount type.** The interface is two axes called altitude and azimuth. pypogs' alignment
   estimates the orientation of the mount frame from star observations, so an equatorial mount can be described as
-  a tilted alt-az gimbal (declination axis as "altitude", hour-angle axis as "azimuth"). This hasn't been
-  checked on an equatorial mount yet.
+  a tilted alt-az gimbal (declination axis as "altitude", hour-angle axis as "azimuth").
+  `Alignment.set_alignment_equatorial()` sets this frame for a polar aligned mount, without star observations. It
+  hasn't been checked on the sky yet. The automatic star alignment isn't suitable: two of its eight points would be
+  below the horizon.
 - **Image timestamps** are timezone-aware UTC `datetime`s. The aim is the middle of the exposure; each driver
   documents what it actually gives. The Point Grey driver still gives the arrival time of the image (as in pypogs).
 - **Mount communication** errors still raise `AssertionError`, because `System`'s alignment routine catches that.
@@ -233,6 +235,12 @@ driver does. [docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
 - **Positions** come from `MOUNT_AXES`, `HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD` (converted with the driver's
   location), and are extrapolated with the commanded rates between the driver's updates, which may come only once
   a second.
+- **Equatorial mounts** (`IndiMount.equatorial = True`): drivers such as OnStepX's take rates in hour angle
+  (`TRACK_RATE_RA`: 15.04″/s follows the stars, 0 stands still) and declination. These are the axes of the tilted
+  gimbal, so the rates pass unchanged and the position is hour angle (from RA and sidereal time) and declination. The
+  firmware handles the pier side, but stops at its meridian limits, and the camera image turns by 180° on the other
+  side. Reversals are sent through zero, which INDI accepts while tracking. Set `max_rate` to at most 0.49°/s for
+  OnStepX: its INDI driver refuses rates over 1800″/s from sidereal.
 - **Rate limit** from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
 - **Slews are paced.** pypogs' rate-controlled slew (`move_to_alt_az`, used by the GUI, *Start Tracking* and the
   star alignment) sends a new rate as soon as the previous one returns, which through INDI meant thousands of

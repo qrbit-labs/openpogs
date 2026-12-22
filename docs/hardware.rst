@@ -69,9 +69,9 @@ Other INDI drivers with custom rates, from their source (INDI 2.2.6 and indi-3rd
 ===================================  ====================================  ===========================================
 Driver                               Custom rates                          With OpenPOGS
 ===================================  ====================================  ===========================================
-OnStepX                              RA/Dec offsets from sidereal          Needs a sky-rate mode in OpenPOGS
-                                     tracking, up to about 0.5°/s (INDI    (planned); then for passes slower than
-                                     2.2.6)                                about 0.5°/s
+OnStepX                              RA/Dec offsets from sidereal          Experimental: ``mount.equatorial = True``
+                                     tracking, up to about 0.5°/s (INDI    and ``set_alignment_equatorial()``, for
+                                     2.2.6)                                passes slower than about 0.5°/s
 Celestron AUX                        Signed azimuth and altitude motor     On alt-azimuth mounts the driver's own
                                      rates, up to 4.55°/s                  tracking overrides them; equatorial setups
                                                                            only. Not tested
@@ -88,8 +88,7 @@ INDI telescope simulator             Alt-azimuth mode: azimuth only, no    No: u
 INDI drivers refuse to reverse a rate while tracking. OpenPOGS then switches tracking off, sets the rate and switches
 it on again, which stops the mount for a moment (about 0.3 s on the CPC 800).
 
-Only alt-azimuth mounts have been tested. Equatorial mounts (on a wedge or a German mount) need the alignment
-checked with a tilted mount frame first (`roadmap issue <https://github.com/qrbit-labs/openpogs/issues/20>`__).
+Only alt-azimuth mounts have been tested on the sky. Support for equatorial mounts is experimental (`roadmap issue <https://github.com/qrbit-labs/openpogs/issues/20>`__).
 
 **Adding a mount.** Add the same axis-rate mode to the mount's INDI driver: the Celestron pull request above is an
 example. Or write an OpenPOGS driver: a subclass of ``Mount`` in ``openpogs/hardware/`` (see the

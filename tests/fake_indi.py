@@ -5,7 +5,8 @@ FakeIndiServer listens on a free local port and speaks enough of the INDI protoc
 - FakeMount: a mount whose TELESCOPE_TRACK_RATE sets signed *axis* rates in arcsec/s (TRACK_RATE_RA = azimuth,
   TRACK_RATE_DE = altitude), like the modified Celestron driver. Like INDI's base class, it refuses (with only an
   error message) to reverse a rate while tracking, if refuse_reversal is True. It reports MOUNT_AXES, or
-  EQUATORIAL_EOD_COORD with GEOGRAPHIC_COORD if position='equatorial'.
+  EQUATORIAL_EOD_COORD with GEOGRAPHIC_COORD if position='equatorial' (an alt-az mount) or 'hadec' (an equatorial
+  mount: axes are declination and hour angle, as INDI's OnStep driver).
 - FakeCamera: a CCD that takes exposures (one at a time, or back to back in fast mode) and sends FITS images with
   DATE-OBS and EXPTIME, with a bright spot at a known position.
 """
@@ -178,6 +179,8 @@ class FakeMount(FakeDevice):
     def radec(self):
         """RA (hours) / Dec of date for the current axes (an alt-az mount at lat/lon), using skyfield's GAST."""
         from openpogs.sim.sky import skyfield_time
+        if self.position == 'hadec':
+            return float((skyfield_time(time()).gast + (self.lon - self.axes[1]) / 15) % 24), float(self.axes[0])
         alt, az = np.deg2rad(self.axes)
         lat = np.deg2rad(self.lat)
         dec = np.arcsin(np.sin(alt) * np.sin(lat) + np.cos(alt) * np.cos(lat) * np.cos(az))
@@ -202,6 +205,8 @@ class FakeMount(FakeDevice):
             self.props[name].values.update(values)
             self.set(name, state='Ok')
         elif name == 'TELESCOPE_TRACK_STATE':
+            if all(self.props[name].values[key] == value for key, value in values.items()):
+                return  # As seen with INDI 2.2.6's OnStep driver: no answer if nothing changes
             self._advance()
             super().handle_new(name, values)
             self._record()
