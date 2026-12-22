@@ -591,6 +591,10 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
 
     def _disconnect(self):
         try:
+            self._send_rates(0.0, 0.0)  # OnStepX keeps the last rates, and applies them when tracking is next switched on
+        except Exception:
+            self._log_warning('Could not set the rates to zero', exc_info=True)
+        try:
             self._tracking(False)
         except Exception:
             self._log_warning('Could not switch off tracking', exc_info=True)

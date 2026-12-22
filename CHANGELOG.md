@@ -20,6 +20,8 @@ link to the pull request.
 ### Fixed
 
 - `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
+- `IndiMount` sets the rates to zero before it switches tracking off. OnStepX kept the last ones, and used them for a
+  moment when tracking was next switched on. ([#29])
 - Open-loop and spiral offsets in azimuth are now also scaled correctly at negative altitudes (declinations). ([#29])
 
 ## [0.1.0] - 2026-12-20
