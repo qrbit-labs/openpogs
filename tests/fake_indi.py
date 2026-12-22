@@ -6,7 +6,7 @@ FakeIndiServer listens on a free local port and speaks enough of the INDI protoc
   TRACK_RATE_DE = altitude), like the modified Celestron driver. Like INDI's base class, it refuses (with only an
   error message) to reverse a rate while tracking, if refuse_reversal is True. It reports MOUNT_AXES, or
   EQUATORIAL_EOD_COORD with GEOGRAPHIC_COORD if position='equatorial' (an alt-az mount) or 'hadec' (an equatorial
-  mount: axes are declination and hour angle, as INDI's OnStep driver).
+  mount: axes are declination and hour angle).
 - FakeCamera: a CCD that takes exposures (one at a time, or back to back in fast mode) and sends FITS images with
   DATE-OBS and EXPTIME, with a bright spot at a known position.
 """

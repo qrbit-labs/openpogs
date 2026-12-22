@@ -237,15 +237,15 @@ driver does, or, for equatorial mounts, rates in hour angle and declination (see
 - **Positions** come from `MOUNT_AXES`, `HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD` (converted with the driver's
   location), and are extrapolated with the commanded rates between the driver's updates, which may come only once
   a second.
-- **Equatorial mounts** (`IndiMount.equatorial = True`): drivers such as OnStepX's take rates in hour angle
-  (`TRACK_RATE_RA`: 15.04″/s follows the stars, 0 stands still) and declination. These are the axes of the tilted
-  gimbal, so the rates pass unchanged and the position is hour angle (from RA and sidereal time) and declination. The
-  firmware handles the pier side, but stops at its meridian limits, and the camera image turns by 180° on the other
-  side. INDI sends no new RA/Dec while they don't change, so between updates the hour angle grows at the sidereal rate
-  and only the commanded motion relative to the stars is added. Reversals are sent through zero, which INDI accepts
-  while tracking. Set `max_rate` to at most 0.16°/s for OnStepX. Its INDI driver accepts up to 1800″/s from sidereal
-  (0.49°/s), but at 0.2°/s and above an axis kept moving the wrong way after a reversal (firmware 10.29a; above 40×
-  sidereal, 0.167°/s, it steps the motors differently).
+- **Equatorial mounts** (`IndiMount.equatorial = True`): for any driver that takes rates in hour angle
+  (`TRACK_RATE_RA`: 15.04″/s follows the stars, 0 stands still) and declination, which is INDI's convention. These are
+  the axes of the tilted gimbal, so the rates pass unchanged and the position is hour angle (from RA and sidereal time)
+  and declination. The mount's firmware or driver handles the pier side and the meridian; the camera image turns by
+  180° on the other side. INDI sends no new RA/Dec while they don't change, so between updates the hour angle grows at
+  the sidereal rate and only the commanded motion relative to the stars is added. Reversals are sent through zero,
+  which INDI's base class accepts while tracking; if the driver refuses, tracking is switched off and on as above.
+  Nothing here depends on the mount model: set `max_rate` to what the mount can do. What is known about each driver is
+  in [docs/hardware.rst](docs/hardware.rst).
 - **Rate limit** from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
 - **Slews are paced.** pypogs' rate-controlled slew (`move_to_alt_az`, used by the GUI, *Start Tracking* and the
   star alignment) sends a new rate as soon as the previous one returns, which through INDI meant thousands of

@@ -17,8 +17,8 @@ custom track rates are rates in RA and Dec, and the INDI base class refuses to r
 driver is therefore for INDI mount drivers whose TELESCOPE_TRACK_RATE sets *axis* rates, in arcseconds per second:
 TRACK_RATE_RA for the azimuth (primary) axis and TRACK_RATE_DE for the altitude (secondary) axis, such as the
 modified Celestron driver (see docs/hardware.rst). When the driver refuses to reverse a rate, tracking is switched off
-and on around the change. Equatorial mounts whose driver takes rates in hour angle and declination, such as OnStepX,
-are supported experimentally with IndiMount.equatorial. See IndiMount.
+and on around the change. Equatorial mounts whose driver takes rates in hour angle and declination are
+supported experimentally with IndiMount.equatorial. See IndiMount.
 """
 
 # Standard imports:
@@ -526,12 +526,12 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         commanded rates.
 
     Equatorial mounts (equatorial = True, set after connecting):
-        The two axes are hour angle ("azimuth", degrees, positive west) and declination ("altitude"). For drivers whose
-        TELESCOPE_TRACK_RATE is a rate in hour angle and declination, as OnStepX's (15.04 arcsec/s in RA follows the
-        stars, 0 stands still). The position is read from EQUATORIAL_EOD_COORD. Use it with
-        System.alignment.set_alignment_equatorial(), and set max_rate to what the mount can do. For OnStepX use at most
-        0.16 deg/s: at 0.2 deg/s and above, an axis (firmware 10.29a) kept moving the wrong way after a reversal. INDI's
-        OnStep driver itself accepts rates up to 1800 arcsec/s from sidereal (0.49 deg/s).
+        The two axes are hour angle ("azimuth", degrees, positive west) and declination ("altitude", positive north).
+        For any driver whose TELESCOPE_TRACK_RATE is a rate in these two angles: 15.04 arcsec/s in RA follows the stars,
+        0 stands still. That is INDI's convention, but some drivers add the RA rate to sidereal tracking instead, or
+        ignore the declination rate (see docs/hardware.rst). The position is read from EQUATORIAL_EOD_COORD. Use it with
+        System.alignment.set_alignment_equatorial(), and set max_rate to what the mount can do: the limits of
+        TELESCOPE_TRACK_RATE are often far higher.
 
     Rate limit:
         From the TELESCOPE_TRACK_RATE limits (often 16384 arcsec/s, about 4.55 deg/s).
@@ -586,7 +586,7 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
             self._send_rates(0.0, 0.0)
             client.set_and_wait(self._device, 'TELESCOPE_TRACK_MODE', {'TRACK_CUSTOM': 'On'},
                                 ok_states=('Ok', 'Idle', 'Busy'))
-            # Already tracking (e.g. after a GoTo): the OnStep driver (INDI 2.2.6) doesn't answer a second TRACK_ON
+            # If it is already tracking (e.g. after a GoTo), drivers may not answer a second TRACK_ON
             if self._indi('TELESCOPE_TRACK_STATE')['TRACK_ON'] != 'On':
                 self._tracking(True)
         except BaseException:
@@ -596,7 +596,7 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
 
     def _disconnect(self):
         try:
-            self._send_rates(0.0, 0.0)  # OnStepX keeps the last rates, and applies them when tracking is next switched on
+            self._send_rates(0.0, 0.0)  # Mounts may keep the last rates and use them when tracking is next switched on
         except Exception:
             self._log_warning('Could not set the rates to zero', exc_info=True)
         try:
