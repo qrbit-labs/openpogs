@@ -18,10 +18,15 @@ With --mount indi-server, pypogs controls the SatTrack Mount Simulator (a C++ IN
 see tests/sattrack_sim.py) through a real indiserver: INDI's own telescope base class, positions every second, and
 optionally an acceleration limit (--acceleration) and a delay before rate commands take effect (--rate-delay).
 
+With --mount alpaca, pypogs controls the mount through its Alpaca driver (AlpacaMount, MoveAxis over HTTP), talking
+to the Alpaca simulator server (tests/alpaca_sim_server.py) serving the simulated mount. With --cameras alpaca, the
+coarse and fine cameras are Alpaca cameras too (AlpacaCamera: exposures and ImageBytes over HTTP), served by the same
+server and drawn by the simulator.
+
 Usage:
 
-    python tests/regression/closed_loop_sim.py [--duration SECONDS] [--mount sim|indi|indi-server] [--keep FOLDER]
-        [--acceleration DEG_PER_S2] [--rate-delay MS]
+    python tests/regression/closed_loop_sim.py [--duration SECONDS] [--mount sim|indi|indi-server|alpaca]
+        [--cameras sim|alpaca] [--keep FOLDER] [--acceleration DEG_PER_S2] [--rate-delay MS]
 
 With --keep, the control loop log and a coarse and a fine image are saved in FOLDER.
 Exit status 0 if tracking reached FCL and stayed there, with a median true error under 10 arcsec in the last 5 s.
@@ -60,9 +65,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--duration', type=float, default=60, help='seconds to track (default 60)')
     parser.add_argument('--keep', type=Path, help='folder to keep the log and images in')
-    parser.add_argument('--mount', choices=('sim', 'indi', 'indi-server'), default='sim',
+    parser.add_argument('--mount', choices=('sim', 'indi', 'indi-server', 'alpaca'), default='sim',
                         help='sim: SimMount (default); indi: IndiMount with a fake INDI mount; indi-server: IndiMount '
-                             'with the SatTrack Mount Simulator through indiserver')
+                             'with the SatTrack Mount Simulator through indiserver; alpaca: AlpacaMount with the '
+                             'simulated mount served over Alpaca')
+    parser.add_argument('--cameras', choices=('sim', 'alpaca'), default='sim',
+                        help='sim: SimCamera (default); alpaca: AlpacaCamera with simulated cameras served over Alpaca')
     parser.add_argument('--indi-poll', type=float, default=0.5, help='fake INDI mount position update period (s)')
     parser.add_argument('--acceleration', type=float, default=0,
                         help='indi-server: mount acceleration limit, deg/s^2 (default 0: none)')
@@ -87,7 +95,35 @@ def main():
 
             from astropy.time import Time
             start_alt_az = system.get_alt_az_of_target(Time(start))[0]  # Start there: no slew needed
-            if args.mount == 'sim':
+            alpaca_devices = []  # Served over Alpaca, if any
+            if args.mount == 'alpaca':
+                from alpaca_sim_server import TelescopeDevice
+                truth = openpogs.Mount(model='sim', identity='served mount', auto_init=False)
+                truth.command_delay = 0
+                truth.sky_offset = MOUNT_SKY_OFFSET
+                truth.start_alt_az = start_alt_az
+                truth.initialize()
+                alpaca_devices.append(TelescopeDevice(truth, location=LOCATION))
+            if args.cameras == 'alpaca':
+                from alpaca_sim_server import CameraDevice, sim_camera_source
+                served = {}
+                for preset in ('coarse', 'fine'):
+                    camera = openpogs.Camera(model='sim', identity=preset, name='Served' + preset.capitalize())
+                    camera.observer = Observer(*LOCATION)
+                    camera.satellite = Satellite(TLE)
+                    camera.tle_time_offset = TLE_TIME_OFFSET
+                    served[preset] = camera
+                    alpaca_devices.append(CameraDevice(sim_camera_source(camera), camera.size_max,
+                                                       name='Simulated ' + preset,
+                                                       max_adu=camera.sensor.max_adu))
+                served['fine'].boresight_offset = FINE_BORESIGHT_OFFSET
+            if alpaca_devices:
+                from alpaca_sim_server import AlpacaServer
+                alpaca_server = AlpacaServer(alpaca_devices, port=0)
+                alpaca_address = '127.0.0.1:{}'.format(alpaca_server.port)
+            if args.mount == 'alpaca':
+                mount = system.add_mount(model='alpaca', identity='0@' + alpaca_address)
+            elif args.mount == 'sim':
                 mount = system.add_mount(model='sim', identity='mount')
                 mount.sky_offset = MOUNT_SKY_OFFSET
                 mount.set_position(*start_alt_az)
@@ -110,15 +146,27 @@ def main():
                 server = FakeIndiServer(fake)
                 mount = system.add_mount(model='indi', identity='Fake Mount@127.0.0.1:{}'.format(server.port))
                 truth = FakeTruth(fake, MOUNT_SKY_OFFSET)
-            coarse = system.add_coarse_camera(model='sim', identity='coarse')
-            fine = system.add_fine_camera(model='sim', identity='fine')
-            fine.size_readout = (640, 480)  # 6.4 x 4.8 arcmin region of interest, for speed
-            fine.boresight_offset = FINE_BORESIGHT_OFFSET
-            for camera in (coarse, fine):
-                camera.tle_time_offset = TLE_TIME_OFFSET
-            attach(system)
-            for camera in (coarse, fine):
-                camera.mount = truth  # Draw what the mount really points at
+            if args.cameras == 'alpaca':
+                coarse = system.add_coarse_camera(model='alpaca', identity='0@' + alpaca_address)
+                fine = system.add_fine_camera(model='alpaca', identity='1@' + alpaca_address)
+                for camera, preset in ((coarse, 'coarse'), (fine, 'fine')):
+                    sim = served[preset]
+                    sim.mount = truth  # Draw what the mount really points at
+                    camera.clock = clock  # The server stamps exposures with the simulation clock
+                    camera.plate_scale = sim.true_pixel_scale
+                    camera.exposure_time = sim.exposure_time
+                    camera.frame_rate = sim.frame_rate
+                fine.size_readout = (640, 480)  # 6.4 x 4.8 arcmin region of interest, for speed
+            else:
+                coarse = system.add_coarse_camera(model='sim', identity='coarse')
+                fine = system.add_fine_camera(model='sim', identity='fine')
+                fine.size_readout = (640, 480)  # 6.4 x 4.8 arcmin region of interest, for speed
+                fine.boresight_offset = FINE_BORESIGHT_OFFSET
+                for camera in (coarse, fine):
+                    camera.tle_time_offset = TLE_TIME_OFFSET
+                attach(system)
+                for camera in (coarse, fine):
+                    camera.mount = truth  # Draw what the mount really points at
             clock.set_time(start - timedelta(seconds=1))  # Setup (e.g. connecting over INDI) took some time
             system.start_tracking()
             sleep(2)
@@ -131,14 +179,30 @@ def main():
                     saved.add(mode)
                 sleep(0.2)
             reversals = getattr(mount, 'reversals', None)
+            alpaca_stats = None
+            if alpaca_devices:
+                alpaca_stats = (alpaca_server.requests, getattr(coarse, 'last_frame_info', {}),
+                                getattr(fine, 'last_frame_info', {}))
             system.deinitialize()
-            if args.mount != 'sim':
+            if args.mount in ('indi', 'indi-server'):
                 server.close()
+            if alpaca_devices:
+                alpaca_server.close()
+                if args.mount == 'alpaca':
+                    truth.deinitialize()
             # Report after the run, while the clock is still the simulated one
             log = sorted(out.glob('*_ControlLoopThread.csv'))[-1]
             ok = report(log, truth, start)
             if reversals is not None:
                 print('Rate reversals through INDI (tracking switched off and on): {}'.format(reversals))
+            if alpaca_stats is not None:
+                print('Alpaca requests served: {}'.format(alpaca_stats[0]))
+                for label, info in (('coarse', alpaca_stats[1]), ('fine', alpaca_stats[2])):
+                    if 'latency' in info:
+                        print('Alpaca {} camera, last frame: timestamp from {}, image arrived {:.0f} ms after the '
+                              'exposure ended (download {:.0f} ms)'.format(label, info['timestamp_source'],
+                                                                          info['latency'] * 1000,
+                                                                          info['download'] * 1000))
         clock.reset()
         if args.keep:
             print('\nLog and images in', out)

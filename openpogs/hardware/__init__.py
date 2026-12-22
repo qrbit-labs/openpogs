@@ -10,6 +10,7 @@ Devices are created from the common classes with a *model* name, which selects t
       - 'sim' (:class:`~openpogs.hardware.simulated.SimMount`): simulated mount, for testing without hardware.
       - 'indi' (:class:`~openpogs.hardware.indi.IndiMount`): INDI mount drivers with signed axis rates (e.g. the
         modified Celestron driver).
+      - 'alpaca' (:class:`~openpogs.hardware.alpaca.AlpacaMount`): ASCOM Alpaca mounts in alt-az mode with MoveAxis.
 
     - :class:`openpogs.Camera`: see :mod:`openpogs.hardware.base` for the interface.
 
@@ -18,6 +19,7 @@ Devices are created from the common classes with a *model* name, which selects t
         BFS-U3-31S4M.
       - 'sim' (:class:`~openpogs.hardware.simulated.SimCamera`): simulated camera drawing the satellite and stars.
       - 'indi' (:class:`~openpogs.hardware.indi.IndiCamera`): any INDI camera driver (e.g. ZWO, QHY).
+      - 'alpaca' (:class:`~openpogs.hardware.alpaca.AlpacaCamera`): any ASCOM Alpaca camera.
 
     - :class:`openpogs.Receiver`: 'ni_daq' for National Instruments DAQ data acquisition cards. Requires NI-DAQmx API
       and nidaqmx, see the installation instructions. Tested with NI DAQ model USB-6211.
@@ -46,6 +48,6 @@ License:
 from .base import Mount, Camera
 from .receiver import Receiver
 # Drivers register themselves with Mount and Camera when imported
-from . import celestron, ptgrey, simulated, indi  # noqa: F401
+from . import celestron, ptgrey, simulated, indi, alpaca  # noqa: F401
 
 __all__ = ['Mount', 'Camera', 'Receiver']

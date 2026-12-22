@@ -56,7 +56,7 @@ and start the Graphical User Interface with::
     cd examples
     python run_openpogsGUI.py
 
-pypogs' `GUI guide <https://pypogs.readthedocs.io/en/latest/gui_instructions.html>`_ explains how to use it.
+pypogs' `GUI guide <https://openpogs.readthedocs.io/en/latest/gui_instructions.html>`_ explains how to use it.
 
 Adding hardware support
 -----------------------
@@ -207,6 +207,64 @@ camera and a mount. On Ubuntu, starting in the folder that contains ``openpogs``
      while OpenPOGS uses them, or the two will fight over the camera settings and the mount's motion.
    - To see the satellite itself in KStars, track a real one (``satellite_pass.py``, see
      `Tracking a real satellite`_) and give KStars the same TLE and the same time.
+
+ASCOM Alpaca cameras and mounts
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Use ``model='alpaca'`` for devices controlled over `ASCOM Alpaca <https://ascom-standards.org>`_, ASCOM's network
+protocol: devices with Alpaca built in (e.g. the Pegasus Astro NYX mounts), and Windows ASCOM drivers made available
+on the network by ASCOM Remote. No extra Python packages are needed.
+
+The identity is the device number (or name) on the Alpaca server, then the server: ``'0@192.168.1.20:11111'``.
+Without ``device@``, device 0 is used; without ``:port``, port 11111. To find Alpaca servers on your network::
+
+    python -c "from openpogs.hardware.alpaca_client import discover; print(discover())"
+
+Mounts must support ``MoveAxis`` on both axes and be in alt-az mode; OpenPOGS reads the allowed rates from
+``AxisRates``. Cameras are any Alpaca camera; images are transferred with the binary ImageBytes format. See the
+*Alpaca* section of ``ARCHITECTURE.md`` for details.
+
+``examples/alpaca_GUI.py`` starts the GUI with Alpaca devices given by their numbers or names, e.g.::
+
+    python examples/alpaca_GUI.py --server 192.168.1.20:11111 --mount 0 --coarse 0 --fine 1 --location 37.98 23.73 100
+
+Before relying on a mount or camera, check what it reports and how fast it answers with
+``tests/regression/alpaca_check.py`` (``--help`` for the options); ``--move`` also checks that the mount moves
+at the commanded rates and in the right direction.
+
+Trying Alpaca without hardware
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+In real use, the Alpaca server belongs to the hardware (a mount with Alpaca built in, or ASCOM Remote on Windows)
+and OpenPOGS is its client. To try OpenPOGS without hardware, its tests include an Alpaca simulator server that
+stands in for the hardware: it serves OpenPOGS' simulated mount and satellite cameras as Alpaca devices, so nothing
+needs installing, and no Windows. From the ``openpogs`` folder:
+
+1. Start the simulator server. It serves a simulated mount (telescope 0) and simulated coarse and fine cameras
+   (camera 0 and 1), which draw the stars (and, with ``--tle``, a satellite) where the mount points, as seen from
+   Athens (``--location`` to change)::
+
+       python tests/alpaca_sim_server.py
+
+2. In another terminal, start the GUI with them::
+
+       python examples/alpaca_GUI.py --mount 0 --coarse 0 --fine 1 --location 37.98 23.73 100 --plate-scales 40.6 0.6
+
+   The hardware buttons say *Ready*, the Status panel shows the mount's position, and selecting *Coarse (CCL)* under
+   the live view shows the stars. Move the mount with *Manual Control*, and the stars move with it. The server
+   draws a satellite at its real position, so to track one this way it has to be passing over your location.
+
+3. To track a simulated satellite pass over Alpaca from open loop to fine tracking, and run the Alpaca tests::
+
+       python tests/regression/closed_loop_sim.py --mount alpaca --cameras alpaca
+       python -m unittest tests.test_alpaca
+
+4. Optionally, test against ASCOM's own Alpaca simulators: download ``ascom.alpaca.simulators.linux-x64.tar.xz``
+   from `ASCOM.Alpaca.Simulators <https://github.com/ASCOMInitiative/ASCOM.Alpaca.Simulators/releases>`_ (tested
+   with v0.5.0; there are Windows and macOS builds too), unpack it and run the tests with it::
+
+       export ASCOM_ALPACA_SIMULATORS=$PWD/../ascom.alpaca.simulators.linux-x64/ascom.alpaca.simulators
+       python -m unittest tests.test_alpaca.TestAscomSimulators
+
+   The tests start it on a free port with its telescope in alt-az mode, in a temporary folder.
 
 Simulated mount and cameras
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
