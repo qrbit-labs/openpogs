@@ -243,7 +243,7 @@ class TestWindow(WindowTestCase):
         window = self.open(kstars)
         self.assertEqual(window.kstars_frame.button['text'], 'Open KStars')
         kstars.is_connected = True
-        window.message_frame.update()
+        window.kstars_frame.update()
         self.assertEqual(window.kstars_frame.button['text'], 'KStars connected')
 
     def test_details_and_advanced_are_hidden_until_opened(self):
