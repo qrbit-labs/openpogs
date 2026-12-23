@@ -527,8 +527,9 @@ class KStarsServer:
         system.target.set_target_from_ra_dec(star.ra.deg, star.dec.deg)
 
         # Goto is also in the menu of satellites, planets and the Moon, and looks the same here
-        message = 'Target: a fixed position in the sky, RA {}h {:02d}m, Dec {:+.1f}'.format(
-            *divmod(round(ra * 60) % 1440, 60), dec)
+        position = 'RA {}h {:02d}m, Dec {:+.1f}'.format(*divmod(round(ra * 60) % 1440, 60), dec)
+        system.target.name = 'Fixed position ' + position
+        message = 'Target: a fixed position in the sky, ' + position
         if self.auto_start:
             now = time.to_datetime(timezone=timezone.utc)
             system.target.start_time = apy_time(now + timedelta(seconds=self._slew_time(now)))
@@ -571,6 +572,7 @@ class KStarsServer:
         name, tle = parse_tle(self._properties['SAT_TLE_TEXT'].values['TLE'])
         assert system.alignment.is_located, 'Set the location in OpenPOGS first'
         assert not system.control_loop_thread.is_running, 'OpenPOGS is already tracking. Abort first'
+        assert not system.is_aligning, 'OpenPOGS is busy. Abort first'
         now = apy_time.now().to_datetime(timezone=timezone.utc)
         satellite = sgp4.EarthSatellite(*tle, name=name, ts=self._timescale)
         name = name or 'satellite {}'.format(satellite.model.satnum)

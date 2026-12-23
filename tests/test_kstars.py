@@ -178,6 +178,7 @@ class TestKStarsServer(TestServer):
         self.assertAlmostEqual(az, 100, delta=.01)
         self.assertIn('fixed position', message)
         self.assertIn('Start tracking in OpenPOGS', message)
+        self.assertRegex(self.system.target.name, r'^Fixed position RA \d+h \d\dm, Dec [+-]\d+\.\d$')
         vega = SkyCoord(279.2347, 38.7837, unit='deg').transform_to(TETE(obstime=Time(PASS_TIME)))
         clock.set_time(PASS_TIME + timedelta(hours=8))  # Is up then
         self.goto(vega.ra.hour, vega.dec.deg)
@@ -194,6 +195,8 @@ class TestKStarsServer(TestServer):
                 self.assertIn(message, self.goto(*position))
         with mock.patch.object(type(self.system), 'is_busy', True):
             self.assertIn('busy', self.goto(ra, dec))
+        with mock.patch.object(type(self.system), 'is_aligning', True), self.assertRaisesRegex(IndiError, 'busy'):
+            self.track()
         self.assertFalse(self.system.target.has_target)
         with mock.patch('openpogs.kstars._SUN_DISTANCE', 4):
             self.assertIn('fixed position', self.goto(sun.ra.hour, sun.dec.deg + 5))
