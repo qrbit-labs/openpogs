@@ -2054,6 +2054,43 @@ class AlignmentFrame(ttk.Frame):
         self._update_stop = True
 
 
+# The values under Details: title, and for each row its name and keys in ControlLoopThread.state_cache or Mount.state_cache.
+# Two keys are altitude and azimuth, unless the name says otherwise
+DETAILS = (
+    ('Control loop', (
+        ('Axis speed (' + DEG + '/s)', 'alt_rate', 'azi_rate'),
+        ('Axis error (\u2033)', 'err_alt', 'err_azi'),
+        ('Correction (\u2033/s)', 'fb_alt', 'fb_azi'),
+        ('Accumulated error (\u2033 s)', 'int_alt', 'int_azi'),
+        ('Updates per second', 'freq'))),
+    ('Coarse camera', (
+        ('Sees the target', 'ct_has_track'),
+        ('Error now (\u2033)', 'ct_track_alt', 'ct_track_azi'),
+        ('Error, average (\u2033)', 'ct_mean_alt', 'ct_mean_azi'),
+        ('Error, total RMS (\u2033)', 'ct_rmse'),
+        ('Scatter of position (\u2033)', 'ct_track_sd'),
+        ('Search centre x, y (\u2033)', 'ct_search_x', 'ct_search_y'),
+        ('Search radius (\u2033)', 'ct_search_rad'))),
+    ('Fine camera', (
+        ('Sees the target', 'ft_has_track'),
+        ('Error now (\u2033)', 'ft_track_alt', 'ft_track_azi'),
+        ('Error, average (\u2033)', 'ft_mean_alt', 'ft_mean_azi'),
+        ('Error, total RMS (\u2033)', 'ft_rmse'),
+        ('Scatter of position (\u2033)', 'ft_track_sd'),
+        ('Search centre x, y (\u2033)', 'ft_search_x', 'ft_search_y'),
+        ('Search radius (\u2033)', 'ft_search_rad'))),
+)
+
+
+def format_detail(key, value):
+    """str: A value of a state cache, or a dash if there is none."""
+    if value is None:
+        return '\u2013'
+    if key.endswith('has_track'):
+        return 'Yes' if value else 'No'
+    return ('{:.3f}' if key.endswith('_rate') else '{:.1f}').format(value)
+
+
 class StatusFrame(ttk.Frame):
     """Extends tkinter.Frame for displaying Mount status"""
     def __init__(self, master, pypogs_system, logger):
@@ -2073,34 +2110,36 @@ class StatusFrame(ttk.Frame):
             self.summary_labels[name].grid(row=2+i, column=1, sticky=tk.E, pady=1)
         self.details_frame = CollapsibleFrame(self, 'Details')
         self.details_frame.grid(row=7, column=0, columnspan=2, sticky=tk.W+tk.E, pady=(8,0))
-        self.status_label = ttk.Label(self.details_frame.body, font='TkFixedFont')
-        self.status_label.pack()
+        self._add_details()
         self.update() # Sets status
 
-    def update(self):
-        self.logger.debug('StatusFrame got update request')
-        """Update status once. Auto update with start() and stop() instead."""
-        keys = ('alt_rate', 'azi_rate')  # The rest is in the summary
-        state = self.sys.mount.state_cache if self.sys.mount is not None else None
-        status_string = ''
-        for key in keys:
-            try:
-                status_string += ('{:>13s}:'.format(key) + '{: 7.2f}'.format(state[key]) + '\n')
-            except:
-                status_string += ('{:>13s}:'.format(key) + '  ---  ' + '\n')
-        state = self.sys.control_loop_thread.state_cache
-        for key in state.keys():
-            if key == 'mode': continue
-            try:
-                if key in ('ct_has_track', 'ft_has_track'):
-                    assert state[key] is not None
-                    status_string += ('{:>13s}:'.format(key) + '  {: <5}'.format(str(state[key])) + '\n')
-                else:
-                    status_string += ('{:>13s}:'.format(key) + '{: 7.2f}'.format(state[key]) + '\n')
-            except:
-                status_string += ('{:>13s}:'.format(key) + '  ---  ' + '\n')
+    def _add_details(self):
+        """PRIVATE: Create the table under Details."""
+        body = self.details_frame.body
+        body.columnconfigure(0, weight=1)
+        body.columnconfigure((1,2), minsize=round(75*get_text_scale()))
+        self.detail_labels = {}  # For each key of the state caches
+        row = 0
+        for title, details in DETAILS:
+            for column, text in enumerate((title, 'Altitude', 'Azimuth')):
+                ttk.Label(body, text=text, style='small.TLabel' if column else 'title.TLabel') \
+                    .grid(row=row, column=column, sticky=tk.E if column else tk.W, pady=(6 if row else 0, 0))
+            for name, *keys in details:
+                row += 1
+                ttk.Label(body, text=name).grid(row=row, column=0, sticky=tk.W)
+                for i, key in enumerate(keys):
+                    self.detail_labels[key] = ttk.Label(body)
+                    self.detail_labels[key].grid(row=row, column=3-len(keys)+i, sticky=tk.E)
+            row += 1
 
-        self.status_label['text'] = status_string.rstrip('\n')
+    def update(self):
+        """Update status once. Auto update with start() and stop() instead."""
+        self.logger.debug('StatusFrame got update request')
+        state = self.sys.control_loop_thread.state_cache
+        mount_state = self.sys.mount.state_cache if self.sys.mount is not None else None
+        values = {**(mount_state or {}), **state}
+        for key, label in self.detail_labels.items():
+            label['text'] = format_detail(key, values.get(key))
         self._update_summary(state)
         if not self._update_stop:
             self.after(self._update_after, self.update)

@@ -286,6 +286,19 @@ class TestWindow(WindowTestCase):
             frame.update()
             self.assertEqual(frame.values[0]['text'], '2.0\N{DEGREE SIGN}')
 
+    def test_details_have_all_values(self):
+        self.make_ready()
+        frame = self.open().status_frame
+        loop = self.system.control_loop_thread
+        self.assertEqual(set(loop.state_cache) - {'mode'} | {'alt_rate', 'azi_rate'}, set(frame.detail_labels))
+        self.assertEqual(frame.detail_labels['ct_has_track']['text'], '\u2013')
+        state = dict(loop.state_cache, ct_has_track=False, ft_has_track=True, ft_track_azi=-2.345, freq=np.float64(9.96))
+        with mock.patch.object(type(loop), 'state_cache', state):
+            frame.update()
+        self.assertEqual([frame.detail_labels[key]['text'] for key in ('ct_has_track', 'ft_has_track', 'ft_track_azi',
+                                                                      'freq', 'alt_rate')],
+                         ['No', 'Yes', '-2.3', '10.0', '0.000'])
+
     def test_azimuth_is_shown_as_in_kstars(self):
         self.assertEqual([format_azimuth(a) for a in (-106, 0, 359.97, -.01)],
                          [a + '\N{DEGREE SIGN}' for a in ('254.0', '0.0', '0.0', '0.0')])
@@ -314,7 +327,7 @@ class TestWindow(WindowTestCase):
 
     def test_details_and_advanced_are_hidden_until_opened(self):
         window = self.open()
-        for frame, content in ((window.status_frame.details_frame, window.status_frame.status_label),
+        for frame, content in ((window.status_frame.details_frame, window.status_frame.detail_labels['freq']),
                                (window.advanced_frame, window.control_prop_frame)):
             self.assertFalse(content.winfo_ismapped())
             frame.button.invoke()
@@ -326,7 +339,7 @@ class TestWindow(WindowTestCase):
         window.status_frame.details_frame.button.invoke()
         window.advanced_frame.button.invoke()  # Closes the other one
         window.root.update()
-        self.assertFalse(window.status_frame.status_label.winfo_ismapped())
+        self.assertFalse(window.status_frame.detail_labels['freq'].winfo_ismapped())
         self.assertTrue(window.control_prop_frame.winfo_ismapped())
 
     def test_auto_camera(self):

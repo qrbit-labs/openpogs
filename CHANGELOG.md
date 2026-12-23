@@ -67,6 +67,7 @@ link to the pull request.
 - The controls are in the order of use: setup, target, telescope. *Manual control* and the *Camera tools* (*Manual
   Acquire*, *Add Offset*, *Align Cameras*) are hidden until clicked. ([#32])
 - Azimuths are shown from 0 to 360 degrees, as in KStars. *Set Manual* is now *Set Target*. ([#32])
+- *Details* is a table with names and units, such as "Search radius (″)" instead of `ct_search_rad`. ([#32])
 - Flat buttons, dark entry fields and one font. ([#32])
 - *Set from File* is gone from the window: it was never implemented. ([#32])
 - The stop button is always enabled, but red only while the telescope tracks or moves. ([#32])
