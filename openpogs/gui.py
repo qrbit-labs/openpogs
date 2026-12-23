@@ -1373,7 +1373,6 @@ class SetupWindow(tk.Toplevel):
         self._update_after = 1000
         self._update_stop = True
 
-        ttk.Button(self, text='Close', command=self.withdraw).pack(side=tk.BOTTOM, fill=tk.X, pady=(10,0))
         self.scroll_frame = ScrollableFrame(self)
         self.scroll_frame.pack(fill=tk.BOTH, expand=True)
         self.body = self.scroll_frame.body
