@@ -40,6 +40,7 @@ import logging
 # Internal imports:
 from .error_graph import ErrorGraphFrame, get_text_scale
 from .hardware import Camera, Mount
+from .kstars_frame import KStarsFrame
 from .profiles import DEVICES, Profiles, apply_profile, apply_settings, get_profile
 from .status import MODE_NAMES, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
     tracking_error
@@ -66,7 +67,7 @@ class GUI:
         gui_update_ms (int, optional): How often (in milliseconds) the GUI should update (default 500).
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
             the folder *openpogs*/debug/ will be used/created.
-        kstars (openpogs.kstars.KStarsServer, optional): The server for KStars, to show if KStars is connected.
+        kstars (openpogs.kstars.KStarsServer, optional): The server for KStars. If None, *Open KStars* starts one.
         profile_folder (pathlib.Path, optional): Where profiles are saved, see openpogs.profiles.
     """
     def __init__(self, pypogs_system, gui_update_ms=500, debug_folder=None, kstars=None, profile_folder=None):
@@ -163,10 +164,14 @@ class GUI:
         self.control_prop_frame = ControlPropertiesFrame(self.advanced_frame.body, self.sys, self.logger)
         self.control_prop_frame.pack(fill=tk.X)
 
+        self.logger.debug('Loading KStarsFrame')
+        self.kstars_frame = KStarsFrame(self.root, self.sys, self.logger, kstars, self.watcher)
+        self.kstars_frame.grid(row=3, column=0, columnspan=2, padx=10, pady=(0,10), sticky=tk.E+tk.W)
+
         self._updated_frames = (self.message_frame, self.hardware_frame, self.live_frame, self.error_frame,
                                 self.setup_window, self.alignment_frame,
                                 self.target_frame, self.tracking_control_frame, self.status_frame,
-                                self.tracking_modes_frame)
+                                self.tracking_modes_frame, self.kstars_frame)
         for frame in self._updated_frames:
             frame.start(gui_update_ms)
 
@@ -190,7 +195,8 @@ class GUI:
         graph_height = self.error_frame.min_height + 10
         self.right_frame.rowconfigure(0, minsize=live_height)
         self.right_frame.rowconfigure(1, minsize=graph_height)
-        lowest = self.message_frame.winfo_reqheight() + live_height + graph_height + 20
+        lowest = self.message_frame.winfo_reqheight() + live_height + graph_height + 20 \
+            + self.kstars_frame.winfo_reqheight() + 10
         self.root.minsize(min(narrowest, screen[0]), min(lowest, screen[1]))
         self.root.geometry('{}x{}'.format(min(width, screen[0]), min(height, screen[1])))
 
@@ -256,7 +262,6 @@ class MessageFrame(tk.Frame):
         self.logger.debug('Creating MessageFrame')
         super().__init__(master, bg='gray15')
         self.watcher = watcher
-        self.kstars = kstars = watcher.kstars
         self._update_stop = True
         self._update_after = 1000
         self.font = tk_font.nametofont('TkDefaultFont').copy()
@@ -268,9 +273,6 @@ class MessageFrame(tk.Frame):
                                       wraplength=600, width=1)
         self.message_label.grid(row=0, column=1, padx=12, pady=10, sticky=tk.W+tk.E)
         self.message_label.bind('<Configure>', lambda event: self.message_label.configure(wraplength=event.width))
-        self.kstars_label = tk.Label(self, bg='gray15')
-        if kstars is not None:
-            self.kstars_label.grid(row=0, column=2, padx=12)
         self.update()
 
     def update(self):
@@ -281,10 +283,6 @@ class MessageFrame(tk.Frame):
             self.colour_frame['bg'] = LEVEL_COLOURS[status.level]
         except Exception:  # E.g. the target was changed from KStars at the same moment. Try again next time
             self.logger.debug('Could not get status', exc_info=True)
-        if self.kstars is not None:
-            connected = self.kstars.is_connected
-            self.kstars_label['text'] = 'KStars connected' if connected else 'KStars not connected'
-            self.kstars_label['fg'] = LEVEL_COLOURS['locked'] if connected else 'gray65'
         if not self._update_stop:
             self.after(self._update_after, self.update)
 

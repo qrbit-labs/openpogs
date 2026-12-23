@@ -239,12 +239,12 @@ class TestWindow(WindowTestCase):
         self.assertIn('Highest', window.target_frame.status_label['text'])
 
     def test_kstars_connection(self):
-        kstars = SimpleNamespace(is_connected=False)
+        kstars = SimpleNamespace(is_connected=False, kstars_location=None, location_distance=None, clock_error=None)
         window = self.open(kstars)
-        self.assertEqual(window.message_frame.kstars_label['text'], 'KStars not connected')
+        self.assertEqual(window.kstars_frame.button['text'], 'Open KStars')
         kstars.is_connected = True
         window.message_frame.update()
-        self.assertEqual(window.message_frame.kstars_label['text'], 'KStars connected')
+        self.assertEqual(window.kstars_frame.button['text'], 'KStars connected')
 
     def test_details_and_advanced_are_hidden_until_opened(self):
         window = self.open()
