@@ -23,7 +23,7 @@ qrbit-labs/indi-sattrack-simulator; see "Trying INDI without hardware" in docs/i
 If indiserver stops with "bind: Address already in use", another INDI server is running: start this one with its
 own port and socket (indiserver -p 7625 -u /tmp/openpogs-indi.sock ...) and add --server localhost:7625.
 
-With --kstars, satellites can be chosen in KStars: connect it to localhost port 7630, right-click a satellite and pick
+Satellites can be chosen in KStars: click Open KStars, then right-click a satellite in KStars and pick
 OpenPOGS > Track satellite. See "Choosing the satellite in KStars" in docs/installation.rst.
 
 KStars can watch the mount at the same time, as a second client of the same INDI server; see step 6 of "Trying INDI
@@ -77,7 +77,7 @@ try:
         kstars = KStarsServer(system, port=args.kstars, auto_start=args.kstars_auto_start)
         kstars.start()
 
-    openpogs.GUI(system, 500)
+    openpogs.GUI(system, 500, kstars=kstars)
 finally:
     if kstars is not None:
         kstars.stop()

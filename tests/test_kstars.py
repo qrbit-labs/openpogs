@@ -1,21 +1,27 @@
 """Tests of the INDI server that takes satellites from KStars (openpogs.kstars), with OpenPOGS' own INDI client in the
 place of KStars: it sends what KStars sends."""
 
+import gc
 import logging
 import socket
 import tempfile
 import time
+import tkinter as tk
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 from astropy.time import Time
 from skyfield.api import EarthSatellite, load, wgs84
 
 import openpogs
+from openpogs import kstars
 from openpogs.hardware.indi_client import IndiClient, IndiError
 from openpogs.kstars import DEVICE, KStarsServer, find_pass, parse_tle
+from openpogs.kstars_frame import KStarsFrame, format_location, format_seconds
 from openpogs.sim.clock import clock
 
 logging.disable(logging.WARNING)  # Keep test output readable
@@ -107,7 +113,7 @@ class TestServer(unittest.TestCase):
         client = IndiClient('127.0.0.1', self.server.port)
         client.connect()
         self.addCleanup(client.close)
-        client.wait_for_property(DEVICE, 'SAT_TRACKING_STAT')
+        client.wait_for_property(DEVICE, 'TIME_UTC')  # The last one
         return client
 
     def track(self, tle=KSTARS_TLE):
@@ -170,6 +176,185 @@ class TestKStarsServer(TestServer):
                 except ConnectionResetError:
                     pass
         self.abort()  # The other client is still served
+
+
+class TestLocationAndClock(TestServer):
+    def send_location(self, lat, lon, height=50):
+        self.client.set_and_wait(DEVICE, 'GEOGRAPHIC_COORD', {'LAT': lat, 'LONG': lon % 360, 'ELEV': height},
+                                 ok_states=('Ok',))
+
+    def send_time(self, seconds, offset=2):
+        """KStars' clock, that many seconds ahead."""
+        time = clock.now() + timedelta(seconds=seconds)
+        self.client.set_and_wait(DEVICE, 'TIME_UTC', {'UTC': time.strftime('%Y-%m-%dT%H:%M:%S+00:00'),
+                                                      'OFFSET': str(offset)}, ok_states=('Ok',))
+
+    def assertLocation(self, lat, lon):
+        location = self.system.alignment.get_location_lat_lon_height()
+        self.assertAlmostEqual(location[0], lat, places=5)
+        self.assertAlmostEqual(location[1], lon, places=5)
+
+    def test_location_is_taken_if_there_is_none(self):
+        self.system.alignment._location = None
+        self.send_location(40.7, -74)
+        self.assertLocation(40.7, -74)
+        self.assertIsNone(self.server.location_distance)
+
+    def test_other_location_is_not_taken_without_asking(self):
+        self.send_location(LOCATION[0] + .001, LOCATION[1])
+        self.assertIsNone(self.server.location_distance)  # 100 m doesn't matter
+        self.send_location(LOCATION[0] + 1, LOCATION[1])
+        self.assertAlmostEqual(self.server.location_distance, 111.2, delta=.1)
+        self.assertLocation(*LOCATION[:2])
+        self.server.use_kstars_location()
+        self.assertLocation(LOCATION[0] + 1, LOCATION[1])
+        self.assertIsNone(self.server.location_distance)
+        # Still level and facing north, at the new location
+        self.assertAlmostEqual(self.system.alignment.get_com_altaz_from_enu_altaz((50, 20))[0], 50, places=3)
+
+    def test_location_does_not_change_while_tracking(self):
+        self.send_location(10, 10)
+        with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
+            with self.assertRaisesRegex(AssertionError, 'Stop tracking'):
+                self.server.use_kstars_location()
+        self.assertLocation(*LOCATION[:2])
+
+    def test_bad_location_is_refused(self):
+        with self.assertRaisesRegex(IndiError, 'Not a location'):
+            self.send_location(91, 0)
+        self.assertIsNone(self.server.kstars_location)
+
+    def test_clock(self):
+        self.send_time(1)
+        self.assertIsNone(self.server.clock_error)
+        self.send_time(-7200)
+        self.assertAlmostEqual(self.server.clock_error, -7200, delta=2)
+        with mock.patch.object(kstars, '_call_kstars') as call:
+            self.server.correct_kstars_clock()
+        local = PASS_TIME + timedelta(hours=2)
+        self.assertEqual(call.call_args_list[0].args[:6], ('/KStars', 'setLocalTime', *local.timetuple()[:4]))
+
+    def test_forgotten_when_kstars_disconnects(self):
+        self.send_location(10, 10)
+        self.send_time(100)
+        self.client.close()
+        self.assertTrue(wait_until(lambda: not self.server.is_connected))
+        self.assertEqual((self.server.kstars_location, self.server.location_distance, self.server.clock_error),
+                         (None,) * 3)
+
+
+class TestOpenKStars(TestServer):
+    def setUp(self):
+        super().setUp()
+        self.client.close()
+        self.assertTrue(wait_until(lambda: not self.server.is_connected))
+        self.is_open = False
+        self.popen = self.patch(kstars.subprocess, 'Popen', side_effect=self.open_program)
+        self.call = self.patch(kstars, '_call_kstars', side_effect=self.answer)
+        self.patch(kstars, 'which', side_effect=lambda name: '/usr/bin/' + name)
+
+    def patch(self, *args, **kwargs):
+        patch = mock.patch.object(*args, **kwargs)
+        self.addCleanup(patch.stop)
+        return patch.start()
+
+    def open_program(self, command, **kwargs):
+        self.is_open = True
+        return SimpleNamespace(poll=lambda: None)
+
+    def answer(self, path, method, *args):
+        assert self.is_open, 'KStars does not answer'
+        if method == 'connect':
+            self.assertEqual(args, ('localhost', self.server.port))
+            self.connect()
+
+    def test_opens_and_connects(self):
+        self.server.open_kstars()
+        self.popen.assert_called_once()
+        self.assertTrue(self.server.is_connected)
+
+    def test_uses_kstars_that_is_open(self):
+        self.is_open = True
+        self.server.open_kstars()
+        self.popen.assert_not_called()
+        self.assertTrue(self.server.is_connected)
+
+    def test_without_kstars(self):
+        with mock.patch.object(kstars, 'which', side_effect=lambda name: None if name == 'kstars' else name):
+            with self.assertRaisesRegex(AssertionError, 'not installed'):
+                self.server.open_kstars()
+        with mock.patch.object(kstars, 'which', return_value=None):  # E.g. Windows
+            with self.assertRaisesRegex(AssertionError, 'Device Manager.*{}'.format(self.server.port)):
+                self.server.open_kstars()
+
+
+class TestKStarsFrame(unittest.TestCase):
+    """The bar in the window, with a made-up server."""
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as err:
+            self.skipTest('No display: {}'.format(err))
+        self.addCleanup(self.close)
+        self.server = SimpleNamespace(is_connected=False, kstars_location=None, location_distance=None,
+                                      clock_error=None, open_kstars=mock.Mock(), use_kstars_location=mock.Mock(),
+                                      correct_kstars_clock=mock.Mock())
+        self.system = SimpleNamespace(alignment=SimpleNamespace(is_located=True))
+        self.frame = KStarsFrame(self.root, self.system, logging.getLogger('test'), self.server)
+
+    def close(self):
+        self.root.destroy()
+        self.root = self.frame = None
+        gc.collect()  # Here: Tcl crashes if its objects are deleted in the thread of a later test
+
+    def notice(self):
+        self.frame.update()
+        return self.frame.notice_label['text']
+
+    def buttons(self):
+        return [button['text'] for button in self.frame.action_buttons if button.winfo_manager()]
+
+    def test_format(self):
+        self.assertEqual(format_location((-33.9, 18.4, 0)), '33.90° S, 18.40° E')
+        self.assertEqual([format_seconds(s) for s in (5, 130, 7200, 86400*3)],
+                         ['5 seconds', '2 minutes', '2 hours', '3 days'])
+
+    def test_open(self):
+        self.server.open_kstars.side_effect = AssertionError('KStars is not installed')
+        self.frame.button.invoke()
+        self.assertTrue(wait_until(lambda: self.notice() == 'KStars is not installed'))
+        self.frame.action_buttons[0].invoke()
+        self.assertEqual(self.notice(), '')
+        self.server.is_connected = True
+        self.notice()
+        self.assertEqual(self.frame.button['text'], 'KStars connected')
+        self.assertTrue(self.frame.button.instate(['disabled']))
+
+    def test_other_location(self):
+        self.server.is_connected, self.server.kstars_location, self.server.location_distance = True, (40, -74, 0), 7900
+        self.assertIn('7,900 km', self.notice())
+        self.assertEqual(self.buttons(), ['Use that of KStars', 'Keep this one'])
+        self.frame.action_buttons[0].invoke()
+        self.server.use_kstars_location.assert_called_once()
+        self.frame.action_buttons[1].invoke()
+        self.assertEqual((self.notice(), self.buttons()), ('', []))
+        self.server.kstars_location = (50, 0, 0)  # Another one: ask again
+        self.assertIn('50.00', self.notice())
+
+    def test_location_was_taken(self):
+        self.system.alignment.is_located = False
+        self.frame.update()
+        self.server.is_connected, self.server.kstars_location = True, (40, -74, 0)
+        self.system.alignment.is_located = True
+        self.assertIn('was taken from KStars', self.notice())
+        self.frame.action_buttons[0].invoke()
+        self.assertEqual(self.notice(), '')
+
+    def test_clock(self):
+        self.server.is_connected, self.server.clock_error = True, -7200
+        self.assertIn('2 hours behind', self.notice())
+        self.frame.action_buttons[0].invoke()
+        self.assertTrue(wait_until(lambda: self.server.correct_kstars_clock.called))
 
 
 class TestAutoStart(TestServer):

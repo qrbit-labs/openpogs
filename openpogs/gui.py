@@ -33,6 +33,9 @@ import numpy as np
 from pathlib import Path
 import logging
 
+# Internal imports:
+from .kstars_frame import KStarsFrame
+
 COMMAND = 0
 MOUNT = 1
 ENU = 2
@@ -51,8 +54,9 @@ class GUI:
         gui_update_ms (int, optional): How often (in milliseconds) the GUI should update (default 500).
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
             the folder *openpogs*/debug/ will be used/created.
+        kstars (openpogs.kstars.KStarsServer, optional): The server for KStars. If None, *Open KStars* starts one.
     """
-    def __init__(self, pypogs_system, gui_update_ms=500, debug_folder=None):
+    def __init__(self, pypogs_system, gui_update_ms=500, debug_folder=None, kstars=None):
         # Logger setup
         self._debug_folder = None
         if debug_folder is None:
@@ -129,6 +133,11 @@ class GUI:
         self.status_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
         self.status_frame.start(gui_update_ms)
 
+        self.logger.debug('Loading KStarsFrame')
+        self.kstars_frame = KStarsFrame(self.root, self.sys, self.logger, kstars)
+        self.kstars_frame.grid(row=2, column=0, columnspan=3, padx=10, pady=(0,10), sticky=tk.E+tk.W)
+        self.kstars_frame.start(gui_update_ms)
+
         self.logger.info('OpenPOGS GUI created')
         self.logger.debug('Setting delete function and starting tkinter mainloop')
 
@@ -138,6 +147,10 @@ class GUI:
     def __del__(self):
         try:
             self.status_frame.stop()
+        except:
+            pass
+        try:
+            self.kstars_frame.stop()
         except:
             pass
         try:
