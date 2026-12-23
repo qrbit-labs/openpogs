@@ -178,6 +178,7 @@ class ControlLoopThread:
         self._min_loop_time = .2  # 5 Hz
         # Loop management
         self._stop_loop = True
+        self._slewing_to_start = False
         # Cache of the state of the telescope
         self._empty_state_cache = {'mode': None, 'freq': None, 'fb_alt': None, 'fb_azi': None,
                                    'err_alt': None, 'err_azi': None, 'int_alt': None,
@@ -689,7 +690,13 @@ class ControlLoopThread:
         self._stop_loop = True
         if self._thread is not None and self._thread.is_alive():
             self._log_debug('Waiting for worker thread to exit')
-            self._thread.join()
+            while self._thread.is_alive():
+                if self._slewing_to_start:  # Would otherwise finish the slew first
+                    try:
+                        self._parent.mount.stop()
+                    except BaseException:
+                        self._log_warning('Failed to stop slew.', exc_info=True)
+                self._thread.join(.2)
         self._state_cache = self._empty_state_cache
         self._log_info('Control thread stopped.')
 
@@ -752,10 +759,21 @@ class ControlLoopThread:
         difference = np.sqrt(np.sum(((target_alt_az - mount_alt_az + 180) % 360-180) ** 2))
         if difference > 1:  # If more than 1 degree off
             self._log_info('Slewing to target start position.')
-            self._parent.slew_to_target(start_time)
-        while start_time > apy_time.now():  # Wait to start
+            self._slewing_to_start = True
+            try:
+                self._parent.slew_to_target(start_time)
+            except AssertionError:
+                if not self._stop_loop:
+                    raise
+            finally:
+                self._slewing_to_start = False
+        if start_time > apy_time.now():  # Wait to start
             self._log_info('Waiting for target to rise.')
-            sleep(min(10, (start_time - apy_time.now()).sec))
+        while not self._stop_loop and start_time > apy_time.now():
+            sleep(max(0, min(.2, (start_time - apy_time.now()).sec)))
+        if self._stop_loop:
+            self._log_info('Stopped before tracking started.')
+            return
         self._log_info('Starting closed loop tracking.')
         # Start the trackers
         if self._parent.coarse_track_thread is not None:

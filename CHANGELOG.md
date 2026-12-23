@@ -33,8 +33,21 @@ link to the pull request.
   mount has about 0.45° of backlash. Not yet tested on a satellite or with other equatorial mounts; `docs/hardware.rst`
   lists what is known about each driver. ([#29])
 
+- **Satellites from KStars**: right-click a satellite in KStars and pick *Track satellite* to make it OpenPOGS'
+  target. `openpogs.kstars.KStarsServer` shows OpenPOGS to KStars as an INDI mount, finds the pass, and sends the
+  mount's position back; KStars' *Abort* stops OpenPOGS. Tracking is started in OpenPOGS, or by KStars with
+  `auto_start`. Off until *Open KStars* is clicked or a script is run with `--kstars`. Tested with KStars 3.8.6 and
+  simulated mounts. ([#30])
+- **Stars from KStars**: right-click a star and pick *Goto* to make it OpenPOGS' target. KStars only sends the position, so
+  OpenPOGS follows a fixed position in the sky; use *Track satellite* for satellites. Positions near the Sun or below the
+  horizon are refused. Tested with KStars 3.8.6 and a simulated mount. ([#30])
+- **Open KStars**: one click in the GUI opens KStars and connects it (on Linux). OpenPOGS takes the location from KStars
+  if it has none, asks which one to use if they differ, and warns if KStars' clock is wrong. ([#30])
+
 ### Fixed
 
+- Stopping while the mount slews to the start of a pass, or waits for the satellite to rise, takes effect at once.
+  Before, the GUI froze until the slew ended or the pass began. ([#30])
 - `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
 - `IndiMount` sets the rates to zero before it switches tracking off. A mount can keep the last ones and use
   them when tracking is next switched on. ([#29])
@@ -180,3 +193,4 @@ Check your scripts for these differences:
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17
 [#18]: https://github.com/qrbit-labs/openpogs/pull/18
 [#29]: https://github.com/qrbit-labs/openpogs/pull/29
+[#30]: https://github.com/qrbit-labs/openpogs/pull/30

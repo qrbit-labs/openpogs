@@ -21,6 +21,10 @@ Installation and use of the GUI are described in the other pages of this documen
 .. autoclass:: openpogs.SpotTracker
    :members:
 
+.. automodule:: openpogs.kstars
+.. autoclass:: openpogs.kstars.KStarsServer
+   :members:
+
 .. automodule:: openpogs.hardware
 .. automodule:: openpogs.hardware.base
 .. autoclass:: openpogs.Camera

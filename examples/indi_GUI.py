@@ -23,6 +23,9 @@ qrbit-labs/indi-sattrack-simulator; see "Trying INDI without hardware" in docs/i
 If indiserver stops with "bind: Address already in use", another INDI server is running: start this one with its
 own port and socket (indiserver -p 7625 -u /tmp/openpogs-indi.sock ...) and add --server localhost:7625.
 
+Satellites can be chosen in KStars: click Open KStars, then right-click a satellite in KStars and pick
+OpenPOGS > Track satellite. See "Choosing the satellite in KStars" in docs/installation.rst.
+
 KStars can watch the mount at the same time, as a second client of the same INDI server; see step 6 of "Trying INDI
 without hardware" in docs/installation.rst.
 """
@@ -32,6 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import openpogs
+from openpogs.kstars import KStarsServer
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--server', help='INDI server host:port (default localhost:7624)')
@@ -40,6 +44,10 @@ parser.add_argument('--coarse', help='INDI device name of the coarse camera (als
 parser.add_argument('--fine', help='INDI device name of the fine camera')
 parser.add_argument('--location', nargs=3, type=float, metavar=('LAT', 'LON', 'HEIGHT'),
                     help='latitude and longitude (degrees) and height (m) of the telescope')
+parser.add_argument('--kstars', nargs='?', type=int, const=7630, metavar='PORT',
+                    help="take satellites from KStars: its Track satellite sets the target (port default 7630)")
+parser.add_argument('--kstars-auto-start', action='store_true',
+                    help='with --kstars, Track satellite in KStars also starts tracking, which moves the mount')
 args = parser.parse_args()
 
 
@@ -54,6 +62,7 @@ def add(add_device, name):
 
 
 system = openpogs.System()
+kstars = None
 try:
     if args.location:
         system.alignment.set_location_lat_lon(*args.location)
@@ -64,6 +73,12 @@ try:
     if args.fine:
         add(system.add_fine_camera, args.fine)
 
-    openpogs.GUI(system, 500)
+    if args.kstars is not None:
+        kstars = KStarsServer(system, port=args.kstars, auto_start=args.kstars_auto_start)
+        kstars.start()
+
+    openpogs.GUI(system, 500, kstars=kstars)
 finally:
+    if kstars is not None:
+        kstars.stop()
     system.deinitialize()
