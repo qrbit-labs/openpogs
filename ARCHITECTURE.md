@@ -15,6 +15,7 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 | `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
 | `openpogs/status.py` | `get_status`: what the system is doing and what to do next, in plain words. The GUI shows it |
 | `openpogs/kstars.py` | `KStarsServer`: takes satellites to track from KStars, see [KStars](#kstars) |
+| `openpogs/kstars_frame.py` | The GUI's bar with *Open KStars* |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` and `alpaca_GUI.py` (start the GUI with INDI or Alpaca devices) |
 | `tests/` | Unit tests, comparisons with the original pypogs code, and end-to-end scripts in `tests/regression/`, see [Testing](#testing) |
@@ -303,6 +304,12 @@ public functions, so it works with any mount and no INDI driver has to change. I
   `auto_start` that time is set to when the mount can get there; otherwise it would arrive degrees behind.
 - **Position.** The mount's angles are converted through the `Alignment` to RA/Dec of date. While tracking they come
   from `state_cache`, to add no traffic to the mount.
+- **Opening KStars.** `open_kstars` starts KStars and has it connect, over D-Bus with `gdbus`, so only on Linux. KStars
+  answers on D-Bus a few seconds before `/KStars/INDI` exists, so wait for that.
+- **Location and time.** KStars sends `GEOGRAPHIC_COORD` and `TIME_UTC` when it connects, and `TIME_UTC` again whenever
+  its clock is set, but not a location that is changed later, nor that its clock is paused or sped up. The location is
+  used only if OpenPOGS has none or the operator asks for it. The time is only compared: one second is up to a degree
+  of a satellite's path, and KStars' clock can show any date.
 - **Safety.** Listens on 127.0.0.1 by default; sets the target only, unless `auto_start`; refuses a new target while
   tracking; disconnects a client that doesn't read within 2 s, so that it can't hold up an abort.
 

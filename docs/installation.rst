@@ -326,21 +326,22 @@ OpenPOGS can take its target from KStars: right-click a satellite on the sky map
 this, OpenPOGS shows itself to KStars as an INDI mount called *OpenPOGS*, so it works with every mount OpenPOGS can
 drive, INDI or not. Tested with KStars 3.8.6 and simulated mounts; not yet with a telescope.
 
-1. Start OpenPOGS with ``--kstars``::
-
-       python examples/indi_GUI.py --mount "SatTrack Mount Simulator" --location 37.98 23.73 100 --kstars
-
-   or, in your own script, start ``openpogs.kstars.KStarsServer(system)`` before the GUI. Set the location and
-   alignment in OpenPOGS as usual.
-2. In KStars, set the same location, show the satellites and update their TLEs (see `Tracking a real satellite`_).
-3. In KStars' *Device Manager*, *Add Host* with ``localhost`` and port 7630, and *Connect*.
+1. Start OpenPOGS and click *Open KStars*. On Linux this opens KStars and connects it. On other systems, open KStars
+   yourself, and in its *Device Manager*, *Add Host* with ``localhost`` and port 7630, and *Connect*.
+2. Check the location. If OpenPOGS has none, it takes the one of KStars and asks if it is right. If they differ, it asks
+   which one to use. Then align the telescope in OpenPOGS as usual.
+3. In KStars, show the satellites and update their TLEs (see `Tracking a real satellite`_). If KStars' clock is wrong,
+   OpenPOGS says so, and *Correct KStars' clock* sets it. Tracking always uses the clock of the computer, not KStars'.
 4. Zoom in on the satellite, right-click it, and pick *OpenPOGS → Track satellite*. If the menu is of a star or galaxy
    next to it, zoom in further or pause KStars' clock while you click.
 
-To try it without a telescope, open KStars with Athens as its location and run a simulated pass, which also sets
-KStars' clock to the simulation's (on Linux)::
+To try it without a telescope, run a simulated pass over Athens, click *Open KStars*, and then *Correct KStars'
+clock*, which sets it to the simulation's::
 
     python examples/satellite_pass.py --tle stations.tle --wait 120 --kstars --kstars-auto-start
+
+In your own script, start ``openpogs.kstars.KStarsServer(system)`` and pass it to the GUI as ``kstars``. With
+``--kstars`` the examples do this at once, without waiting for a click on *Open KStars*.
 
 OpenPOGS finds the current or next pass above 10 degrees and sets it as the target; click *Start Tracking* in
 OpenPOGS to track it. With ``--kstars-auto-start``, *Track satellite* also starts tracking, **which moves the mount

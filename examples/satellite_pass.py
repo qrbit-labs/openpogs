@@ -15,11 +15,10 @@ Get the TLE file from CelesTrak, for example the space stations::
 Each satellite's name is on the line before its two TLE lines; without --satellite the first one is used. To show
 the satellite in KStars as well, see "Tracking a real satellite" in docs/installation.rst.
 
-With --kstars, no target is set: choose the satellite in KStars, see "Choosing the satellite in KStars" there. Open
-KStars first, with Athens as its location: this script then sets KStars' clock to the simulation clock (on Linux).
+With --kstars, no target is set: choose the satellite in KStars, see "Choosing the satellite in KStars" there. Set
+KStars' location to Athens and its clock to the simulation clock; the GUI's bar for KStars helps with the clock.
 """
 import argparse
-import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -29,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from astropy.time import Time
 
 import openpogs
-from openpogs.kstars import KStarsServer
+from openpogs.kstars import KStarsServer, set_kstars_clock
 from openpogs.hardware.simulated import attach
 from openpogs.sim.clock import clock
 
@@ -72,18 +71,6 @@ def next_culmination(tle):
     sys.exit('No pass higher than {} degrees in the next 24 hours'.format(MIN_ALT))
 
 
-def set_kstars_clock(time):
-    """Set the clock of a running KStars, over D-Bus, so that it shows the satellite where the simulation has it."""
-    local = time.astimezone(ZoneInfo(TIME_ZONE))
-    command = ['gdbus', 'call', '--session', '--dest', 'org.kde.kstars', '--object-path', '/KStars', '--method',
-               'org.kde.kstars.setLocalTime', *(str(value) for value in local.timetuple()[:6])]
-    try:
-        subprocess.run(command, check=True, capture_output=True, timeout=5)
-        print("KStars' clock is set to the simulation clock.")
-    except (OSError, subprocess.SubprocessError):
-        print("Could not set KStars' clock: is KStars open? Without it, KStars shows the satellite in another place.")
-
-
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--tle', metavar='FILE', required=True, help='TLE file of the satellite')
 parser.add_argument('--satellite', metavar='NAME', help='satellite in the TLE file (default: the first)')
@@ -108,7 +95,11 @@ print('Next pass of {}: {:%Y-%m-%d %H:%M:%S} to {:%H:%M:%S} UTC, highest {:.0f} 
           clock_start))
 clock.set_time(clock_start)
 if args.kstars is not None:
-    set_kstars_clock(clock_start)
+    try:
+        set_kstars_clock(clock_start, clock_start.astimezone(ZoneInfo(TIME_ZONE)).utcoffset().total_seconds() / 3600)
+        print("KStars' clock is set to the simulation clock.")
+    except AssertionError:
+        print("KStars is not open yet. Click Open KStars, then Correct KStars' clock to set it to the simulation clock.")
 with clock.patch_astropy():  # pypogs uses the simulation clock too
     system = openpogs.System()
     kstars = None

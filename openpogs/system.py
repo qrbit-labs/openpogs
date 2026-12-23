@@ -1212,6 +1212,7 @@ class Alignment:
         self._MX_enu2itrf = None  # Inverse of above
         self._MX_itrf2mnt = None  # Matrix transforming vectors in ITRF-xyz to MNT-xyz
         self._MX_mnt2itrf = None  # Inverse of above
+        self._method = None  # How the alignment was made
         # Correction factors
         self._Alt0 = 0.0  # Altitude zero offset
         self._Cvd = 0.0  # Vertical deflection coefficient
@@ -1254,6 +1255,15 @@ class Alignment:
     def is_aligned(self):
         """bool: Returns True if telescope has location."""
         return self._MX_itrf2mnt is not None
+
+    @property
+    def method(self):
+        """str or None: How the telescope was aligned: 'enu', 'equatorial' or 'observations' (of stars)."""
+        return self._method if self.is_aligned else None
+
+    def set_alignment(self, method):
+        """Align with set_alignment_enu() (method 'enu') or set_alignment_equatorial() ('equatorial')."""
+        {'enu': self.set_alignment_enu, 'equatorial': self.set_alignment_equatorial}[method]()
 
     @property
     def is_located(self):
@@ -1711,6 +1721,7 @@ class Alignment:
         self._logger.info('MNT b cross c gives a: ' + str(np.round(Mx, 3).squeeze()) + '.')
         # Set the values
         self._MX_itrf2mnt = np.vstack((Mx, My, Mz))
+        self._method = 'observations'
         self._MX_mnt2itrf = self._MX_itrf2mnt.transpose()
         self._Alt0 = alt0
         self._Cvd = Cvd
@@ -1751,6 +1762,7 @@ class Alignment:
         """
         assert self.is_located, 'No location'
         self._MX_itrf2mnt = self._MX_itrf2enu
+        self._method = 'enu'
         self._MX_mnt2itrf = self._MX_enu2itrf
         self._Alt0 = 0
         self._Cvd = 0
@@ -1768,6 +1780,7 @@ class Alignment:
         """
         assert self.is_located, 'No location'
         lon = np.deg2rad(self.get_location_lat_lon_height()[1])
+        self._method = 'equatorial'
         self._MX_itrf2mnt = np.array([[np.sin(lon), -np.cos(lon), 0],  # Hour angle +90 deg, on the equator
                                       [np.cos(lon), np.sin(lon), 0],  # The meridian, on the equator
                                       [0, 0, 1]])  # The pole
