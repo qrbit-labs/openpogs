@@ -1424,6 +1424,54 @@ def device_state(device):
     return ('Ready', 'ready.TButton') if device.is_init else ('Not ready', 'failed.TButton')
 
 
+# What the settings of the devices are called in the window
+SETTING_NAMES = {
+    # Mounts
+    'home_alt_az': 'Home position: altitude, azimuth (\u00b0)',
+    'max_rate': 'Highest speed: altitude, azimuth (\u00b0/s)',
+    'alt_limit': 'Altitude limits: low, high (\u00b0)',
+    'azi_limit': 'Azimuth limits: low, high (\u00b0)',
+    'zero_altitude': 'Altitude when switched on (\u00b0)',
+    'equatorial': 'Equatorial mount',
+    'rate_signs': 'Axis directions: altitude, azimuth (1 or -1)',
+    # Cameras
+    'flip_x': 'Flip left-right',
+    'flip_y': 'Flip up-down',
+    'rotate_90': 'Quarter turns of the image',
+    'plate_scale': 'Plate scale without binning (\u2033/pixel)',
+    'rotation': 'Rotation to the horizon (\u00b0)',
+    'exposure_time': 'Exposure time (ms)',
+    'exposure_time_auto': 'Automatic exposure time',
+    'frame_rate': 'Images per second',
+    'frame_rate_auto': 'As many images as possible',
+    'gain': 'Gain',
+    'gain_auto': 'Automatic gain',
+    'binning': 'Binning (pixels)',
+    'size_readout': 'Image size: width, height (pixels)',
+    'bayer_bin': 'Combine the pixels of a colour camera',
+    # Receiver
+    'sample_rate': 'Samples per second',
+    'measurement_range': 'Measurement range: low, high',
+    'smoothing_parameter': 'Smoothing (samples)',
+    # Simulated mount and cameras
+    'start_alt_az': 'Start position: altitude, azimuth (\u00b0)',
+    'sky_offset': 'Simulated pointing error: altitude, azimuth (\u00b0)',
+    'command_delay': 'Simulated delay of commands (s)',
+    'satellite_magnitude': 'Simulated satellite brightness (magnitude)',
+    'sky_brightness': 'Simulated sky brightness (mag/arcsec\u00b2)',
+    'seeing': 'Simulated seeing (\u2033)',
+    'true_pixel_scale': 'Simulated plate scale (\u2033/pixel)',
+    'true_rotation': 'Simulated rotation (\u00b0)',
+    'boresight_offset': 'Simulated offset: altitude, azimuth (\u2033)',
+    'tle_time_offset': 'Simulated TLE time error (s)',
+    'timestamp_error': 'Simulated clock error (s)'}
+
+
+def setting_name(name):
+    """str: What a setting is called in the window. A driver's setting that isn't in SETTING_NAMES shows its own name."""
+    return SETTING_NAMES.get(name, name.replace('_', ' ').capitalize())
+
+
 class SetupWindow(tk.Toplevel):
     """Extends tk.Toplevel for everything that is set before tracking: the location, the alignment, and the devices with
     their settings. They can be saved together as a profile. Hidden until open() is called."""
@@ -1783,32 +1831,45 @@ class SetupWindow(tk.Toplevel):
             return
         self.selected = device
         ttk.Label(self.properties_frame, text='Settings of the ' + DEVICES[role].lower(),
-                  style='title.TLabel').grid(row=0, column=0, columnspan=6, sticky=tk.W, pady=(10,5))
-        for i, name in enumerate(device.available_properties):
-            row, column = 2 + i // 3, 2 * (i % 3)
+                  style='title.TLabel').grid(row=0, column=0, columnspan=4, sticky=tk.W, pady=(10,5))
+        self.properties_frame.columnconfigure((1,3), weight=1)
+        i = 0
+        for name in device.available_properties:
             try:
-                value = str(getattr(device, name))
+                value = getattr(device, name)
+                if name == 'plate_scale':  # Is set without binning but read with it
+                    value /= device.binning
             except Exception:
                 self.logger.debug('Could not read ' + name, exc_info=True)
                 continue
-            ttk.Label(self.properties_frame, text=name).grid(row=row, column=column, sticky=tk.E, padx=(8,4))
-            entry = ttk.Entry(self.properties_frame, width=15)
-            entry.insert(0, value)
-            entry.grid(row=row, column=column+1, pady=1, sticky=tk.W+tk.E)
+            row, column = 2 + i // 2, 2 * (i % 2)
+            i += 1
+            ttk.Label(self.properties_frame, text=setting_name(name)) \
+                .grid(row=row, column=column, sticky=tk.W, padx=(20 if column else 0, 8))
+            if isinstance(value, bool):
+                entry = tk.BooleanVar(self, value)
+                widget = ttk.Checkbutton(self.properties_frame, variable=entry)
+            else:
+                value = str(value)
+                entry = widget = ttk.Entry(self.properties_frame, width=15)
+                entry.insert(0, value)
+            widget.grid(row=row, column=column+1, pady=1, sticky=tk.W+tk.E)
             self.property_entries.append((name, entry, value))
         ttk.Button(self.properties_frame, text='Set', command=lambda: self.set_properties(role)) \
-            .grid(row=100, column=0, columnspan=6, sticky=tk.W+tk.E, pady=(5,0))
+            .grid(row=100, column=0, columnspan=4, sticky=tk.W+tk.E, pady=(5,0))
 
     def set_properties(self, role):
         """Set those that were changed."""
         for name, entry, old_value in self.property_entries:
-            if entry.get() == old_value:
+            value = entry.get()
+            if value == old_value:
                 continue
             try:
-                try:
-                    value = parse_expression(entry.get())
-                except (ValueError, SyntaxError):
-                    raise ValueError('{}: can\'t read {!r}'.format(name, entry.get())) from None
+                if isinstance(value, str):
+                    try:
+                        value = parse_expression(value)
+                    except (ValueError, SyntaxError):
+                        raise ValueError('{}: can\'t read {!r}'.format(setting_name(name), value)) from None
                 setattr(self.selected, name, value)
                 self.logger.debug('Set {} to {}'.format(name, value))
             except Exception as err:

@@ -68,6 +68,8 @@ link to the pull request.
   Acquire*, *Add Offset*, *Align Cameras*) are hidden until clicked. ([#32])
 - Azimuths are shown from 0 to 360 degrees, as in KStars. *Set Manual* is now *Set Target*. ([#32])
 - *Details* is a table with names and units, such as "Search radius (″)" instead of `ct_search_rad`. ([#32])
+- Device settings have names and units, such as "Exposure time (ms)", and checkboxes. The plate scale is shown without
+  binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. ([#32])
 - Flat buttons, dark entry fields and one font. ([#32])
 - *Set from File* is gone from the window: it was never implemented. ([#32])
 - The stop button is always enabled, but red only while the telescope tracks or moves. ([#32])

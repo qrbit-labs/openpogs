@@ -477,6 +477,32 @@ class TestSetup(WindowTestCase):
         self.setup.set_properties('mount')
         self.assertEqual(self.system.mount.max_rate, (1, 2))
 
+    def test_all_settings_have_a_name(self):
+        def drivers(base):
+            return [base] + [driver for child in base.__subclasses__() for driver in drivers(child)]
+        names = {name for base in (openpogs.hardware.Mount, openpogs.hardware.Camera) for driver in drivers(base)
+                 for name in driver._common_properties + driver._driver_properties
+                 if driver.__module__.startswith('openpogs.')}
+        self.assertIn('plate_scale', names)
+        self.assertEqual(names - set(gui.SETTING_NAMES), set())
+        self.assertEqual(gui.setting_name('new_setting'), 'New setting')
+
+    def test_camera_settings(self):
+        self.connect('coarse_camera', 'coarse')
+        camera = self.system.coarse_camera
+        camera.plate_scale = 7
+        with mock.patch.object(type(camera), 'binning', 2):
+            self.assertEqual(camera.plate_scale, 14)
+            self.setup.select('coarse_camera')
+            entries = {name: entry for name, entry, _ in self.setup.property_entries}
+            self.assertEqual(float(entries['plate_scale'].get()), 7)  # As it has to be typed
+            self.setup._set_entry(entries['plate_scale'], '8')
+            entries['flip_x'].set(True)
+            self.setup.set_properties('coarse_camera')
+            self.assertEqual(camera.plate_scale, 16)
+        self.assertIs(camera.flip_x, True)
+        self.assertIs(camera.flip_y, False)
+
     def test_star_camera_is_coarse_camera(self):
         self.setup.linked_variable.set(True)
         self.connect('coarse_camera', 'coarse')

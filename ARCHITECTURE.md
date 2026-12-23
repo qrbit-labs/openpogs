@@ -304,6 +304,7 @@ without hardware* walks through the whole setup.
   what `available_properties` lists for each device, tracker and the control loop, so a new setting is saved if it is
   listed there. `plate_scale` is saved without binning, as its setter takes it. An alignment on the stars is not saved:
   an old one would point the telescope the wrong way.
+- **Setting names.** A new device setting needs a name with its unit in `SETTING_NAMES` (`gui.py`); a test checks it.
 - **Camera tools.** Hiding them also switches them off, or the next click on the image would do something unseen.
 - **Colours** are set in `GUI._set_styles`, for each widget also under the mouse and disabled. Buttons are flat, so leave
   a gap of 2 pixels between them. Section titles have the style `title.TLabel`.
