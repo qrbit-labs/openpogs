@@ -1,6 +1,7 @@
 """Tests of the plain-words status (openpogs.status) and of the GUI's window. The window tests need a display and are
 skipped without one."""
 
+import gc
 import logging
 import tempfile
 import time
@@ -208,8 +209,16 @@ class TestFailedTracking(SystemTestCase):
 
 
 class WindowTestCase(SystemTestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        # Else a thread of a later test may delete what is left of the windows, and Tkinter waits a second for each
+        # variable that is deleted outside the main thread
+        gc.collect()
+
     def setUp(self):
         super().setUp()
+        gc.collect()  # The window of the previous test
         try:
             tk.Tk().destroy()
         except tk.TclError as err:
