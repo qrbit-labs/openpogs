@@ -18,7 +18,7 @@ import openpogs
 from openpogs import error_graph, gui
 from openpogs.error_graph import get_lines, get_scale
 from openpogs.sim.clock import clock
-from openpogs.status import StatusWatcher, format_duration, get_status, highest_altitude
+from openpogs.status import Status, StatusWatcher, format_duration, get_status, highest_altitude
 
 logging.disable(logging.WARNING)  # Keep test output readable
 
@@ -237,6 +237,30 @@ class TestWindow(WindowTestCase):
         self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\n(Ready)')
         self.assertIn('Arrives in', window.target_frame.status_label['text'])
         self.assertIn('Highest', window.target_frame.status_label['text'])
+
+    def test_stop_button_is_red_only_if_something_moves(self):
+        window = self.open()
+        frame = window.tracking_control_frame
+        loop = type(self.system.control_loop_thread)
+
+        def shown(level, is_running=False, text=''):
+            status = Status(text, level, False)
+            with mock.patch.object(window.watcher, 'get_status', return_value=status), \
+                    mock.patch.object(loop, 'is_running', is_running):
+                frame._show()
+            self.assertTrue(frame.stop_button.instate(['!disabled']))
+            return frame.stop_button['text'], str(frame.stop_button['style'])
+        idle, stop = 'idle.TButton', 'stop.TButton'
+        self.assertEqual(shown('todo'), ('Stop', idle))
+        self.assertEqual(shown('ready'), ('Stop', idle))
+        self.assertEqual(shown('busy'), ('Stop', stop))  # Moving to a position, or aligning
+        self.assertEqual(shown('locked', is_running=True), ('Stop Tracking', stop))
+        with mock.patch.object(loop, 'error', AssertionError('No camera')):
+            self.assertEqual(shown('error', text=get_status(self.system).text), ('Stop', idle))
+        self.assertEqual(shown('error', text=get_status(self.system, mount_error='No reply').text), ('Stop', stop))
+        with mock.patch.object(window.watcher, 'get_status', side_effect=RuntimeError):
+            frame._show()
+        self.assertEqual(str(frame.stop_button['style']), stop)
 
     def test_kstars_connection(self):
         kstars = SimpleNamespace(is_connected=False, kstars_location=None, location_distance=None, clock_error=None)

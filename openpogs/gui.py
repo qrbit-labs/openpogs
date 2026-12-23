@@ -224,7 +224,8 @@ class GUI:
             style.map(name + '.TButton', background=[('active', active)])
         self.bold_font = tk_font.nametofont('TkDefaultFont').copy()
         self.bold_font.configure(weight='bold')
-        for name, colour, active in (('start', '#2e7d32', '#388e3c'), ('stop', '#b3261e', '#c5362e')):
+        for name, colour, active in (('start', '#2e7d32', '#388e3c'), ('stop', '#b3261e', '#c5362e'),
+                                     ('idle', 'gray35', 'gray45')):
             style.configure(name + '.TButton', background=colour, foreground='white', font=self.bold_font, padding=8)
             style.map(name + '.TButton', background=[('disabled', 'gray25'), ('active', active)],
                       foreground=[('disabled', 'gray55')])
@@ -531,25 +532,34 @@ class TrackingControlFrame(ttk.Frame):
         self.sys = pypogs_system
         self._update_stop = True
         self._update_after = 1000
-        ttk.Label(self, text='Tracking').pack(fill=tk.X)
-        tk.Frame(self, height=1, bg='gray50').pack(fill=tk.X, pady=(0,5))
         self.start_button = ttk.Button(self, text='Start Tracking', style='start.TButton', command=self.start_callback)
         self.start_button.pack(fill=tk.X)
-        # Always enabled, to stop the mount whatever it is doing
-        ttk.Button(self, text='Stop Tracking', style='stop.TButton', command=self.stop_callback) \
-                                                                .pack(fill=tk.X, pady=(5,0))
+        # Always enabled, to stop the mount whatever it is doing. Red if there is something to stop
+        self.stop_button = ttk.Button(self, text='Stop', style='idle.TButton', command=self.stop_callback)
+        self.stop_button.pack(fill=tk.X, pady=(5,0))
         self.update()
 
     def update(self):
         self.logger.debug('TrackingControlFrame got update request')
-        try:
-            can_start = self.watcher.get_status().can_start
-        except Exception:
-            self.logger.debug('Could not get status', exc_info=True)
-            can_start = True  # start_tracking() checks everything too
-        self.start_button.state(['!disabled' if can_start else 'disabled'])
+        self._show()
         if not self._update_stop:
             self.after(self._update_after, self.update)
+
+    def _show(self):
+        """PRIVATE: Show what the buttons can do now."""
+        loop = self.sys.control_loop_thread
+        try:
+            status = self.watcher.get_status()
+            can_start = status.can_start
+            # A mount that doesn't answer may be moving. After tracking failed it was stopped
+            is_active = status.level in ('busy', 'locked') or (
+                status.level == 'error' and not status.text.startswith('Tracking stopped'))
+        except Exception:
+            self.logger.debug('Could not get status', exc_info=True)
+            can_start = is_active = True  # start_tracking() checks everything too
+        self.start_button.state(['!disabled' if can_start else 'disabled'])
+        self.stop_button.configure(text='Stop Tracking' if loop.is_running else 'Stop',
+                                   style='stop.TButton' if is_active else 'idle.TButton')
 
     def start_callback(self):
         try:
@@ -557,6 +567,7 @@ class TrackingControlFrame(ttk.Frame):
         except Exception as err:
             self.logger.debug('Did not start tracking', exc_info=True)
             ErrorPopup(self, err, self.logger)
+        self._show()
 
     def stop_callback(self):
         try:
@@ -564,6 +575,7 @@ class TrackingControlFrame(ttk.Frame):
         except Exception as err:
             self.logger.debug('Did not stop', exc_info=True)
             ErrorPopup(self, err, self.logger)
+        self._show()
 
     def start(self, after=None):
         """Give number of milliseconds to wait between updates."""

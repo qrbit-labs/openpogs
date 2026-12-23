@@ -286,7 +286,8 @@ without hardware* walks through the whole setup.
   `get_status` (`openpogs/status.py`). It has no window code, so it is tested without a display. It only reads cached
   state. `StatusWatcher` reads the mount once a second, in a thread, but not while tracking or aligning.
   A failed control loop keeps its exception in `ControlLoopThread.error`.
-- ***Stop Tracking* is never disabled**, whatever the status says.
+- **The stop button is never disabled**, whatever the status says. It is red only if there is something to stop, or if
+  that isn't known.
 - **Camera view.** With *Auto*, the view follows the tracking mode, but only shows cameras that are running already:
   showing a camera that is off starts it. It doesn't change while the next click on the image has a meaning
   (*Manual Acquire*, *Add Offset*, *Align Cameras*), and goes back from the fine camera only after 3 s without its track.

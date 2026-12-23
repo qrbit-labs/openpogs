@@ -42,8 +42,9 @@ link to the pull request.
   if it has none, asks which one to use if they differ, and warns if KStars' clock is wrong. ([#30])
 
 - **The GUI says what is happening**: a line at the top of the window tells what OpenPOGS is doing and what to do next
-  ("ISS arrives in 4:10. Click Start Tracking"). It also shows when the telescope is
-  aligning or moving, and when the mount doesn't answer. `openpogs.status.StatusWatcher` gives the same in a script. `Target.name` is the satellite's name, set by KStars and `satellite_pass.py`. ([#31])
+  ("ISS arrives in 4:10. Click Start Tracking"). It also shows when the telescope is aligning or moving, and when the
+  mount doesn't answer. `openpogs.status.StatusWatcher` gives the same in a script. `Target.name` is the satellite's
+  name, set by KStars and `satellite_pass.py`. ([#31])
 - **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
   *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
@@ -61,6 +62,7 @@ link to the pull request.
   controller properties are under *Advanced settings*. Opening one closes the other. ([#31])
 - Buttons can be read when a device is ready, not ready, or under the mouse. *Start Tracking* and *Stop Tracking* are
   larger, and *Start Tracking* is disabled until tracking can start. Abbreviations are spelled out. ([#31])
+- The stop button is always enabled, but red only while the telescope tracks or moves. ([#32])
 
 ### Fixed
 
