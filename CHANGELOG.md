@@ -71,7 +71,7 @@ link to the pull request.
 - Settings of devices, the control loop and the trackers have names and units, such as "Exposure time (ms)", with a field
   for each number, checkboxes, and lists for fixed choices. An empty field is `None`. The plate scale is shown without
   binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. ([#32])
-- The Setup window could crop the settings of a device on some desktops, such as GNOME. ([#32])
+- The Setup window can be resized, and stays the same size when the settings of a device are shown. ([#32])
 - *Set Target* has clearer titles and buttons, and shows its times to the second. ([#32])
 - The settings of a tracker are those of the camera that is connected now, not of the first one. ([#32])
 - Flat buttons, dark entry fields and one font. ([#32])

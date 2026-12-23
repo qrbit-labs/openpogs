@@ -316,11 +316,9 @@ class MessageFrame(tk.Frame):
 
 
 class ScrollableFrame(ttk.Frame):
-    """Extends tkinter.Frame with a scrollbar, shown when there is not enough height. Put the contents in *body*. It asks
-    for the height of the contents, but not more than *max_height*."""
-    def __init__(self, master, max_height=None):
+    """Extends tkinter.Frame with a scrollbar, shown when there is not enough height. Put the contents in *body*."""
+    def __init__(self, master):
         super().__init__(master)
-        self.max_height = max_height
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
         self.canvas = tk.Canvas(self, bg='gray25', highlightthickness=0)
@@ -328,7 +326,7 @@ class ScrollableFrame(ttk.Frame):
         self.scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
         self.body = ttk.Frame(self.canvas)
-        self.canvas.create_window(0, 0, window=self.body, anchor=tk.NW)
+        self.body_item = self.canvas.create_window(0, 0, window=self.body, anchor=tk.NW)
         self.body.bind('<Configure>', self.fit)
         self.canvas.bind('<Configure>', self.fit)
         for event in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
@@ -337,14 +335,13 @@ class ScrollableFrame(ttk.Frame):
     @property
     def is_scrolling(self):
         """bool: If the contents are higher than the window."""
-        # With max_height the window follows the contents. While it does, the canvas is still too low for a moment
-        return self.body.winfo_reqheight() > (self.canvas.winfo_height() if self.max_height is None else self.max_height)
+        return self.body.winfo_reqheight() > self.canvas.winfo_height()
 
     def fit(self, event=None):
         """Follow a new size of the contents or the window."""
         size = self.body.winfo_reqwidth(), self.body.winfo_reqheight()
-        height = size[1] if self.max_height is None else min(size[1], self.max_height)
-        self.canvas.configure(width=size[0], height=height, scrollregion=(0, 0, *size))
+        self.canvas.configure(width=size[0], height=size[1], scrollregion=(0, 0, *size))
+        self.canvas.itemconfigure(self.body_item, width=max(size[0], self.canvas.winfo_width()))
         if self.is_scrolling:
             self.scrollbar.grid(row=0, column=1, padx=(5,0), sticky=tk.N+tk.S)
         else:
@@ -1365,7 +1362,6 @@ class SetupWindow(tk.Toplevel):
         super().__init__(master, padx=15, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
         self.withdraw()
         self.title('Setup')
-        self.resizable(False, False)
         self.transient(master)
         self.protocol('WM_DELETE_WINDOW', self.withdraw)
         self.sys = pypogs_system
@@ -1376,10 +1372,11 @@ class SetupWindow(tk.Toplevel):
         self._update_after = 1000
         self._update_stop = True
 
-        self.scroll_frame = scroll_frame = ScrollableFrame(self, max_height=self.winfo_screenheight()-130)
-        scroll_frame.pack(fill=tk.BOTH, expand=True)
-        self.body = scroll_frame.body
-        self.body.bind('<Configure>', self._fit_window, add=True)
+        ttk.Button(self, text='Close', command=self.withdraw).pack(side=tk.BOTTOM, fill=tk.X, pady=(10,0))
+        self.scroll_frame = ScrollableFrame(self)
+        self.scroll_frame.pack(fill=tk.BOTH, expand=True)
+        self.body = self.scroll_frame.body
+        self.body.columnconfigure((0,1), weight=1)
         self._add_title('Profile', 0)
         frame = ttk.Frame(self.body)
         frame.grid(row=1, column=0, columnspan=2, sticky=tk.W+tk.E)
@@ -1451,9 +1448,8 @@ class SetupWindow(tk.Toplevel):
         self.properties_frame = ttk.Frame(self.body)
         self.properties_frame.columnconfigure((1, 3, 5), weight=1)
         self.properties_frame.grid(row=7, column=0, columnspan=2, sticky=tk.W+tk.E)
-        ttk.Button(self.body, text='Close', command=self.withdraw).grid(row=8, column=0, columnspan=2, pady=(15,0),
-                                                                   sticky=tk.W+tk.E)
         self.fill()
+        self._set_size()
 
     def _add_title(self, text, row, column=0, columnspan=2):
         frame = ttk.Frame(self.body)
@@ -1469,15 +1465,28 @@ class SetupWindow(tk.Toplevel):
         self.deiconify()
         self.lift()
 
-    def _fit_window(self, event=None):
-        """PRIVATE: Give the window the size of its contents, at once."""
-        self.scroll_frame.update_idletasks()  # Works out the size of the contents
-        self.scroll_frame.fit()
-        self.scroll_frame.update_idletasks()
-        if (self.winfo_width(), self.winfo_height()) != (self.winfo_reqwidth(), self.winfo_reqheight()):
-            # Tk takes a size that the window manager confirms late for one that the user chose. It would keep it then,
-            # and crop larger contents
-            self.geometry('')
+    def _set_size(self):
+        """PRIVATE: Start with room for the settings of any device, so that the window stays as it is when they are
+        shown. The user can resize it."""
+        size = []
+        for base in (Mount, Camera):
+            names = max((driver._common_properties + driver._driver_properties for driver in base.__subclasses__()),
+                        key=len)
+            example = SimpleNamespace(available_properties=names, **dict.fromkeys(names))
+            example.plate_scale = example.binning = 1
+            self._show_settings(example, 'camera')
+            size.append(self._get_needed_size())
+        self.select(None)
+        width, height = (max(sizes) for sizes in zip(*size))
+        screen = self.winfo_screenwidth(), self.winfo_screenheight() - 130  # Title and task bar
+        self.geometry('{}x{}'.format(min(width, screen[0]), min(height, screen[1])))
+        self.minsize(min(self._get_needed_size()[0], screen[0]), min(height // 3, screen[1]))
+
+    def _get_needed_size(self):
+        """PRIVATE: tuple of int: The size with which nothing is cropped, with a scrollbar."""
+        self.update_idletasks()
+        return (self.body.winfo_reqwidth() + self.scroll_frame.scrollbar.winfo_reqwidth() + 5 + 2*int(str(self['padx'])),
+                self.winfo_reqheight() - self.scroll_frame.winfo_reqheight() + self.body.winfo_reqheight())
 
     def _show_message(self, text, is_error=False):
         self.message_label.configure(text=text, foreground='#ff9a8f' if is_error else 'gray75')
@@ -1712,23 +1721,35 @@ class SetupWindow(tk.Toplevel):
     def select(self, role):
         """Show the settings of a device, or none."""
         device = getattr(self.sys, role) if role is not None else None
+        if device is None or not device.is_init:
+            self._clear_settings()
+            ttk.Label(self.properties_frame, text='Click Settings next to a device to see and change its settings.',
+                      style='small.TLabel').pack(anchor=tk.W, pady=(10,0))
+            return
+        self._show_settings(device, DEVICES[role].lower(), lambda: self.set_properties(role))
+        needed = self._get_needed_size()[0]
+        if self.winfo_viewable() and needed > self.winfo_width():  # The user made it narrower
+            self.geometry('{}x{}'.format(needed, self.winfo_height()))
+        self.scroll_frame.fit()
+        if self.scroll_frame.is_scrolling:
+            self.scroll_frame.canvas.yview_moveto(self.properties_frame.winfo_y() / self.body.winfo_reqheight())
+
+    def _clear_settings(self):
         for child in self.properties_frame.winfo_children():
             child.destroy()
         self.settings_form = None
-        if device is None or not device.is_init:
-            self.properties_frame.configure(height=1)  # Else it keeps the height it had
-            self._fit_window()
-            return
-        ttk.Label(self.properties_frame, text='Settings of the ' + DEVICES[role].lower(), style='title.TLabel') \
+
+    def _show_settings(self, device, name, callback=None):
+        """PRIVATE: Show the settings of this device, with a button that calls callback."""
+        self._clear_settings()
+        ttk.Label(self.properties_frame, text='Settings of the ' + name, style='title.TLabel') \
             .pack(anchor=tk.W, pady=(10,5))
         self.settings_form = SettingsForm(self.properties_frame, device,
                                           on_error=lambda err: ErrorPopup(self, err, self.logger))
         self.settings_form.pack(fill=tk.X)
         ttk.Label(self.properties_frame, text='An empty field means no limit, or not used.', style='small.TLabel') \
             .pack(anchor=tk.W, pady=(5,0))
-        ttk.Button(self.properties_frame, text='Set', command=lambda: self.set_properties(role)) \
-            .pack(fill=tk.X, pady=(5,0))
-        self._fit_window()
+        ttk.Button(self.properties_frame, text='Set', command=callback).pack(fill=tk.X, pady=(5,0))
 
     def set_properties(self, role):
         """Set those that were changed."""

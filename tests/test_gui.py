@@ -489,20 +489,25 @@ class TestSetup(WindowTestCase):
             self.assertEqual(self.setup.settings_form.fields['max_rate']._get_shown(), list(values))  # To correct it
         self.assertEqual(self.system.mount.max_rate, (1, 2))
 
-    def test_settings_are_not_cropped(self):
+    def test_window_stays_the_same_size(self):
         self.connect('coarse_camera', 'coarse')
-        self.setup.open()
-        self.window.root.update()
-        # As when the window manager confirms a size late: Tk takes it for one that the user chose, and keeps it
-        self.setup.geometry('{}x{}'.format(self.setup.winfo_width() + 5, self.setup.winfo_height()))
-        self.window.root.update()
+        root, setup, canvas = self.window.root, self.setup, self.setup.scroll_frame.canvas
+        setup.open()
+        root.update()
+        size = setup.winfo_width(), setup.winfo_height()
         for role in ('mount', 'coarse_camera', None):
-            self.setup.select(role)
-            for _ in range(5):
-                self.window.root.update()
-            self.assertEqual((self.setup.winfo_width(), self.setup.winfo_height()),
-                             (self.setup.winfo_reqwidth(), self.setup.winfo_reqheight()))
-            self.assertGreaterEqual(self.setup.body.master.winfo_width(), self.setup.body.winfo_reqwidth())
+            setup.select(role)
+            root.update()
+            self.assertEqual((setup.winfo_width(), setup.winfo_height()), size)
+            self.assertGreaterEqual(canvas.winfo_width(), setup.body.winfo_reqwidth())
+        self.assertEqual(setup.resizable(), (True, True))
+        setup.geometry('{}x{}'.format(*setup.minsize()))  # As the user can
+        root.update()
+        setup.select('mount')
+        root.update()
+        self.assertGreaterEqual(canvas.winfo_width(), setup.body.winfo_reqwidth())
+        self.assertTrue(setup.scroll_frame.scrollbar.winfo_ismapped())
+        self.assertGreater(canvas.canvasy(0), 0)  # At the settings
 
     def test_camera_settings(self):
         self.connect('coarse_camera', 'coarse')
