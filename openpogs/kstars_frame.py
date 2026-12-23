@@ -142,6 +142,10 @@ class KStarsFrame(ttk.Frame):
                 button.grid(row=0, column=2+i, padx=(5, 0))
             else:
                 button.grid_forget()
+        if self.winfo_width() > 1:  # Long texts get more lines, not a wider window
+            others = [self.button, *self.action_buttons[:len(actions)]]
+            self.notice_label['wraplength'] = max(200, self.winfo_width() - 40
+                                                  - sum(button.winfo_reqwidth() for button in others))
 
     def update(self):
         """Update once. Auto update with start() and stop() instead."""
