@@ -40,8 +40,8 @@ link to the pull request.
   clock to the simulation clock. Tested with KStars 3.8.6 and simulated mounts. ([#30])
 
 - **The GUI says what is happening**: a line at the top of the window tells what OpenPOGS is doing and what to do next
-  ("ISS arrives in 4:10. Click Start Tracking"), and shows if KStars is connected. `openpogs.status.get_status` gives
-  the same in a script. `Target.name` is the satellite's name, set by KStars and `satellite_pass.py`. ([#31])
+  ("ISS arrives in 4:10. Click Start Tracking"), and shows if KStars is connected. It also shows when the telescope is
+  aligning or moving, and when the mount doesn't answer. `openpogs.status.StatusWatcher` gives the same in a script. `Target.name` is the satellite's name, set by KStars and `satellite_pass.py`. ([#31])
 - The live view has *Auto*, the new default: it shows the camera used for tracking once tracking starts. ([#31])
 
 ### Changed

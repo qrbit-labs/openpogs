@@ -16,7 +16,7 @@ from astropy.time import Time
 import openpogs
 from openpogs import gui
 from openpogs.sim.clock import clock
-from openpogs.status import format_duration, get_status, highest_altitude
+from openpogs.status import StatusWatcher, format_duration, get_status, highest_altitude
 
 logging.disable(logging.WARNING)  # Keep test output readable
 
@@ -131,6 +131,47 @@ class TestStatus(SystemTestCase):
         self.assertEqual(self.system.target.name, 'ISS')
         self.system.target.set_target_from_ra_dec(10, 20)
         self.assertIsNone(self.system.target.name)
+
+
+class TestStatusWatcher(SystemTestCase):
+    def setUp(self):
+        super().setUp()
+        self.make_ready()
+        self.set_target(60, 200)
+        self.mount, self.watcher = self.system.mount, StatusWatcher(self.system)
+
+    def test_moving(self):
+        self.mount.move_to_alt_az(40, 90, block=False)
+        self.watcher.read_mount()
+        status = self.watcher.get_status()
+        self.assertEqual((status.text, status.can_start), ('The telescope is moving', False))
+        self.mount.stop()
+        self.watcher.read_mount()
+        self.assertTrue(self.watcher.get_status().can_start)
+
+    def test_reads_position(self):
+        self.mount.set_position(30, 40)
+        self.watcher.start()
+        self.addCleanup(self.watcher.stop)
+        self.assertTrue(wait_until(lambda: abs(self.mount.state_cache['alt'] - 30) < .01))
+
+    def test_mount_does_not_answer(self):
+        with mock.patch.object(type(self.mount), '_get_alt_az', side_effect=AssertionError('no reply')):
+            failures = self.watcher.read_mount()
+            self.assertEqual(self.watcher.get_status().level, 'ready')  # Once is not a failure
+            self.watcher.read_mount(failures)
+        self.assertEqual(self.watcher.get_status().text, 'The mount does not answer: no reply')
+        self.system.clear_mount()
+        self.assertIn('No mount', self.watcher.get_status().text)
+
+    def test_leaves_mount_alone_while_tracking_or_aligning(self):
+        with mock.patch.object(self.mount, 'get_alt_az') as read:
+            with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
+                self.watcher.read_mount()
+            with mock.patch.object(type(self.system), 'is_aligning', True):
+                self.watcher.read_mount()
+                self.assertIn('Aligning on the stars', self.watcher.get_status().text)
+        read.assert_not_called()
 
 
 class TestFailedTracking(SystemTestCase):

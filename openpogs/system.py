@@ -379,6 +379,11 @@ class System:
         return init
 
     @property
+    def is_aligning(self):
+        """bool: Returns True while the auto star alignment or the alignment test runs."""
+        return self._thread is not None and self._thread.is_alive()
+
+    @property
     def is_busy(self):
         """bool: Returns True if system is doing some control task."""
         if self._thread is not None and self._thread.is_alive():

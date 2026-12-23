@@ -281,7 +281,8 @@ without hardware* walks through the whole setup.
 
 - **Status line.** The line at the top of the window and whether *Start Tracking* is enabled both come from
   `get_status` (`openpogs/status.py`). It has no window code, so it is tested without a display. It only reads cached
-  state and doesn't talk to the hardware. A failed control loop keeps its exception in `ControlLoopThread.error`.
+  state. `StatusWatcher` reads the mount once a second, in a thread, but not while tracking or aligning.
+  A failed control loop keeps its exception in `ControlLoopThread.error`.
 - ***Stop Tracking* is never disabled**, whatever the status says.
 - **Camera view.** With *Auto*, the view follows the tracking mode, but only shows cameras that are running already:
   showing a camera that is off starts it. It doesn't change while the next click on the image has a meaning

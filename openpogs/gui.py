@@ -36,7 +36,7 @@ from time import monotonic
 import logging
 
 # Internal imports:
-from .status import MODE_NAMES, format_duration, get_status, highest_altitude, seconds_until, target_name, \
+from .status import MODE_NAMES, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
     tracking_error
 
 COMMAND = 0
@@ -99,8 +99,10 @@ class GUI:
         self._set_styles()
 
         self.root.configure(background='gray25')
+        self.watcher = StatusWatcher(self.sys, kstars)
+        self.watcher.start()
         self.logger.debug('Loading MessageFrame')
-        self.message_frame = MessageFrame(self.root, self.sys, self.logger, kstars)
+        self.message_frame = MessageFrame(self.root, self.watcher, self.logger)
         self.message_frame.grid(row=0, column=0, columnspan=3, sticky=tk.E+tk.W)
         self.logger.debug('Loading HardwareFrame')
         self.hardware_frame = HardwareFrame(self.root, self.sys, self.logger)
@@ -126,7 +128,7 @@ class GUI:
         self.target_frame = TargetFrame(self.col1_frame, self.sys, self.logger)
         self.target_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
         self.logger.debug('Loading TrackingControlFrame')
-        self.tracking_control_frame = TrackingControlFrame(self.col1_frame, self.sys, self.logger)
+        self.tracking_control_frame = TrackingControlFrame(self.col1_frame, self.sys, self.logger, self.watcher)
         self.tracking_control_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
 
         self.logger.debug('Loading StatusFrame')
@@ -179,8 +181,8 @@ class GUI:
         style.configure('section.TButton', anchor=tk.W, padding=4)
 
     def __del__(self):
-        for frame in getattr(self, '_updated_frames', ()):
-            frame.stop()
+        for updated in (*getattr(self, '_updated_frames', ()), getattr(self, 'watcher', None)):
+            if updated is not None: updated.stop()
         try:
             for callback in self.root.tk.splitlist(self.root.tk.call('after', 'info')):
                 self.root.tk.call('after', 'cancel', callback)
@@ -205,12 +207,12 @@ class GUI:
 
 class MessageFrame(tk.Frame):
     """Extends tkinter.Frame for saying what is happening and what to do next, across the top of the window"""
-    def __init__(self, master, pypogs_system, logger, kstars=None):
+    def __init__(self, master, watcher, logger):
         self.logger = logger
         self.logger.debug('Creating MessageFrame')
         super().__init__(master, bg='gray15')
-        self.sys = pypogs_system
-        self.kstars = kstars
+        self.watcher = watcher
+        self.kstars = kstars = watcher.kstars
         self._update_stop = True
         self._update_after = 1000
         self.font = tk_font.nametofont('TkDefaultFont').copy()
@@ -229,7 +231,7 @@ class MessageFrame(tk.Frame):
     def update(self):
         self.logger.debug('MessageFrame got update request')
         try:
-            status = get_status(self.sys, self.kstars)
+            status = self.watcher.get_status()
             self.message_label['text'] = status.text
             self.colour_frame['bg'] = LEVEL_COLOURS[status.level]
         except Exception:  # E.g. the target was changed from KStars at the same moment. Try again next time
@@ -435,10 +437,11 @@ class ControlPropertiesFrame(ttk.Frame):
 
 class TrackingControlFrame(ttk.Frame):
     """Extends tkinter.Frame for starting and stopping tracking"""
-    def __init__(self, master, pypogs_system, logger):
+    def __init__(self, master, pypogs_system, logger, watcher):
         self.logger = logger
         self.logger.debug('Creating TrackingControlFrame')
         super().__init__(master)
+        self.watcher = watcher
         self.sys = pypogs_system
         self._update_stop = True
         self._update_after = 1000
@@ -454,7 +457,7 @@ class TrackingControlFrame(ttk.Frame):
     def update(self):
         self.logger.debug('TrackingControlFrame got update request')
         try:
-            can_start = get_status(self.sys).can_start
+            can_start = self.watcher.get_status().can_start
         except Exception:
             self.logger.debug('Could not get status', exc_info=True)
             can_start = True  # start_tracking() checks everything too
@@ -1859,7 +1862,6 @@ class StatusFrame(ttk.Frame):
         tk.Frame(self, height=1, bg='gray50').grid(row=1, column=0, columnspan=2, sticky=tk.W+tk.E, pady=(0,5))
         self.columnconfigure(1, weight=1)
         self.summary_labels = {}
-        self._known_mount = None
         for i, name in enumerate(('Mode', 'Altitude', 'Azimuth', 'Error', 'Time left')):
             ttk.Label(self, text=name).grid(row=2+i, column=0, sticky=tk.W, pady=1)
             self.summary_labels[name] = ttk.Label(self)
@@ -1903,12 +1905,6 @@ class StatusFrame(ttk.Frame):
         def show(value, text): return '---' if value is None else text.format(value)
         mount = self.sys.mount
         tracking = self.sys.control_loop_thread.is_running
-        if mount is not None and mount is not self._known_mount and mount.is_init and not tracking:
-            try:
-                mount.get_alt_az()  # Once. The cache holds zeros until the position is first read
-            except Exception:
-                self.logger.debug('Could not read the position of the mount', exc_info=True)
-            self._known_mount = mount
         position = mount.state_cache if mount is not None and mount.is_init else {}
         end = seconds_until(self.sys.target.end_time) if tracking else None
         for name, text in (('Mode', MODE_NAMES.get(state['mode'], 'Starting' if tracking else 'Not tracking')),

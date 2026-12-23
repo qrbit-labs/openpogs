@@ -2,10 +2,12 @@
 ======================================
 
 :func:`get_status` says what a System is doing and what the operator can do next. The GUI shows it at the top of its
-window. It only reads the System: nothing here changes tracking or talks to the hardware.
+window. It only reads the System: it doesn't change tracking or talk to the hardware. :class:`StatusWatcher` adds what only
+the mount knows: if it answers, and if it is moving.
 """
 
 from collections import namedtuple
+from threading import Event, Thread
 
 import numpy as np
 from astropy import units as apy_unit
@@ -117,12 +119,14 @@ def _tracking_status(system, name):
     return Status(text, 'busy', False)
 
 
-def get_status(system, kstars=None):
+def get_status(system, kstars=None, is_moving=False, mount_error=None):
     """What a System is doing and what the operator can do next.
 
     Args:
         system (openpogs.System): The System.
         kstars (openpogs.kstars.KStarsServer, optional): The server for KStars, if there is one.
+        is_moving (bool, optional): If the mount is moving to a position. Tracking can't start then.
+        mount_error (str, optional): Why the position of the mount can't be read, if it can't.
 
     Returns:
         Status
@@ -130,6 +134,12 @@ def get_status(system, kstars=None):
     target, loop = system.target, system.control_loop_thread
     if loop.is_running:
         return _tracking_status(system, target_name(target))
+    if system.is_aligning:
+        return Status('Aligning on the stars. The telescope moves across the sky', 'busy', False)
+    if mount_error is not None:
+        return Status('The mount does not answer: {}'.format(mount_error), 'error', False)
+    if is_moving:
+        return Status('The telescope is moving', 'busy', False)
     problem = _problem(system)
     if loop.error is not None:
         return Status('Tracking stopped: {}'.format(str(loop.error) or type(loop.error).__name__), 'error',
@@ -153,3 +163,73 @@ def get_status(system, kstars=None):
     if end is not None:
         text += ' for another {}'.format(format_duration(end))
     return Status(text + '. Click Start Tracking', 'ready', True)
+
+
+class StatusWatcher:
+    """Follows a System for a display: reads the mount while nothing else does, in a thread, as a mount that doesn't
+    answer can take seconds.
+
+    While tracking or aligning it leaves the mount alone: those read the position themselves, and Mount.state_cache
+    has it.
+
+    Args:
+        system (openpogs.System): The System.
+        kstars (openpogs.kstars.KStarsServer, optional): The server for KStars, if there is one.
+        period (float, optional): Seconds between reading the mount. Default 1.
+    """
+    def __init__(self, system, kstars=None, period=1):
+        self.system, self.kstars, self.period = system, kstars, period
+        self._read = (None, False, None)  # Mount that was read, if it is moving, why it can't be read
+        self._stop_event = Event()
+        self._thread = None
+
+    def start(self):
+        """Start reading the mount."""
+        assert self._thread is None, 'Already running'
+        self._stop_event.clear()
+        self._thread = Thread(target=self._run, name='StatusWatcher', daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        """Stop reading the mount. Doesn't wait for a mount that is being read."""
+        self._stop_event.set()
+        self._thread = None
+
+    def _run(self):
+        """PRIVATE: Read the mount until stopped (runs in its own thread)."""
+        failures = 0
+        while not self._stop_event.is_set():
+            failures = self.read_mount(failures)
+            self._stop_event.wait(self.period)
+
+    def read_mount(self, failures=0):
+        """Read the position of the mount, into Mount.state_cache, and if it is moving.
+
+        Args:
+            failures (int, optional): How many times in a row it failed before. One failure alone is not an error.
+
+        Returns:
+            int: How many times in a row it failed.
+        """
+        mount = self.system.mount
+        if mount is None or not mount.is_init or self.system.control_loop_thread.is_running or self.system.is_aligning:
+            self._read = (None, False, None)
+            return 0
+        try:
+            is_moving = mount.is_moving
+            mount.get_alt_az()
+        except Exception as err:
+            if mount is not self.system.mount or not mount.is_init:  # It was removed meanwhile
+                return 0
+            if failures > 0:
+                self._read = (mount, False, str(err) or type(err).__name__)
+            return failures + 1
+        self._read = (mount, is_moving, None)
+        return 0
+
+    def get_status(self):
+        """Status: What the System is doing, see get_status()."""
+        mount, is_moving, error = self._read
+        if mount is None or mount is not self.system.mount or not mount.is_init:
+            is_moving, error = False, None
+        return get_status(self.system, self.kstars, is_moving, error)
