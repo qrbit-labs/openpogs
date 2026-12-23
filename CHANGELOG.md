@@ -36,13 +36,13 @@ link to the pull request.
 - **Satellites from KStars**: right-click a satellite in KStars and pick *Track satellite* to make it OpenPOGS'
   target. `openpogs.kstars.KStarsServer` shows OpenPOGS to KStars as an INDI mount, finds the pass, and sends the
   mount's position back; KStars' *Abort* stops OpenPOGS. Tracking is started in OpenPOGS, or by KStars with
-  `auto_start`. Off by default: `--kstars` in `indi_GUI.py` and `satellite_pass.py`, which also
-  sets KStars' clock to the simulation clock. Tested with KStars 3.8.6 and simulated mounts.
+  `auto_start`. Off by default: `--kstars` in `indi_GUI.py` and `satellite_pass.py`, which also sets KStars'
+  clock to the simulation clock. Tested with KStars 3.8.6 and simulated mounts. ([#30])
 
 ### Fixed
 
 - Stopping while the mount slews to the start of a pass, or waits for the satellite to rise, takes effect at once.
-  Before, the GUI froze until the slew ended or the pass began.
+  Before, the GUI froze until the slew ended or the pass began. ([#30])
 - `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
 - `IndiMount` sets the rates to zero before it switches tracking off. A mount can keep the last ones and use
   them when tracking is next switched on. ([#29])
@@ -188,3 +188,4 @@ Check your scripts for these differences:
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17
 [#18]: https://github.com/qrbit-labs/openpogs/pull/18
 [#29]: https://github.com/qrbit-labs/openpogs/pull/29
+[#30]: https://github.com/qrbit-labs/openpogs/pull/30
