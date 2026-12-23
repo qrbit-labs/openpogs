@@ -392,6 +392,22 @@ class TestIndiCamera(unittest.TestCase):
         self.assertGreater(len(frames) - n_before, 20)
         self.assertLess(len(frames) - n_before, 1.0 / 0.01 * 1.2)  # Not two runs at once
 
+    def test_image_from_before_a_change_arrives_late(self):
+        """An image that was on its way when the exposures were aborted must not make the driver's Alert for that abort
+        look like a refusal of fast exposure."""
+        for change in ('exposure_time', 'size_readout'):
+            with self.subTest(change):
+                camera = self.make()
+                camera.exposure_time = 200
+                camera.start()
+                time.sleep(0.3)
+                self.ccd.late_image = True
+                setattr(camera, change, 100 if change == 'exposure_time' else (320, 240))
+                self.assertTrue(wait_until(lambda: len(self.ccd.exposures) > 3))
+                self.assertEqual(camera._mode, 'fast')
+                self.assertIsNone(camera._fast_refused)
+                camera.deinitialize()
+
     def test_exposure_limits(self):
         camera = self.make()
         with self.assertRaises(AssertionError):

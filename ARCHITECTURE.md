@@ -209,7 +209,8 @@ indiserver's small writes otherwise cost 40 ms per command.
 - **Fast exposure** (`CCD_FAST_TOGGLE`): the driver exposes back to back. Otherwise, or with a `frame_rate` cap,
   each exposure starts when the previous image arrives. INDI refuses fast exposure when the exposure is shorter than
   the upload time (under 0.18 s on a ZWO ASI662MC); the camera then switches to single exposures, and tries fast
-  exposure again only for exposures longer than the image latency.
+  exposure again only for exposures longer than the image latency. The driver also answers with Alert when OpenPOGS stops
+  the exposures to change a setting. That one is ignored: it comes before the first image taken after the change.
 - **Stalled exposures.** When no image arrives within the exposure time plus `stall_timeout` (3 s), a monitor thread
   asks again, counting it in `stalled_exposures`; after `max_stall_restarts` (5) in a row it logs an error and stops
   the camera, so the GUI shows it as not running.

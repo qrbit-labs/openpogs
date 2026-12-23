@@ -150,6 +150,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         self._last_start = 0.0
         self._last_abort = 0.0
         self._last_blob = 0.0
+        self._has_new_image = False  # If an image has come that was taken after the latest abort
         self._exposures_sent = 0
         self._run = 0  # Incremented on every start, so a monitor thread of an earlier run ends
         self._stalls_in_a_row = 0
@@ -349,6 +350,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
                 self.stalled_exposures += 1
                 stalls = self._stalls_in_a_row
                 self._last_abort = system_time()  # The driver's answer to the abort is not a new failure
+                self._has_new_image = False
                 self._last_start = system_time()  # Re-arm for the new exposure
             if stalls > self.max_stall_restarts:
                 self._log_error('No image after {} restarts; stopping the camera'.format(self.max_stall_restarts))
@@ -373,6 +375,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
             self._running = False
             mode, self._mode = self._mode, None
             self._last_abort = system_time()
+            self._has_new_image = False
         try:
             self._client.send(self._device, 'CCD_ABORT_EXPOSURE', {'ABORT': 'On'})
         except IndiError:
@@ -417,7 +420,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         if not self._running or vector.state not in ('Alert', 'Ok', 'Idle'):
             return
         if vector.state == 'Alert':
-            if system_time() - self._last_abort < self.abort_grace and self._last_blob < self._last_abort:
+            if system_time() - self._last_abort < self.abort_grace and not self._has_new_image:
                 return  # The driver reporting our own abort (e.g. a settings change), before any new image
             if self._mode == 'fast':
                 # Usually "Rapid exposure not possible since upload time is ...": take single exposures instead, and
@@ -457,6 +460,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         if not self._running:
             return
         self._stalls_in_a_row = 0
+        asked = self._last_start  # Before the next exposure is started
         if self._mode == 'loop':
             # Start the next exposure first, respecting frame_rate
             delay = 0.0 if not self._frame_rate else self._last_start + 1 / self._frame_rate - received
@@ -472,6 +476,8 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         if abs(info['exposure'] * 1000 - self._exposure) > max(0.01 * self._exposure, 0.01):
             self.dropped_frames += 1  # Taken before the exposure setting changed
             return
+        if received - asked >= info['exposure']:  # Else it was still on its way when the exposures were aborted
+            self._has_new_image = True
         self.last_frame_info = info
         self._new_image(image, timestamp)
 

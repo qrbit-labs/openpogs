@@ -35,6 +35,9 @@ link to the pull request.
 
 ### Fixed
 
+- Changing the exposure time of a running `IndiCamera` could make it take single exposures from then on, with fewer images
+  per second: if an image was still on its way, the driver's answer to stopping the exposures was taken for a failure.
+  ([#33])
 - `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
 - `IndiMount` sets the rates to zero before it switches tracking off. A mount can keep the last ones and use
   them when tracking is next switched on. ([#29])
@@ -180,3 +183,4 @@ Check your scripts for these differences:
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17
 [#18]: https://github.com/qrbit-labs/openpogs/pull/18
 [#29]: https://github.com/qrbit-labs/openpogs/pull/29
+[#33]: https://github.com/qrbit-labs/openpogs/pull/33

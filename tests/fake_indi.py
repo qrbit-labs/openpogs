@@ -231,6 +231,7 @@ class FakeCamera(FakeDevice):
         self.exposures = []  # (start posix, exposure s) of every exposure taken
         self.fail_next = 0  # Number of next exposures to fail with Alert
         self.lose_next = 0  # Number of next exposures that never end: stay Busy, no image (seen with a ZWO ASI662MC)
+        self.late_image = False  # Send an image after an abort, just before the Alert: it was still on its way
         self._busy = Lock()
         self._abort = Event()
         self.add(_connection())
@@ -292,6 +293,11 @@ class FakeCamera(FakeDevice):
                 start = time()
                 self.set('CCD_EXPOSURE', {'CCD_EXPOSURE_VALUE': exposure}, 'Busy')
                 if self._abort.wait(exposure):
+                    if self.late_image:
+                        sleep(0.05)
+                        self.props['CCD1'].values['CCD1'] = self.fits(start, exposure)
+                        self.props['CCD1'].formats['CCD1'] = '.fits'
+                        self.set('CCD1', state='Ok')
                     self.set('CCD_EXPOSURE', {'CCD_EXPOSURE_VALUE': 0.0}, 'Alert')
                     return
                 if self.lose_next:
