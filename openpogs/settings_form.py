@@ -191,7 +191,7 @@ class SettingField(ttk.Frame):
             for i, part in enumerate(self.parts):
                 self._add(tk.StringVar(self, _to_text(values[i] if i < len(values) else None)))
                 row, column = i // 2, 2 * (i % 2)
-                ttk.Label(self, text=part, style='small.TLabel').grid(row=row, column=column, sticky=tk.E,
+                ttk.Label(self, text=part, style='small.TLabel', width=8 if part else 0, anchor=tk.E).grid(row=row, column=column, sticky=tk.E,
                                                                     padx=(10 if column else 0, 4))
                 ttk.Entry(self, textvariable=self.variables[-1], width=7).grid(row=row, column=column+1, pady=1)
         elif isinstance(value, str):
@@ -213,6 +213,10 @@ class SettingField(ttk.Frame):
         """Fill in, as if typed."""
         for variable, value in zip(self.variables, values, strict=True):
             variable.set(value)
+
+    def set_done(self):
+        """What is filled in is the value now."""
+        self._shown = self._get_shown()
 
     def is_changed(self):
         """bool: If something else is filled in than at the start."""
@@ -287,7 +291,8 @@ class SettingsForm(ttk.Frame):
         return value
 
     def apply(self):
-        """Set the settings that were changed."""
+        """bool: Set the settings that were changed. False if one can't be: what was typed is kept, to correct it."""
+        is_ok = True
         for name, field in self.fields.items():
             if not field.is_changed():
                 continue
@@ -300,5 +305,8 @@ class SettingsForm(ttk.Frame):
                         raise ValueError(setting_name(name) + ': can\'t be empty') from err
                     raise
                 self.logger.debug('Set {} to {}'.format(name, value))
+                field.set_done()
             except Exception as err:
+                is_ok = False
                 self.on_error(err)
+        return is_ok

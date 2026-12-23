@@ -209,7 +209,8 @@ class GUI:
         scale = get_text_scale()
         for name in ('TRadiobutton', 'TCheckbutton'):
             # The name of this option depends on the version of Tk
-            style.configure(name, indicatorsize=round(10*scale), indicatordiameter=round(10*scale))
+            style.configure(name, indicatorsize=round(10*scale), indicatordiameter=round(10*scale),
+                            indicatormargin=(1, 1, round(5*scale), 1))
         for name in ('TCombobox', 'TSpinbox', 'TScrollbar'):
             style.configure(name, arrowsize=round(12*scale) if name != 'TSpinbox' else round(9*scale))
         style.configure('TFrame', background='gray25')
@@ -395,13 +396,13 @@ class ControlPropertiesFrame(ttk.Frame):
         self.sys = pypogs_system
 
         self.logger.debug('Creating label and buttons')
-        ttk.Label(self, text='Controller properties', style='title.TLabel', anchor=tk.W).pack(fill=tk.X, pady=(0,3))
+        ttk.Label(self, text='Tuning', style='title.TLabel', anchor=tk.W).pack(fill=tk.X, pady=(0,3))
 
-        ttk.Button(self, text='Feedback', command=self.controller_callback, width=12) \
+        ttk.Button(self, text='Control loop', command=self.controller_callback, width=12) \
                                                                 .pack(fill=tk.X, pady=1)
-        ttk.Button(self, text='Coarse Tracker', command=self.coarse_callback, width=12) \
+        ttk.Button(self, text='Coarse tracker', command=self.coarse_callback, width=12) \
                                                                 .pack(fill=tk.X, pady=1)
-        ttk.Button(self, text='Fine Tracker', command=self.fine_callback, width=12) \
+        ttk.Button(self, text='Fine tracker', command=self.fine_callback, width=12) \
                                                                 .pack(fill=tk.X, pady=1)
         self.controller_popup = None
         self.coarse_popup = None
@@ -458,8 +459,8 @@ class ControlPropertiesFrame(ttk.Frame):
             self.settings_form.pack(fill=tk.BOTH, expand=True)
 
         def set_properties(self):
-            self.settings_form.apply()
-            self.show(self.settings_form.item)
+            if self.settings_form.apply():
+                self.show(self.settings_form.item)
 
 
 class ReadoutFrame(ttk.Frame):
@@ -1395,7 +1396,7 @@ class SetupWindow(tk.Toplevel):
         frame = ttk.Frame(self.body)
         frame.grid(row=4, column=0, sticky=tk.W+tk.N)
         self.location_entries = []
-        for row, text in enumerate(('Latitude (deg north)', 'Longitude (deg east)', 'Height (m)')):
+        for row, text in enumerate(('Latitude (\u00b0 north)', 'Longitude (\u00b0 east)', 'Height (m)')):
             ttk.Label(frame, text=text).grid(row=row, column=0, sticky=tk.W, padx=(0,10))
             self.location_entries.append(ttk.Entry(frame, width=14))
             self.location_entries[-1].grid(row=row, column=1, pady=1)
@@ -1717,8 +1718,8 @@ class SetupWindow(tk.Toplevel):
 
     def set_properties(self, role):
         """Set those that were changed."""
-        self.settings_form.apply()
-        self.select(role)
+        if self.settings_form.apply():
+            self.select(role)
 
 
 class TargetFrame(ttk.Frame):
@@ -1808,40 +1809,42 @@ class TargetFrame(ttk.Frame):
             self.title('Target')
             self.resizable(False, False)
 #            self.grab_set() #Grab control
+            gap = round(6*get_text_scale())
             tle_frame = ttk.Frame(self)
-            tle_frame.grid(row=0, column=0, columnspan=2, padx=(0,10), pady=10)
-            ttk.Label(tle_frame, text='Set target from TLE:').grid(row=0, column=0)
-            self.tle_line1_entry = ttk.Entry(tle_frame, width=69, font='TkFixedFont')
-            self.tle_line1_entry.grid(row=1, column=0)
-            self.tle_line2_entry = ttk.Entry(tle_frame, width=69, font='TkFixedFont')
-            self.tle_line2_entry.grid(row=2, column=0)
-            ttk.Button(tle_frame, text='Set', command=self.tle_callback).grid(row=3, column=0, sticky=tk.W+tk.E)
+            tle_frame.grid(row=0, column=0, columnspan=2, sticky=tk.W+tk.E)
+            tle_frame.columnconfigure(0, weight=1)
+            ttk.Label(tle_frame, text='Satellite, from the two lines of its TLE', style='title.TLabel') \
+                .grid(row=0, column=0, sticky=tk.W, pady=(0,gap))
+            self.tle_line1_entry = ttk.Entry(tle_frame, width=70, font='TkFixedFont')
+            self.tle_line1_entry.grid(row=1, column=0, sticky=tk.W+tk.E, pady=1)
+            self.tle_line2_entry = ttk.Entry(tle_frame, width=70, font='TkFixedFont')
+            self.tle_line2_entry.grid(row=2, column=0, sticky=tk.W+tk.E, pady=1)
+            ttk.Button(tle_frame, text='Set satellite', command=self.tle_callback) \
+                .grid(row=3, column=0, sticky=tk.W+tk.E, pady=(gap,0))
 
+            self.columnconfigure((0,1), weight=1, uniform='half')
             radec_frame = ttk.Frame(self)
-            radec_frame.grid(row=1, column=0, padx=(10,0), pady=10)
-            ttk.Label(radec_frame, text='Set target from RA/Dec:').grid(row=0, column=0, columnspan=2)
-            ttk.Label(radec_frame, text='RA: (deg)').grid(row=1, column=0, sticky=tk.E)
-            self.ra_entry = ttk.Entry(radec_frame, width=25, font='TkFixedFont')
-            self.ra_entry.grid(row=1, column=1)
-            ttk.Label(radec_frame, text='Dec: (deg)').grid(row=2, column=0, sticky=tk.E)
-            self.dec_entry = ttk.Entry(radec_frame, width=25, font='TkFixedFont')
-            self.dec_entry.grid(row=2, column=1)
-            ttk.Button(radec_frame, text='Set', command=self.radec_callback) \
-                                                .grid(row=3, column=1, sticky=tk.W+tk.E)
-
+            radec_frame.grid(row=1, column=0, sticky=tk.W+tk.E, padx=(0,2*gap), pady=(4*gap,0))
             time_frame = ttk.Frame(self)
-            time_frame.grid(row=1, column=1, padx=(10,0), pady=10)
-            ttk.Label(time_frame, text='Set tracking time (optional):').grid(row=0, column=0, columnspan=3)
-            ttk.Label(time_frame, text='Start: (UTC)').grid(row=1, column=0, sticky=tk.E)
-            self.start_entry = ttk.Entry(time_frame, width=25, font='TkFixedFont')
-            self.start_entry.grid(row=1, column=1, columnspan=2)
-            ttk.Label(time_frame, text='End: (UTC)').grid(row=2, column=0, sticky=tk.E)
-            self.end_entry = ttk.Entry(time_frame, width=25, font='TkFixedFont')
-            self.end_entry.grid(row=2, column=1, columnspan=2)
-            ttk.Button(time_frame, text='Set', width=10, command=self.set_time_callback) \
-                                                            .grid(row=3, column=1, sticky=tk.W+tk.E)
-            ttk.Button(time_frame, text='Clear', width=10, command=self.clear_time_callback) \
-                                                            .grid(row=3, column=2, sticky=tk.W+tk.E, padx=(2,0))
+            time_frame.grid(row=1, column=1, sticky=tk.W+tk.E, pady=(4*gap,0))
+            entries = []
+            for frame, title, names in ((radec_frame, 'Star, from its position', ('RA (\u00b0)', 'Dec (\u00b0)')),
+                                        (time_frame, 'When to track (optional)', ('Start (UTC)', 'End (UTC)'))):
+                frame.columnconfigure((1,2), weight=1)
+                ttk.Label(frame, text=title, style='title.TLabel') \
+                    .grid(row=0, column=0, columnspan=3, sticky=tk.W, pady=(0,gap))
+                for row, name in enumerate(names, start=1):
+                    ttk.Label(frame, text=name).grid(row=row, column=0, sticky=tk.W, padx=(0,gap))
+                    entry = ttk.Entry(frame, width=20, font='TkFixedFont')
+                    entry.grid(row=row, column=1, columnspan=2, sticky=tk.W+tk.E, pady=1)
+                    entries.append(entry)
+            self.ra_entry, self.dec_entry, self.start_entry, self.end_entry = entries
+            ttk.Button(radec_frame, text='Set star', command=self.radec_callback) \
+                .grid(row=3, column=0, columnspan=3, sticky=tk.W+tk.E, pady=(gap,0))
+            ttk.Button(time_frame, text='Set times', command=self.set_time_callback) \
+                .grid(row=3, column=0, columnspan=2, sticky=tk.W+tk.E, pady=(gap,0))
+            ttk.Button(time_frame, text='Clear times', command=self.clear_time_callback) \
+                .grid(row=3, column=2, sticky=tk.W+tk.E, padx=(2,0), pady=(gap,0))
 
             self.protocol('WM_DELETE_WINDOW', self.withdraw)
             self.update()
@@ -1873,8 +1876,8 @@ class TargetFrame(ttk.Frame):
             # Set with current
             t_start = self.master.sys.target.start_time
             t_end = self.master.sys.target.end_time
-            self.start_entry.insert(0, str(t_start) if t_start is not None else '')
-            self.end_entry.insert(0, str(t_end) if t_end is not None else '')
+            self.start_entry.insert(0, str(t_start)[:19] if t_start is not None else '')
+            self.end_entry.insert(0, str(t_end)[:19] if t_end is not None else '')
             self.master.update()
 
         def tle_callback(self):
@@ -1974,7 +1977,7 @@ DETAILS = (
         ('Error, average (\u2033)', 'ct_mean_alt', 'ct_mean_azi'),
         ('Error, total RMS (\u2033)', 'ct_rmse'),
         ('Scatter of position (\u2033)', 'ct_track_sd'),
-        ('Search centre x, y (\u2033)', 'ct_search_x', 'ct_search_y'),
+        ('Search centre in image: up, right (\u2033)', 'ct_search_y', 'ct_search_x'),
         ('Search radius (\u2033)', 'ct_search_rad'))),
     ('Fine camera', (
         ('Sees the target', 'ft_has_track'),
@@ -1982,7 +1985,7 @@ DETAILS = (
         ('Error, average (\u2033)', 'ft_mean_alt', 'ft_mean_azi'),
         ('Error, total RMS (\u2033)', 'ft_rmse'),
         ('Scatter of position (\u2033)', 'ft_track_sd'),
-        ('Search centre x, y (\u2033)', 'ft_search_x', 'ft_search_y'),
+        ('Search centre in image: up, right (\u2033)', 'ft_search_y', 'ft_search_x'),
         ('Search radius (\u2033)', 'ft_search_rad'))),
 )
 
@@ -2034,7 +2037,10 @@ class StatusFrame(ttk.Frame):
                 ttk.Label(body, text=name).grid(row=row, column=0, sticky=tk.W)
                 for i, key in enumerate(keys):
                     self.detail_labels[key] = ttk.Label(body)
-                    self.detail_labels[key].grid(row=row, column=3-len(keys)+i, sticky=tk.E)
+                    if len(keys) == 1:  # Of neither axis
+                        self.detail_labels[key].grid(row=row, column=1, columnspan=2)
+                    else:
+                        self.detail_labels[key].grid(row=row, column=1+i, sticky=tk.E)
             row += 1
 
     def update(self):
@@ -2051,13 +2057,13 @@ class StatusFrame(ttk.Frame):
 
     def _update_summary(self, state):
         """PRIVATE: Show the few values that matter most."""
-        def show(value, text): return '---' if value is None else text.format(value)
+        def show(value, text): return '\u2013' if value is None else text.format(value)
         mount = self.sys.mount
         tracking = self.sys.control_loop_thread.is_running
         position = mount.state_cache if mount is not None and mount.is_init else {}
         for name, text in (('Mode', MODE_NAMES.get(state['mode'], 'Starting' if tracking else 'Not tracking')),
                            ('Altitude', show(position.get('alt'), '{:.2f}' + DEG)),
-                           ('Azimuth', '---' if position.get('azi') is None else format_azimuth(position['azi'], 2))):
+                           ('Azimuth', '\u2013' if position.get('azi') is None else format_azimuth(position['azi'], 2))):
             self.summary_labels[name]['text'] = text
 
     def start(self, after=None):
@@ -2080,12 +2086,12 @@ class MountControlFrame(ttk.Frame):
         self.sys = pypogs_system
         # Create widgets and layout
         self.columnconfigure((0,1), weight=1)
-        ttk.Label(self, text='Altitude: (deg)').grid(row=2, column=0)
+        ttk.Label(self, text='Altitude (\u00b0)').grid(row=2, column=0)
         self.alt_spinbox = ttk.Spinbox(self, from_=0, to=90, width=10)
         self.alt_spinbox.grid(row=3, column=0)
         self.alt_spinbox.delete(0, 'end')
         self.alt_spinbox.insert(0, '0.0') #Set default zero
-        ttk.Label(self, text='Azimuth: (deg)').grid(row=4, column=0)
+        ttk.Label(self, text='Azimuth (\u00b0)').grid(row=4, column=0)
         self.azi_spinbox = ttk.Spinbox(self, from_=-180, to=360, width=10)
         self.azi_spinbox.delete(0, 'end')
         self.azi_spinbox.insert(0, '0.0') #Set default zero
@@ -2093,7 +2099,7 @@ class MountControlFrame(ttk.Frame):
 
         rb_frame = ttk.Frame(self)
         rb_frame.grid(row=2, rowspan=4, column=1)
-        ttk.Label(rb_frame, text='Coordinates:').grid()
+        ttk.Label(rb_frame, text='Coordinates').grid()
         self.coord_variable = tk.IntVar()
         ttk.Radiobutton(rb_frame, text='Mount as sent (COM)', variable=self.coord_variable, value=COMMAND).grid(sticky=tk.W)
         ttk.Radiobutton(rb_frame, text='Mount axes (MNT)', variable=self.coord_variable, value=MOUNT).grid(sticky=tk.W)
@@ -2169,6 +2175,9 @@ class ErrorPopup(tk.Toplevel):
         logger.debug('ErrorPopup: Got error: ' + str(error))
         super().__init__(master, padx=10, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
         self.title('Error')
+        window = master.winfo_toplevel()
+        if window.winfo_viewable():  # Else this one would be hidden as well
+            self.transient(window)  # Stays above it: a hidden popup makes all windows look frozen
         self.grab_set() #Grab control
         ttk.Label(self, text=str(error), wraplength=round(500*get_text_scale())).pack(padx=20, pady=(0,10))
         ttk.Button(self, text='Close', command=self.destroy).pack(fill=tk.BOTH)

@@ -292,12 +292,16 @@ class TestWindow(WindowTestCase):
         loop = self.system.control_loop_thread
         self.assertEqual(set(loop.state_cache) - {'mode'} | {'alt_rate', 'azi_rate'}, set(frame.detail_labels))
         self.assertEqual(frame.detail_labels['ct_has_track']['text'], '\u2013')
-        state = dict(loop.state_cache, ct_has_track=False, ft_has_track=True, ft_track_azi=-2.345, freq=np.float64(9.96))
+        state = dict(loop.state_cache, ct_has_track=False, ft_has_track=True, ft_track_azi=-2.345, ft_search_x=-3,
+                     ft_search_y=1, freq=np.float64(9.96))
         with mock.patch.object(type(loop), 'state_cache', state):
             frame.update()
         self.assertEqual([frame.detail_labels[key]['text'] for key in ('ct_has_track', 'ft_has_track', 'ft_track_azi',
                                                                       'freq', 'alt_rate')],
                          ['No', 'Yes', '-2.3', '10.0', '0.000'])
+        columns = [frame.detail_labels[key].grid_info()['column'] for key in ('ft_track_alt', 'ft_search_y',
+                                                                            'ft_track_azi', 'ft_search_x')]
+        self.assertEqual(columns, [1, 1, 2, 2])  # Up and right in the image
 
     def test_azimuth_is_shown_as_in_kstars(self):
         self.assertEqual([format_azimuth(a) for a in (-106, 0, 359.97, -.01)],
@@ -482,6 +486,7 @@ class TestSetup(WindowTestCase):
             self.setup.settings_form.fields['max_rate'].set(*values)
             self.setup.set_properties('mount')
             self.assertIn(message, str(self.errors.call_args))
+            self.assertEqual(self.setup.settings_form.fields['max_rate']._get_shown(), list(values))  # To correct it
         self.assertEqual(self.system.mount.max_rate, (1, 2))
 
     def test_camera_settings(self):
