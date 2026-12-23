@@ -24,6 +24,7 @@ License:
 # Standard imports:
 import tkinter as tk
 import tkinter.font as tk_font
+from tkinter import messagebox
 import tkinter.ttk as ttk
 from astropy.time import Time as apy_time
 from astropy.coordinates import SkyCoord
@@ -33,9 +34,13 @@ from PIL import Image, ImageTk
 import numpy as np
 from pathlib import Path
 from time import monotonic
+from types import SimpleNamespace
 import logging
 
 # Internal imports:
+from .error_graph import ErrorGraphFrame
+from .hardware import Camera, Mount
+from .profiles import DEVICES, Profiles, apply_profile, apply_settings, get_profile
 from .status import MODE_NAMES, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
     tracking_error
 
@@ -62,8 +67,9 @@ class GUI:
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
             the folder *openpogs*/debug/ will be used/created.
         kstars (openpogs.kstars.KStarsServer, optional): The server for KStars, to show if KStars is connected.
+        profile_folder (pathlib.Path, optional): Where profiles are saved, see openpogs.profiles.
     """
-    def __init__(self, pypogs_system, gui_update_ms=500, debug_folder=None, kstars=None):
+    def __init__(self, pypogs_system, gui_update_ms=500, debug_folder=None, kstars=None, profile_folder=None):
         # Logger setup
         self._debug_folder = None
         if debug_folder is None:
@@ -93,7 +99,6 @@ class GUI:
         gui_update_ms = int(gui_update_ms)
         self.root = tk.Tk()
         self.root.title('OpenPOGS: Open Portable Optical Ground Station')
-        self.root.resizable(False, False)
         self.sys = pypogs_system
         self.logger.debug('Setting styles')
         self._set_styles()
@@ -103,33 +108,46 @@ class GUI:
         self.watcher.start()
         self.logger.debug('Loading MessageFrame')
         self.message_frame = MessageFrame(self.root, self.watcher, self.logger)
-        self.message_frame.grid(row=0, column=0, columnspan=3, sticky=tk.E+tk.W)
-        self.logger.debug('Loading HardwareFrame')
-        self.hardware_frame = HardwareFrame(self.root, self.sys, self.logger)
-        self.hardware_frame.grid(row=1, column=0, columnspan=2, padx=10, pady=(10,0), sticky=tk.N)
-        self.logger.debug('Loading LiveViewFrame')
-        self.live_frame = LiveViewFrame(self.root, self.sys, self.logger)
-        self.live_frame.grid(row=1, rowspan=2, column=2, padx=(0,10), pady=10, sticky=tk.N)
+        self.message_frame.grid(row=0, column=0, columnspan=2, sticky=tk.E+tk.W)
         self.logger.debug('Configuring main window columns')
-        self.root.rowconfigure(2, weight=1)
-        self.col1_frame = ttk.Frame(self.root)
+        # The camera image takes all the room there is. The controls scroll if the window is too low for them, except
+        # Start and Stop Tracking, which must always be in reach.
+        self.root.columnconfigure(1, weight=1)
+        self.root.rowconfigure(1, weight=1)
+        self.left_frame = ScrollableFrame(self.root)
+        self.left_frame.grid(row=1, column=0, padx=(10,0), pady=(10,0), sticky=tk.N+tk.S+tk.W+tk.E)
+        self.right_frame = ttk.Frame(self.root)
+        self.right_frame.grid(row=1, rowspan=2, column=1, padx=10, pady=10, sticky=tk.N+tk.S+tk.W+tk.E)
+        self.right_frame.columnconfigure(0, weight=1)
+        self.right_frame.rowconfigure(0, weight=1)
+        self.setup_window = SetupWindow(self.root, self.sys, self.logger, Profiles(profile_folder))
+        self.logger.debug('Loading HardwareFrame')
+        self.hardware_frame = HardwareFrame(self.left_frame.body, self.sys, self.logger, self.setup_window)
+        self.hardware_frame.grid(row=0, column=0, columnspan=2, sticky=tk.E+tk.W)
+        self.logger.debug('Loading LiveViewFrame')
+        self.live_frame = LiveViewFrame(self.right_frame, self.sys, self.logger)
+        self.live_frame.grid(row=0, column=0, sticky=tk.N+tk.S+tk.W+tk.E)
+        self.logger.debug('Loading ErrorGraphFrame')
+        self.error_frame = ErrorGraphFrame(self.right_frame, self.sys, self.logger)
+        self.error_frame.grid(row=1, column=0, pady=(10,0), sticky=tk.W+tk.E)
+        self.col1_frame = ttk.Frame(self.left_frame.body)
         self.col1_frame.columnconfigure(0, weight=1)
-        self.col1_frame.grid(row=2, column=0, padx=(10,0), pady=(10,0), sticky=tk.E+tk.W+tk.N)
-        self.col2_frame = ttk.Frame(self.root)
-        self.col2_frame.grid(row=2, column=1, padx=10, pady=(10,0), sticky=tk.E+tk.W+tk.N)
+        self.col1_frame.grid(row=1, column=0, pady=(10,0), sticky=tk.E+tk.W+tk.N)
+        self.col2_frame = ttk.Frame(self.left_frame.body)
+        self.col2_frame.grid(row=1, column=1, padx=(10,0), pady=(10,0), sticky=tk.E+tk.W+tk.N)
         self.col2_frame.columnconfigure(0, weight=1)
         self.logger.debug('Loading MountControlFrame')
         self.manual_control_frame = MountControlFrame(self.col1_frame, self.sys, self.logger)
         self.manual_control_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
         self.logger.debug('Loading AlignmentFrame')
-        self.alignment_frame = AlignmentFrame(self.col1_frame, self.sys, self.logger)
+        self.alignment_frame = AlignmentFrame(self.col1_frame, self.sys, self.logger, self.setup_window)
         self.alignment_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
         self.logger.debug('Loading TargetFrame')
         self.target_frame = TargetFrame(self.col1_frame, self.sys, self.logger)
         self.target_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
         self.logger.debug('Loading TrackingControlFrame')
-        self.tracking_control_frame = TrackingControlFrame(self.col1_frame, self.sys, self.logger, self.watcher)
-        self.tracking_control_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
+        self.tracking_control_frame = TrackingControlFrame(self.root, self.sys, self.logger, self.watcher)
+        self.tracking_control_frame.grid(row=2, column=0, padx=(10,0), pady=10, sticky=tk.E+tk.W)
 
         self.logger.debug('Loading StatusFrame')
         self.status_frame = StatusFrame(self.col2_frame, self.sys, self.logger)
@@ -144,17 +162,34 @@ class GUI:
         self.control_prop_frame = ControlPropertiesFrame(self.advanced_frame.body, self.sys, self.logger)
         self.control_prop_frame.pack(fill=tk.X)
 
-        self._updated_frames = (self.message_frame, self.hardware_frame, self.live_frame, self.alignment_frame,
+        self._updated_frames = (self.message_frame, self.hardware_frame, self.live_frame, self.error_frame,
+                                self.setup_window, self.alignment_frame,
                                 self.target_frame, self.tracking_control_frame, self.status_frame,
                                 self.tracking_modes_frame)
         for frame in self._updated_frames:
             frame.start(gui_update_ms)
 
+        self._set_size()
         self.logger.info('OpenPOGS GUI created')
         self.logger.debug('Setting delete function and starting tkinter mainloop')
 
         self.root.protocol('WM_DELETE_WINDOW', self.__del__)
         self.root.mainloop()
+
+    def _set_size(self):
+        """PRIVATE: Start with room for all controls and an 800x640 image, or as much as the screen has."""
+        self.root.update_idletasks()
+        width, height = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
+        screen = self.root.winfo_screenwidth(), self.root.winfo_screenheight() - 90  # Title and task bar
+        # The image needs little. The controls below it can't be narrower
+        canvas_height = self.live_frame.canvas_size[1]
+        controls = max(frame.winfo_reqwidth() for frame in (self.live_frame.top_frame, self.live_frame.bottom_frame1,
+                                                            self.live_frame.bottom_frame2, self.error_frame))
+        narrowest = width - self.right_frame.winfo_reqwidth() + controls + self.left_frame.scrollbar.winfo_reqwidth() + 5
+        lowest = max(self.message_frame.winfo_reqheight() + self.right_frame.winfo_reqheight() + 20 - canvas_height + 150,
+                     450)
+        self.root.minsize(min(narrowest, screen[0]), min(lowest, screen[1]))
+        self.root.geometry('{}x{}'.format(min(width, screen[0]), min(height, screen[1])))
 
     def _set_styles(self):
         """PRIVATE: Colours of all widgets. Each needs its colours under the mouse (active) too: the default ones are
@@ -221,8 +256,9 @@ class MessageFrame(tk.Frame):
         self.colour_frame = tk.Frame(self, width=10)
         self.colour_frame.grid(row=0, column=0, sticky=tk.N+tk.S)
         self.message_label = tk.Label(self, bg='gray15', fg='white', font=self.font, anchor=tk.W, justify=tk.LEFT,
-                                      wraplength=1150)
-        self.message_label.grid(row=0, column=1, padx=12, pady=10, sticky=tk.W)
+                                      wraplength=600, width=1)
+        self.message_label.grid(row=0, column=1, padx=12, pady=10, sticky=tk.W+tk.E)
+        self.message_label.bind('<Configure>', lambda event: self.message_label.configure(wraplength=event.width))
         self.kstars_label = tk.Label(self, bg='gray15')
         if kstars is not None:
             self.kstars_label.grid(row=0, column=2, padx=12)
@@ -252,6 +288,49 @@ class MessageFrame(tk.Frame):
     def stop(self):
         """Stop updating."""
         self._update_stop = True
+
+
+class ScrollableFrame(ttk.Frame):
+    """Extends tkinter.Frame with a scrollbar, shown when there is not enough height. Put the contents in *body*. It asks
+    for the height of the contents, but not more than *max_height*."""
+    def __init__(self, master, max_height=None):
+        super().__init__(master)
+        self.max_height = max_height
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self.canvas = tk.Canvas(self, bg='gray25', highlightthickness=0)
+        self.canvas.grid(row=0, column=0, sticky=tk.N+tk.S+tk.W+tk.E)
+        self.scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.body = ttk.Frame(self.canvas)
+        self.canvas.create_window(0, 0, window=self.body, anchor=tk.NW)
+        self.body.bind('<Configure>', self._fit)
+        self.canvas.bind('<Configure>', self._fit)
+        for event in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            self.winfo_toplevel().bind(event, self._wheel_callback, add=True)
+
+    @property
+    def is_scrolling(self):
+        """bool: If the contents are higher than the window."""
+        return self.body.winfo_reqheight() > self.canvas.winfo_height()
+
+    def _fit(self, event=None):
+        """PRIVATE: Follow a new size of the contents or the window."""
+        size = self.body.winfo_reqwidth(), self.body.winfo_reqheight()
+        height = size[1] if self.max_height is None else min(size[1], self.max_height)
+        self.canvas.configure(width=size[0], height=height, scrollregion=(0, 0, *size))
+        if self.is_scrolling:
+            self.scrollbar.grid(row=0, column=1, padx=(5,0), sticky=tk.N+tk.S)
+        else:
+            self.scrollbar.grid_forget()
+            self.canvas.yview_moveto(0)
+
+    def _wheel_callback(self, event):
+        """PRIVATE: Scroll if the mouse is over the contents. A spinbox changes its value instead."""
+        widget = self.winfo_containing(event.x_root, event.y_root)
+        if not self.is_scrolling or not str(widget).startswith(str(self)) or isinstance(widget, ttk.Spinbox):
+            return
+        self.canvas.yview_scroll(-1 if event.num == 4 or event.delta > 0 else 1, tk.UNITS)
 
 
 class CollapsibleFrame(ttk.Frame):
@@ -610,6 +689,8 @@ class LiveViewFrame(ttk.Frame):
         self.logger.debug('Creating Frames')
         self.image_frame = ttk.Frame(self)
         self.image_frame.grid(row=1, column=0, sticky=tk.W+tk.E+tk.N+tk.S)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
         self.top_frame = ttk.Frame(self)
         self.top_frame.grid(row=0, column=0)
         self.bottom_frame1 = ttk.Frame(self)
@@ -618,7 +699,7 @@ class LiveViewFrame(ttk.Frame):
         self.bottom_frame2.grid(row=3, column=0, pady=(5,0))
 
         self.logger.debug('Filling top frame with label')
-        ttk.Label(self.top_frame, text='Live View').grid(row=0, column=0, padx=(250,0))
+        ttk.Label(self.top_frame, text='Live View').grid(row=0, column=0)
         self.zoom_variable = tk.IntVar()
         self.zoom_variable.set(1)
         ttk.Label(self.top_frame, text='Zoom:').grid(row=0, column=1, padx=(50,0))
@@ -635,8 +716,10 @@ class LiveViewFrame(ttk.Frame):
         self.canvas_size = (800, 640)
         self.image_size = self.canvas_size
         self.image_scale = 1
-        self.canvas = tk.Canvas(self.image_frame, width=self.canvas_size[0], height=self.canvas_size[1], bg='black')
-        self.canvas.pack()
+        self.canvas = tk.Canvas(self.image_frame, width=self.canvas_size[0], height=self.canvas_size[1], bg='black',
+                                highlightthickness=0)
+        self.canvas.pack(fill=tk.BOTH, expand=True)
+        self.canvas.bind('<Configure>', self._resize_callback)
         self.canvas.bind("<Button-1>", self.click_canvas_callback)
         self.no_image_text = self.canvas.create_text(self.canvas_size[0]/2, self.canvas_size[1]/2, fill='gray65',
                                                      width=self.canvas_size[0]-100, justify=tk.CENTER, tag='no_image')
@@ -661,12 +744,12 @@ class LiveViewFrame(ttk.Frame):
         ttk.Radiobutton(self.bottom_frame1, text='Fine', variable=self.camera_variable, value=FINE_FCL) \
                 .grid(row=0, column=5, padx=(5,0))
         self.logger.debug('Creating entry and checkbox for image max value control')
-        ttk.Label(self.bottom_frame1, text='Brightness max:').grid(row=0, column=6, padx=(30,0))
-        self.max_entry = ttk.Entry(self.bottom_frame1, width=10)
+        ttk.Label(self.top_frame, text='Brightness max:').grid(row=0, column=6, padx=(50,0))
+        self.max_entry = ttk.Entry(self.top_frame, width=10)
         self.max_entry.grid(row=0, column=7, padx=(5,0))
         self.auto_max_variable = tk.BooleanVar()
         self.auto_max_variable.set(True)
-        ttk.Checkbutton(self.bottom_frame1, variable=self.auto_max_variable, text='Auto')\
+        ttk.Checkbutton(self.top_frame, variable=self.auto_max_variable, text='Auto')\
                                                                             .grid(row=0, column=8, padx=(5,0))
 
         self.annotate_variable = tk.BooleanVar()
@@ -700,6 +783,20 @@ class LiveViewFrame(ttk.Frame):
 
         self.logger.debug('Finished creating. Calling update on self')
         self.update()
+
+    def _resize_callback(self, event):
+        """PRIVATE: The window changed size. The next update draws the image to fit."""
+        self.canvas_size = (event.width, event.height)
+        self._center_image()
+
+    def _center_image(self):
+        """PRIVATE: Keep the image in the middle. The corner of the image stays (0, 0) in canvas coordinates."""
+        left, top = ((canvas - image) // 2 for canvas, image in zip(self.canvas_size, self.image_size))
+        self.canvas.configure(scrollregion=(-left, -top, self.canvas_size[0]-left, self.canvas_size[1]-top))
+        self.canvas.xview_moveto(0)
+        self.canvas.yview_moveto(0)
+        self.canvas.coords(self.no_image_text, self.image_size[0]/2, self.image_size[1]/2)
+        self.canvas.itemconfig(self.no_image_text, width=max(100, self.canvas_size[0]-100))
 
     def clear_tracker_callback(self):
         """Clear the track and the offset of the current tracker."""
@@ -750,13 +847,14 @@ class LiveViewFrame(ttk.Frame):
 
     def click_canvas_callback(self, event):
         self.logger.debug('Canvas click callback')
-        if event.x > self.image_size[0] or event.y > self.image_size[1]:
+        x, y = self.canvas.canvasx(event.x), self.canvas.canvasy(event.y)
+        if not (0 <= x <= self.image_size[0] and 0 <= y <= self.image_size[1]):
             self.logger.debug('Outside image')
             x_image = None
             y_image = None
         else:
-            x_image = event.x - self.image_size[0] / 2
-            y_image = self.image_size[1] / 2 - event.y #Camera coordinates are opposite
+            x_image = x - self.image_size[0] / 2
+            y_image = self.image_size[1] / 2 - y #Camera coordinates are opposite
             self.logger.debug('Image coordinates x:' + str(x_image) + ' y:' + str(y_image))
         if self.set_goal_variable.get() and not None in (x_image, y_image):
             cam = self.shown_camera
@@ -979,7 +1077,8 @@ class LiveViewFrame(ttk.Frame):
             # Resize to fit inside canvas
             (in_width, in_height) = pil_img.size
             self.image_scale = min(self.canvas_size[0]/in_width, self.canvas_size[1]/in_height)
-            self.image_size = (round(self.image_scale*in_width), round(self.image_scale*in_height))
+            self.image_size = (max(1, round(self.image_scale*in_width)), max(1, round(self.image_scale*in_height)))
+            self._center_image()
             self.logger.debug('Resizing image to: ' + str(self.image_size))
             pil_img = pil_img.resize(self.image_size, resample=Image.NEAREST)
             # Set canvas image (must keep reference to image, otherwise will be garbage collected)
@@ -990,7 +1089,7 @@ class LiveViewFrame(ttk.Frame):
             else:
                 self.canvas.itemconfig(self.canvas_image, image=self.tk_image)
                 self.logger.debug('Image was updated')
-            self.canvas.tag_lower('no_image')
+            self.canvas.itemconfig(self.no_image_text, state=tk.HIDDEN)
 
             if self.annotate_variable.get() and not None in (goal_pos[0], goal_pos[1], plate_scale):
                 self.logger.debug('Annotating Goal: ' + str(goal_pos) + ' scale: ' + str(plate_scale))
@@ -1127,9 +1226,10 @@ class LiveViewFrame(ttk.Frame):
                 text = 'The camera used for tracking is shown here once tracking starts.\nTo see a camera now, choose it below.'
             else:
                 text = 'No camera chosen'
-            self.canvas.itemconfig(self.no_image_text, text=text)
+            self.canvas.itemconfig(self.no_image_text, text=text, state=tk.NORMAL)
             self.tk_image = ImageTk.PhotoImage(image=Image.new(mode='L', size=self.canvas_size))
             self.image_size = self.canvas_size
+            self._center_image()
             if self.canvas_image is None:
                 self.logger.debug('Creating image on canvas')
                 self.canvas_image = self.canvas.create_image(0, 0, image=self.tk_image, anchor=tk.NW)
@@ -1161,42 +1261,21 @@ class LiveViewFrame(ttk.Frame):
 
 
 class HardwareFrame(ttk.Frame):
-    """Extends tkinter.Frame for controlling System hardware"""
-    def __init__(self, master, pypogs_system, logger):
+    """Extends tkinter.Frame for showing which devices are ready. A click on one opens its settings"""
+    def __init__(self, master, pypogs_system, logger, setup_window):
         self.logger = logger
         self.logger.debug('Creating HardwareFrame')
         super().__init__(master)
         self.sys = pypogs_system
-        self.logger.debug('Create label and hardware buttons')
-        ttk.Label(self, text='Hardware').grid(row=0, column=0, columnspan=6, sticky=tk.W+tk.E)
-        tk.Frame(self, height=1, bg='gray50').grid(row=1, column=0, columnspan=6, sticky=tk.W+tk.E)
-        self.mount_button = ttk.Button(self, text='Mount\n(Not set)', \
-                                       command=self.mount_callback, width=12)
-        self.mount_button.grid(row=2, column=0)
-        self.star_button = ttk.Button(self, text='Star Cam\n(Not set)', \
-                                      command=self.star_callback, width=12)
-        self.star_button.grid(row=2, column=1)
-        self.coarse_button = ttk.Button(self, text='Coarse Cam\n(Not set)', \
-                                        command=self.coarse_callback, width=12)
-        self.coarse_button.grid(row=2, column=2)
-        self.fine_button = ttk.Button(self, text='Fine Cam\n(Not set)', \
-                                      command=self.fine_callback, width=12)
-        self.fine_button.grid(row=2, column=3)
-        self.receiver_button = ttk.Button(self, text='Receiver\n(Not set)', \
-                                          command=self.receiver_callback, width=12)
-        self.receiver_button.grid(row=2, column=4)
-        self.logger.debug('Create init/deinit frame and buttons')
-        self.init_frame = ttk.Frame(self)
-        self.init_frame.grid(row=3, column=0, columnspan=5, sticky=tk.W+tk.E)
-        ttk.Button(self.init_frame, text='Initialize All', command=self.init_callback, width=12) \
-                                                                .pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        ttk.Button(self.init_frame, text='Deinitialize All', command=self.deinit_callback, width=12) \
-                                                                .pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self.mount_popup = None
-        self.star_popup = None
-        self.coarse_popup = None
-        self.fine_popup = None
-        self.receiver_popup = None
+        self.columnconfigure(tuple(range(5)), weight=1)
+        ttk.Label(self, text='Hardware').grid(row=0, column=0, sticky=tk.W)
+        ttk.Button(self, text='Setup and profiles', command=setup_window.open) \
+            .grid(row=0, column=2, columnspan=3, sticky=tk.W+tk.E, pady=(0,3))
+        tk.Frame(self, height=1, bg='gray50').grid(row=1, column=0, columnspan=5, sticky=tk.W+tk.E)
+        self.buttons = {}
+        for column, role in enumerate(DEVICES):
+            self.buttons[role] = ttk.Button(self, width=12, command=lambda role=role: setup_window.open(role))
+            self.buttons[role].grid(row=2, column=column, sticky=tk.W+tk.E)
         self._update_stop = True
         self._update_after = 1000
 
@@ -1206,18 +1285,9 @@ class HardwareFrame(ttk.Frame):
     def update(self):
         """Update the status of all buttons."""
         self.logger.debug('HardwareFrame got update request')
-        for button, device, name in ((self.mount_button, self.sys.mount, 'Mount'),
-                                     (self.star_button, self.sys.star_camera, 'Star Cam'),
-                                     (self.coarse_button, self.sys.coarse_camera, 'Coarse Cam'),
-                                     (self.fine_button, self.sys.fine_camera, 'Fine Cam'),
-                                     (self.receiver_button, self.sys.receiver, 'Receiver')):
-            if device is None:
-                state, style = 'None', 'TButton'
-            elif device.is_init:
-                state, style = 'Ready', 'ready.TButton'
-            else:
-                state, style = 'Not ready', 'failed.TButton'
-            button.configure(text='{}\n({})'.format(name, state), style=style)
+        for role, button in self.buttons.items():
+            state, style = device_state(getattr(self.sys, role))
+            button.configure(text='{}\n({})'.format(DEVICES[role].replace('camera', 'cam'), state), style=style)
         self.logger.debug('Updated all button statuses.')
         if not self._update_stop:
             self.after(self._update_after, self.update)
@@ -1232,255 +1302,406 @@ class HardwareFrame(ttk.Frame):
         """Stop updating."""
         self._update_stop = True
 
-    def mount_callback(self):
-        self.logger.debug('HardwareFrame mount button clicked')
-        try:
-            if self.mount_popup is None:
-                self.mount_popup = self.HardwarePopup(self, self.sys.mount, self.sys.add_mount, self.sys.clear_mount, \
-                                                      title='Mount', default_name='UnnamedMount')
-            else:
-                self.mount_popup.update()
-                self.mount_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Could not open mount popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
 
-    def star_callback(self):
-        self.logger.debug('HardwareFrame star button clicked')
-        try:
-            if self.star_popup is None:
-                self.star_popup = self.HardwarePopup(self, self.sys.star_camera, self.sys.add_star_camera, \
-                                                     self.sys.clear_star_camera, title='Star camera', \
-                                                     default_name='StarCamera', link_device=self.sys.coarse_camera, \
-                                                     link_func=self.sys.add_coarse_camera_from_star)
-            else:
-                self.star_popup.update()
-                self.star_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Could not open star popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
+def device_state(device):
+    """tuple of str: What to say about a device, and the button style for it."""
+    if device is None:
+        return 'None', 'TButton'
+    return ('Ready', 'ready.TButton') if device.is_init else ('Not ready', 'failed.TButton')
 
-    def coarse_callback(self):
-        self.logger.debug('HardwareFrame coarse button clicked')
-        try:
-            if self.coarse_popup is None:
-                self.coarse_popup = self.HardwarePopup(self, self.sys.coarse_camera, self.sys.add_coarse_camera, \
-                                                       self.sys.clear_coarse_camera, title='Coarse camera', \
-                                                       default_name='CoarseCamera', link_device=self.sys.star_camera, \
-                                                       link_func=self.sys.add_star_camera_from_coarse)
-            else:
-                self.coarse_popup.update()
-                self.coarse_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Could not open coarse popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
 
-    def fine_callback(self):
-        self.logger.debug('HardwareFrame fine button clicked')
-        try:
-            if self.fine_popup is None:
-                self.fine_popup = self.HardwarePopup(self, self.sys.fine_camera, self.sys.add_fine_camera, \
-                                                     self.sys.clear_fine_camera, title='Fine camera', \
-                                                     default_name='FineCamera')
-            else:
-                self.fine_popup.update()
-                self.fine_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Could not open fine popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
+class SetupWindow(tk.Toplevel):
+    """Extends tk.Toplevel for everything that is set before tracking: the location, the alignment, and the devices with
+    their settings. They can be saved together as a profile. Hidden until open() is called."""
+    ALIGNMENTS = {None: 'Not aligned', 'enu': 'Aligned: level, facing north', 'equatorial': 'Aligned: polar',
+                  'observations': 'Aligned on the stars'}
+    HINT = {'indi': 'INDI device name, or name@host:port for another server',
+            'celestron': 'Serial port, e.g. /dev/ttyUSB0 or COM3',
+            'alpaca': 'device@host:port, e.g. 0@192.168.1.20:11111', 'ptgrey': 'Serial number',
+            'sim': 'Simulated. Mount: any name; cameras: coarse, fine or star', 'ni_daq': 'device/input, e.g. Dev1/ai1'}
 
-    def receiver_callback(self):
-        self.logger.debug('HardwareFrame receiver button clicked')
-        try:
-            if self.receiver_popup is None:
-                self.receiver_popup = self.HardwarePopup(self, self.sys.receiver, self.sys.add_receiver, \
-                                                     self.sys.clear_receiver, title='Receiver', \
-                                                     default_name='UnnamedReceiver')
-            else:
-                self.receiver_popup.update()
-                self.receiver_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Could not open receiver popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
+    def __init__(self, master, pypogs_system, logger, profiles):
+        super().__init__(master, padx=15, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
+        self.withdraw()
+        self.title('Setup')
+        self.resizable(False, False)
+        self.transient(master)
+        self.protocol('WM_DELETE_WINDOW', self.withdraw)
+        self.sys = pypogs_system
+        self.logger = logger
+        self.profiles = profiles
+        self.loaded = {'devices': {}}  # The profile that was loaded last
+        self.selected = None  # The device whose settings are shown
+        self.property_entries = []
+        self._update_after = 1000
+        self._update_stop = True
 
-    def init_callback(self):
-        self.logger.debug('HardwareFrame init button clicked')
+        scroll_frame = ScrollableFrame(self, max_height=self.winfo_screenheight()-130)
+        scroll_frame.pack(fill=tk.BOTH, expand=True)
+        self.body = scroll_frame.body
+        self._add_title('Profile', 0)
+        frame = ttk.Frame(self.body)
+        frame.grid(row=1, column=0, columnspan=2, sticky=tk.W+tk.E)
+        frame.columnconfigure(0, weight=1)
+        self.profile_box = ttk.Combobox(frame, postcommand=self._list_profiles)
+        self.profile_box.grid(row=0, column=0, sticky=tk.W+tk.E, padx=(0,5))
+        self.load_button = ttk.Button(frame, text='Load', command=self.load_callback)
+        self.load_button.grid(row=0, column=1)
+        ttk.Button(frame, text='Save', command=self.save_callback).grid(row=0, column=2)
+        ttk.Button(frame, text='Delete', command=self.delete_callback).grid(row=0, column=3)
+        self.message_label = ttk.Label(self.body, wraplength=700, justify=tk.LEFT, anchor=tk.W)
+        self.message_label.grid(row=2, column=0, columnspan=2, sticky=tk.W+tk.E, pady=(5,0))
+        self._show_message('Choose a profile to load, or type a name to save this setup.')
+
+        self._add_title('Location', 3, columnspan=1)
+        frame = ttk.Frame(self.body)
+        frame.grid(row=4, column=0, sticky=tk.W+tk.N)
+        self.location_entries = []
+        for row, text in enumerate(('Latitude (deg north)', 'Longitude (deg east)', 'Height (m)')):
+            ttk.Label(frame, text=text).grid(row=row, column=0, sticky=tk.W, padx=(0,10))
+            self.location_entries.append(ttk.Entry(frame, width=14))
+            self.location_entries[-1].grid(row=row, column=1, pady=1)
+        ttk.Button(frame, text='Set', command=self.location_callback).grid(row=0, rowspan=3, column=2, padx=10,
+                                                                          sticky=tk.N+tk.S)
+        self._add_title('Alignment', 3, column=1, columnspan=1)
+        frame = ttk.Frame(self.body)
+        frame.grid(row=4, column=1, padx=(20,0), sticky=tk.W+tk.E+tk.N)
+        frame.columnconfigure(0, weight=1)
+        self.alignment_label = ttk.Label(frame, anchor=tk.W)
+        self.alignment_label.grid(row=0, column=0, sticky=tk.W)
+        for text, func in (('Align on the stars (moves the telescope)', self.sys.do_auto_star_alignment),
+                           ('Mount is level and faces north', lambda: self.sys.alignment.set_alignment('enu')),
+                           ('Mount is polar aligned', lambda: self.sys.alignment.set_alignment('equatorial'))):
+            ttk.Button(frame, text=text, command=lambda func=func: self._align(func)).grid(column=0, sticky=tk.W+tk.E)
+
+        self._add_title('Devices', 5)
+        frame = ttk.Frame(self.body)
+        frame.grid(row=6, column=0, columnspan=2, sticky=tk.W+tk.E)
+        frame.columnconfigure(2, weight=1)
+        ttk.Label(frame, text='Type').grid(row=0, column=1, sticky=tk.W)
+        ttk.Label(frame, text='Which one').grid(row=0, column=2, sticky=tk.W)
+        self.rows = {}
+        models = {'mount': Mount.supported_models(), 'receiver': ('ni_daq',)}
+        self.linked_variable = tk.BooleanVar()
+        for row, (role, title) in enumerate(DEVICES.items(), 1):
+            model = ttk.Combobox(frame, width=12, values=models.get(role, Camera.supported_models()))
+            identity = ttk.Entry(frame, width=34)
+            settings = ttk.Button(frame, text='Settings', command=lambda role=role: self.select(role))
+            state = ttk.Label(frame, width=10)
+            ttk.Label(frame, text=title).grid(row=row, column=0, sticky=tk.W, padx=(0,10))
+            model.grid(row=row, column=1, padx=(0,5), pady=1)
+            identity.grid(row=row, column=2, padx=(0,5), sticky=tk.W+tk.E)
+            state.grid(row=row, column=3)
+            ttk.Button(frame, text='Connect', command=lambda role=role: self.connect_callback(role)) \
+                .grid(row=row, column=4)
+            ttk.Button(frame, text='Remove', command=lambda role=role: self.remove_callback(role)) \
+                .grid(row=row, column=5)
+            settings.grid(row=row, column=6)
+            self.rows[role] = SimpleNamespace(model=model, identity=identity, state=state, settings=settings)
+            model.bind('<<ComboboxSelected>>', self._show_hint)
+            for widget in (model, identity):
+                widget.bind('<FocusIn>', self._show_hint)
+        ttk.Checkbutton(frame, text='The star camera is the coarse camera', variable=self.linked_variable,
+                        command=self._link_callback).grid(row=6, column=1, columnspan=2, sticky=tk.W)
+        self.hint_label = ttk.Label(frame, foreground='gray75', anchor=tk.W)
+        self.hint_label.grid(row=7, column=1, columnspan=6, sticky=tk.W+tk.E)
+
+        self.properties_frame = ttk.Frame(self.body)
+        self.properties_frame.columnconfigure((1, 3, 5), weight=1)
+        self.properties_frame.grid(row=7, column=0, columnspan=2, sticky=tk.W+tk.E)
+        ttk.Button(self.body, text='Close', command=self.withdraw).grid(row=8, column=0, columnspan=2, pady=(15,0),
+                                                                   sticky=tk.W+tk.E)
+        self.fill()
+
+    def _add_title(self, text, row, column=0, columnspan=2):
+        frame = ttk.Frame(self.body)
+        frame.grid(row=row, column=column, columnspan=columnspan, sticky=tk.W+tk.E, pady=(10,5),
+                   padx=(20 if column else 0, 0))
+        ttk.Label(frame, text=text).pack(anchor=tk.W)
+        tk.Frame(frame, height=1, bg='gray50').pack(fill=tk.X)
+
+    def open(self, role=None):
+        """Show the window, with the settings of a device if its attribute of System is given, e.g. 'mount'."""
+        self.logger.debug('Opening setup window for {}'.format(role))
+        self.fill()
+        self.select(role)
+        self.deiconify()
+        self.lift()
+
+    def _show_message(self, text, is_error=False):
+        self.message_label.configure(text=text, foreground='#ff9a8f' if is_error else 'gray75')
+
+    def _show_hint(self, event):
+        """PRIVATE: Say what identifies the type of device that is being filled in."""
+        for row in self.rows.values():
+            if event.widget in (row.model, row.identity):
+                self.hint_label['text'] = self.HINT.get(row.model.get().lower(), '')
+
+    def _list_profiles(self):
+        self.profile_box['values'] = self.profiles.names()
+
+    def fill(self):
+        """Show the present setup in all entries. A device that is not connected keeps what was written."""
         try:
-            self.sys.initialize()
-            self.logger.debug('System was initialised')
-        except Exception as err:
-            ErrorPopup(self, err, self.logger)
+            for entry, value in zip(self.location_entries, self.sys.alignment.get_location_lat_lon_height()):
+                self._set_entry(entry, round(value, 6))
+        except AssertionError:
+            pass  # No location yet
+        for role, row in self.rows.items():
+            device = getattr(self.sys, role)
+            if device is not None:
+                self._set_entry(row.model, device.model or '')
+                self._set_entry(row.identity, '' if device.identity is None else device.identity)
+        if self.sys.star_camera is not None:
+            self.linked_variable.set(self.sys.star_camera is self.sys.coarse_camera)
+        self._list_profiles()
         self.update()
 
-    def deinit_callback(self):
-        self.logger.debug('HardwareFrame deinit button clicked')
-        try:
-            self.sys.deinitialize()
-            self.logger.debug('System was deinitialised')
-        except Exception as err:
-            ErrorPopup(self, err, self.logger)
+    @staticmethod
+    def _set_entry(entry, value):
+        entry.delete(0, 'end')
+        entry.insert(0, str(value))
+
+    def update(self):
+        """Update what can change by itself: the alignment and the state of the devices."""
+        alignment = self.sys.alignment
+        self.alignment_label['text'] = 'Aligning...' if self.sys.is_aligning else self.ALIGNMENTS[alignment.method]
+        for role, row in self.rows.items():
+            device = getattr(self.sys, role)
+            row.state['text'] = device_state(device)[0]
+            row.settings.state(['!disabled' if device is not None and device.is_init else 'disabled'])
+        if not self._update_stop:
+            self.after(self._update_after, self.update)
+
+    def start(self, after=None):
+        """Give number of milliseconds to wait between updates."""
+        if after is not None: self._update_after = after
+        self._update_stop = False
         self.update()
 
-    class HardwarePopup(tk.Toplevel):
-        """Extends tk.Toplevel for hardware settings
+    def stop(self):
+        """Stop updating."""
+        self._update_stop = True
 
-        For star/coarse camera, pass the other one in link_device to get the option to join them.
-        """
-        def __init__(self, master, device, add_func, clear_func, link_device=0, link_func=0, properties_frame=None, \
-                     title='Hardware', default_name=''):
-            super().__init__(master, padx=10, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
-            self.logger = master.logger
-            self.title(title)
-            self.resizable(False, False)
-            self.device = device
-            self.add_func = add_func
-            self.clear_func = clear_func
-            self.link_device = link_device
-            self.link_func = link_func
-            self.default_name = default_name
+    def _check_idle(self):
+        """PRIVATE: These settings are used while tracking and aligning."""
+        assert not self.sys.control_loop_thread.is_running and not self.sys.is_aligning, 'Stop tracking first'
 
-            setup_frame = ttk.Frame(self)
-            setup_frame.grid(row=0, column=0, sticky=tk.S)
-            self.linked_bool = tk.BooleanVar()
-            r = 0
-            if link_device != 0:
-                ttk.Checkbutton(setup_frame, text='Link Star and Coarse', variable=self.linked_bool) \
-                                                                .grid(row=r, column=0)
-                r+=1
+    def location_callback(self):
+        try:
+            self._check_idle()
+            lat, lon, height = (float(entry.get()) for entry in self.location_entries)
+            assert -90 <= lat <= 90, 'The latitude must be from -90 to 90'
+            assert -360 <= lon <= 360, 'The longitude must be from -360 to 360'
+            alignment = self.sys.alignment
+            alignment.set_location_lat_lon(lat, lon, height)
+            if alignment.method in ('enu', 'equatorial'):  # Depends on the location
+                alignment.set_alignment(alignment.method)
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+        self.fill()
 
-            ttk.Label(setup_frame, text='Model:').grid(row=r, column=0); r+=1
-            self.model_entry = ttk.Entry(setup_frame, width=20)
-            self.model_entry.grid(row=r, column=0); r+=1
-            ttk.Label(setup_frame, text='Identity:').grid(row=r, column=0); r+=1
-            self.identity_entry = ttk.Entry(setup_frame, width=20)
-            self.identity_entry.grid(row=r, column=0); r+=1
-            ttk.Label(setup_frame, text='Name:').grid(row=r, column=0); r+=1
-            self.name_entry = ttk.Entry(setup_frame, width=20)
-            self.name_entry.grid(row=r, column=0); r+=1
-            ttk.Button(setup_frame, text='Add', command=self.connect_callback) \
-                                                .grid(row=r, column=0, sticky=tk.W+tk.E); r+=1
-            ttk.Button(setup_frame, text='Remove', command=self.clear_callback) \
-                                                .grid(row=r, column=0, sticky=tk.W+tk.E); r+=1
+    def _align(self, func):
+        try:
+            self._check_idle()
+            func()
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+        self.fill()
 
-            self.properties_frame = ttk.Frame(self)
-            self.property_entries = []
-            self.properties_label = ttk.Label(self.properties_frame, text='Device properties:')
-            self.set_prop_button = ttk.Button(self.properties_frame, text='Set', command=self.set_properties)
-            self.protocol('WM_DELETE_WINDOW', self.withdraw)
-            self.update()
+    def _link_callback(self):
+        """PRIVATE: Use the coarse camera as the star camera too, or no longer."""
+        is_linked = self.linked_variable.get()
+        try:
+            self._check_idle()
+            if is_linked and self.sys.coarse_camera is not None:
+                if self.sys.star_camera is not self.sys.coarse_camera:
+                    self.sys.add_star_camera_from_coarse()
+            elif not is_linked and self.sys.star_camera is not None \
+                    and self.sys.star_camera is self.sys.coarse_camera:
+                self._unlink()
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+        self.fill()
 
-        def update(self):
-            self.logger.debug('HardwarePopup got update request')
-            self.model_entry.delete(0, 'end')
-            self.identity_entry.delete(0, 'end')
-            self.name_entry.delete(0, 'end')
-            if self.device is None:
-                model = ''
-                identity = ''
-                name = self.default_name
+    def _unlink(self):
+        """PRIVATE: Remove the star camera but keep the coarse camera, which is the same one. Removing a camera
+        disconnects it, so it is connected again, with its settings."""
+        profile = get_profile(self.sys)
+        del profile['devices']['star_camera']
+        wanted = profile['devices']['coarse_camera']
+        self.sys.clear_star_camera()
+        coarse = self.sys.coarse_camera
+        coarse.initialize()
+        apply_settings(coarse, wanted['settings'])
+
+    def connect_callback(self, role):
+        self.logger.debug('Setup connect clicked for ' + role)
+        try:
+            self._check_idle()
+            row, old = self.rows[role], getattr(self.sys, role)
+            model, identity = row.model.get().strip(), row.identity.get().strip()
+            assert model and identity, 'Fill in the type and which one it is'
+            self._busy('Connecting...')
+            if old is not None and old.model == model and str(old.identity) == identity:
+                if not old.is_init: old.initialize()
             else:
-                model = self.device.model
-                if model is None: model = ''
-                identity = self.device.identity
-                if identity is None: identity = ''
-                name = self.device.name
-            self.model_entry.insert(0, model)
-            self.identity_entry.insert(0, identity)
-            self.name_entry.insert(0, name)
-            self.linked_bool.set(self.device is not None and self.device is self.link_device)
-            self.master.update()
-            self.update_properties()
+                is_linked = role == 'coarse_camera' and self.linked_variable.get()
+                getattr(self.sys, 'add_' + role)(model=model, identity=identity, name=DEVICES[role].replace(' c', 'C'))
+                if is_linked: self.sys.add_star_camera_from_coarse()
+            self._show_message('{} connected.'.format(DEVICES[role]))
+        except Exception as err:
+            self._show_message('')
+            ErrorPopup(self, err, self.logger)
+        self.fill()
+        self.select(role)
 
-        def clear_callback(self):
-            self.logger.debug('HardwarePopup clear button clicked')
-            self.clear_func()
-            self.device = None
-            self.update()
+    def remove_callback(self, role):
+        self.logger.debug('Setup remove clicked for ' + role)
+        try:
+            self._check_idle()
+            if role in ('star_camera', 'coarse_camera') and self.sys.star_camera is self.sys.coarse_camera \
+                    and self.sys.star_camera is not None:
+                if role == 'star_camera':
+                    self._unlink()
+                else:
+                    self.sys.clear_star_camera()
+                    self.sys.clear_coarse_camera()
+            else:
+                getattr(self.sys, 'clear_' + role)()
+            self._set_entry(self.rows[role].model, '')
+            self._set_entry(self.rows[role].identity, '')
+            if role == 'star_camera': self.linked_variable.set(False)
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+        self.fill()
+        self.select(None)
 
-        def connect_callback(self):
-            self.logger.debug('HardwarePopup connect button clicked')
-            # Read the entries
-            model = self.model_entry.get()
-            if not model.strip(): model = None
-            identity = self.identity_entry.get()
-            if not identity.strip(): identity = None
-            name = self.name_entry.get()
-            if not name.strip(): name = None
-            self.logger.debug(str(model)+str(identity)+str(name))
+    def _busy(self, text):
+        """PRIVATE: Say so before something that takes a while."""
+        self._show_message(text)
+        self.update_idletasks()
+
+    def load_callback(self):
+        name = self.profile_box.get().strip()
+        try:
+            self._check_idle()
+            assert name, 'Choose a profile first'
+            assert name in self.profiles.names(), 'There is no profile {!r}'.format(name)
+            profile = self.profiles.load(name)
+            self._busy('Connecting the devices of {}...'.format(name))
+            problems = apply_profile(self.sys, profile)
+        except Exception as err:
+            self._show_message('')
+            ErrorPopup(self, err, self.logger)
+            return
+        self.loaded = profile
+        for role, row in self.rows.items():  # Also those that did not connect, to try again
+            wanted = profile['devices'].get(role, {'model': '', 'identity': ''})
+            if wanted == 'coarse_camera':
+                wanted = profile['devices'].get('coarse_camera', {'model': '', 'identity': ''})
+            self._set_entry(row.model, wanted['model'])
+            self._set_entry(row.identity, wanted['identity'])
+        self.linked_variable.set(profile['devices'].get('star_camera') == 'coarse_camera')
+        self.fill()
+        self.select(None)
+        if problems:
+            self._show_message('Loaded {}, but:\n'.format(name) + '\n'.join(problems), is_error=True)
+        elif not self.sys.alignment.is_aligned:
+            self._show_message('Loaded {}. Align the telescope next.'.format(name))
+        else:
+            self._show_message('Loaded {}. {}.'.format(name, self.ALIGNMENTS[self.sys.alignment.method]))
+
+    def get_profile(self):
+        """dict: The present setup. A device that is written here but not connected is in it too, with the settings from
+        the loaded profile, so that saving while a cable is unplugged doesn't lose it."""
+        profile, loaded = get_profile(self.sys), self.loaded['devices']
+        for role, row in self.rows.items():
+            model, identity = row.model.get().strip(), row.identity.get().strip()
+            if role in profile['devices'] or not model or not identity:
+                continue
+            if role == 'star_camera' and self.linked_variable.get():
+                profile['devices'][role] = 'coarse_camera'
+            elif isinstance(loaded.get(role), dict) \
+                    and (loaded[role]['model'], str(loaded[role]['identity'])) == (model, identity):
+                profile['devices'][role] = loaded[role]
+            else:
+                profile['devices'][role] = {'model': model, 'identity': identity, 'name': role, 'settings': {}}
+        return profile
+
+    def save_callback(self):
+        name = self.profile_box.get().strip()
+        try:
+            assert name, 'Type a name for the profile first'
+            if name in self.profiles.names() and not messagebox.askyesno(
+                    'Save profile', 'Replace the profile {!r} with this setup?'.format(name), parent=self):
+                return
+            profile = self.get_profile()
+            self.profiles.save(name, profile)
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+            return
+        self.loaded = profile
+        self._list_profiles()
+        self._show_message('Saved {}.{}'.format(name, ' The alignment on the stars is not saved: align again next time.'
+                                                if self.sys.alignment.method == 'observations' else ''))
+
+    def delete_callback(self):
+        name = self.profile_box.get().strip()
+        try:
+            assert name in self.profiles.names(), 'There is no profile {!r}'.format(name)
+            if messagebox.askyesno('Delete profile', 'Delete the profile {!r}?'.format(name), parent=self):
+                self.profiles.delete(name)
+                self._list_profiles()
+                self.profile_box.set('')
+                self._show_message('Deleted {}.'.format(name))
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+
+    def select(self, role):
+        """Show the settings of a device, or none."""
+        device = getattr(self.sys, role) if role is not None else None
+        for child in self.properties_frame.winfo_children():
+            child.destroy()
+        self.selected, self.property_entries = None, []
+        if device is None or not device.is_init:
+            self.properties_frame.configure(height=1)  # Else it keeps the height it had
+            return
+        self.selected = device
+        ttk.Label(self.properties_frame, text='Settings of the ' + DEVICES[role].lower()) \
+            .grid(row=0, column=0, columnspan=6, sticky=tk.W, pady=(10,0))
+        tk.Frame(self.properties_frame, height=1, bg='gray50').grid(row=1, column=0, columnspan=6, sticky=tk.W+tk.E,
+                                                                    pady=(0,5))
+        for i, name in enumerate(device.available_properties):
+            row, column = 2 + i // 3, 2 * (i % 3)
             try:
-                self.device = self.add_func(model=model, identity=identity, name=name)
+                value = str(getattr(device, name))
+            except Exception:
+                self.logger.debug('Could not read ' + name, exc_info=True)
+                continue
+            ttk.Label(self.properties_frame, text=name).grid(row=row, column=column, sticky=tk.E, padx=(8,4))
+            entry = ttk.Entry(self.properties_frame, width=15)
+            entry.insert(0, value)
+            entry.grid(row=row, column=column+1, pady=1, sticky=tk.W+tk.E)
+            self.property_entries.append((name, entry, value))
+        ttk.Button(self.properties_frame, text='Set', command=lambda: self.set_properties(role)) \
+            .grid(row=100, column=0, columnspan=6, sticky=tk.W+tk.E, pady=(5,0))
+
+    def set_properties(self, role):
+        """Set those that were changed."""
+        for name, entry, old_value in self.property_entries:
+            if entry.get() == old_value:
+                continue
+            try:
+                try:
+                    value = parse_expression(entry.get())
+                except (ValueError, SyntaxError):
+                    raise ValueError('{}: can\'t read {!r}'.format(name, entry.get())) from None
+                setattr(self.selected, name, value)
+                self.logger.debug('Set {} to {}'.format(name, value))
             except Exception as err:
                 ErrorPopup(self, err, self.logger)
-            if self.linked_bool.get():
-                self.logger.debug('Will also set the other device!')
-                try:
-                    self.link_device = self.link_func()
-                except Exception as err:
-                    ErrorPopup(self, err, self.logger)
-            self.update()
-
-        def update_properties(self):
-            try:
-                property_list = self.device.available_properties
-            except (AssertionError, AttributeError):
-                property_list = None
-                self.logger.debug('Got no properties to list', exc_info=True)
-            i = 0
-            if property_list is not None:
-                row = 1
-                column = 1
-                maxrows = 6
-                for prop in property_list:
-                    if row > maxrows:
-                        row = 1
-                        column += 2
-                    try:
-                        (old_name, entry, old_value, label) =  self.property_entries[i]
-                        entry.delete(0, 'end')
-                        label['text'] = ''
-                    except IndexError:
-                        entry = ttk.Entry(self.properties_frame, width=20)
-                        label = ttk.Label(self.properties_frame, text='')
-                    entry.grid(row=row, column=column+1)
-                    label.grid(row=row, column=column, sticky=tk.E)
-                    try:
-                        name = prop
-                        value = str(getattr(self.device, name))
-                        entry.insert(0, value)
-                        label['text'] = name
-                    except AttributeError as err:
-                        ErrorPopup(self, err, self.logger)
-                    try:
-                        self.property_entries[i] = (name, entry, value, label)
-                    except IndexError:
-                        self.property_entries.append((name, entry, value, label))
-                    row += 1
-                    i += 1
-                self.properties_label.grid(row=0, column=1, columnspan=column+1)
-                self.set_prop_button.grid(row=maxrows+1, column=1, columnspan=column+1, sticky=tk.W+tk.E)
-                self.properties_frame.grid(row=0, column=1, padx=(20,0), sticky=tk.S)
-            else:
-                self.properties_frame.grid_forget() #Hide entirely from the popup
-            # Hide any widgets no longer in use
-            while i < len(self.property_entries):
-                (old_name, entry, old_value, label) =  self.property_entries[i]
-                entry.grid_forget()
-                label.grid_forget()
-                i += 1
-
-        def set_properties(self):
-            self.logger.debug('Got set properties. Here are the entries:')
-            for name, entry, old_value, label in self.property_entries:
-                new_value = entry.get()
-                if not new_value == old_value:
-                    try:
-                        setattr(self.device, name, parse_expression(new_value))
-                        self.logger.debug('Set ' + str(name) + ' to: ' + str(parse_expression(new_value)))
-                    except Exception as err:
-                        ErrorPopup(self, err, self.logger)
-                else:
-                    self.logger.debug('Did not change: ' + str(name))
-            self.update()
+        self.select(role)
 
 
 class TargetFrame(ttk.Frame):
@@ -1699,8 +1920,8 @@ class TargetFrame(ttk.Frame):
 
 
 class AlignmentFrame(ttk.Frame):
-    """Extends tkinter.Frame for controlling System.alignment"""
-    def __init__(self, master, pypogs_system, logger):
+    """Extends tkinter.Frame for showing System.alignment"""
+    def __init__(self, master, pypogs_system, logger, setup_window):
         self.logger = logger
         self.logger.debug('Creating AlignmentFrame')
         super().__init__(master)
@@ -1714,11 +1935,8 @@ class AlignmentFrame(ttk.Frame):
         self.status_label = ttk.Label(self, font='TkFixedFont', justify=tk.LEFT)
         self.status_label.grid(row=2, column=0, columnspan=2, sticky=tk.W, pady=2)
         self.update() # Sets status
-        ttk.Button(self, text='Set Location', command=self.location_button_callback, width=15).grid(row=3, column=0, sticky=tk.W+tk.E)
-        ttk.Button(self, text='Set Alignment', command=self.alignment_button_callback, width=15).grid(row=3, column=1, sticky=tk.W+tk.E)
-        self.location_popup = None
-        self.alignment_popup = None
-
+        ttk.Button(self, text='Set Location and Alignment', command=setup_window.open).grid(row=3, column=0, columnspan=2,
+                                                                                            sticky=tk.W+tk.E)
 
     def update(self):
         """Update the alignment status"""
@@ -1728,10 +1946,7 @@ class AlignmentFrame(ttk.Frame):
             loc_string = 'N:' + str(round(lat, 3)) + DEG + ' E:' + str(round(lon, 3)) + DEG
         except AssertionError:
             loc_string = 'No location'
-        if self.sys.alignment.is_aligned:
-            align_string = 'Is aligned'
-        else:
-            align_string = 'Not aligned'
+        align_string = SetupWindow.ALIGNMENTS[self.sys.alignment.method]
         self.status_label['text'] = loc_string + '\n' + align_string
 
         if not self._update_stop:
@@ -1746,106 +1961,6 @@ class AlignmentFrame(ttk.Frame):
     def stop(self):
         """Stop updating."""
         self._update_stop = True
-
-
-
-    def location_button_callback(self):
-        self.logger.debug('AlignmentFrame location button clicked')
-        try:
-            if self.location_popup is None:
-                self.location_popup = self.LocationPopup(self)
-            else:
-                self.location_popup.update()
-                self.location_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Could not open location popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
-
-    class LocationPopup(tk.Toplevel):
-        """Extends tk.Toplevel for setting location."""
-        def __init__(self, master):
-            super().__init__(master, padx=10, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
-            self.logger = master.logger
-            self.title('Location')
-            self.resizable(False, False)
-#            self.grab_set() #Grab control
-            try:
-                (old_lat, old_lon, old_height) = master.sys.alignment.get_location_lat_lon_height()
-            except AssertionError:
-                (old_lat, old_lon, old_height) = (0.0,)*3
-
-            ttk.Label(self, text='Set Location').grid(row=0, column=0, columnspan=2)
-            ttk.Label(self, text='Latitude: (deg)').grid(row=1, column=0, sticky=tk.E)
-            self.lat_entry = ttk.Entry(self, width=10)
-            self.lat_entry.insert(0, str(round(old_lat, 4)))
-            self.lat_entry.grid(row=1, column=1)
-            ttk.Label(self, text='Longitude: (deg)').grid(row=2, column=0, sticky=tk.E)
-            self.lon_entry = ttk.Entry(self, width=10)
-            self.lon_entry.insert(0, str(round(old_lon, 4)))
-            self.lon_entry.grid(row=2, column=1)
-            ttk.Label(self, text='Height: (m)').grid(row=3, column=0, sticky=tk.E)
-            self.height_entry = ttk.Entry(self, width=10)
-            self.height_entry.insert(0, str(round(old_height, 4)))
-            self.height_entry.grid(row=3, column=1)
-            ttk.Button(self, text='Set', width=20, command=self.set_callback).grid(row=4, column=0, columnspan=2)
-            self.protocol('WM_DELETE_WINDOW', self.withdraw)
-
-        def set_callback(self):
-            try:
-                lat = float(self.lat_entry.get())
-                lon = float(self.lon_entry.get())
-                height = float(self.height_entry.get())
-                self.master.sys.alignment.set_location_lat_lon(lat, lon, height)
-#                self.master.update()
-#                self.withdraw()
-            except Exception as err:
-                ErrorPopup(self, err, self.logger)
-
-    def alignment_button_callback(self):
-        self.logger.debug('AlignmentFrame alignment button clicked')
-        try:
-            if self.alignment_popup is None:
-                self.alignment_popup = self.AlignmentPopup(self)
-            else:
-                self.alignment_popup.update()
-                self.alignment_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Could not open alignment popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
-
-    class AlignmentPopup(tk.Toplevel):
-        """Extends tk.Toplevel for setting alignment."""
-        def __init__(self, master):
-            super().__init__(master, padx=10, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
-            self.logger = master.logger
-            self.title('Alignment')
-            self.resizable(False, False)
-#            self.grab_set() #Grab control
-            ttk.Label(self, text='Set Alignment').grid(row=0, column=0, columnspan=3)
-            ttk.Button(self, text='Do auto-align', width=18, command=self.auto_callback).grid(row=1, column=0)
-            ttk.Button(self, text='EastNorthUp', width=18, command=self.enu_callback).grid(row=1, column=1)
-            ttk.Button(self, text='Load from file', width=18, command=self.load_callback).grid(row=1, column=2)
-            self.protocol('WM_DELETE_WINDOW', self.withdraw)
-
-        def auto_callback(self):
-            try:
-                self.master.sys.do_auto_star_alignment()
-#                self.master.update()
-#                self.withdraw()
-            except Exception as err:
-                ErrorPopup(self, err, self.logger)
-        def enu_callback(self):
-            try:
-                self.master.sys.alignment.set_alignment_enu()
-#                self.master.update()
-#                self.withdraw()
-            except Exception as err:
-                ErrorPopup(self, err, self.logger)
-        def load_callback(self):
-            try:
-                raise NotImplementedError('Feature coming soon!')
-            except Exception as err:
-                ErrorPopup(self, err, self.logger)
 
 
 class StatusFrame(ttk.Frame):
@@ -2024,7 +2139,7 @@ class ErrorPopup(tk.Toplevel):
         super().__init__(master, padx=10, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
         self.title('Error')
         self.grab_set() #Grab control
-        ttk.Label(self, text=str(error), width=50).pack()
+        ttk.Label(self, text=str(error), wraplength=500).pack(padx=20, pady=(0,10))
         ttk.Button(self, text='Close', command=self.destroy).pack(fill=tk.BOTH)
 
 

@@ -8,7 +8,7 @@ your INDI client, e.g. KStars, or by ``indi_getprop``)::
     indiserver indi_asi_ccd
     python indi_GUI.py --coarse "ZWO CCD ASI120MM Mini" --fine "ZWO CCD ASI662MC" --location 37.98 23.73 100
 
-Each device is optional; add the others in the GUI's hardware windows (model ``indi``, identity the device name or
+Each device is optional; add the others in the GUI's Setup window (model ``indi``, identity the device name or
 ``'Device name@host:port'``). Set the cameras' plate scale and other settings there too.
 
 The mount needs an INDI driver whose TELESCOPE_TRACK_RATE sets continuous, signed axis rates; docs/hardware.rst
@@ -52,7 +52,7 @@ args = parser.parse_args()
 
 
 def add(add_device, name):
-    """Add an INDI device; if it can't be reached, say so and leave it for the GUI's hardware window."""
+    """Add an INDI device; if it can't be reached, say so and leave it for the GUI's Setup window."""
     identity = name if args.server is None else '{}@{}'.format(name, args.server)
     try:
         return add_device(model='indi', identity=identity)

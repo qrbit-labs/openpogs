@@ -7,7 +7,7 @@ Pegasus Astro NYX mount, or cameras made available on the network by ASCOM Remot
 
     python alpaca_GUI.py --server 192.168.1.20:11111 --mount 0 --coarse 0 --fine 1 --location 37.98 23.73 100
 
-Each device is optional; add the others in the GUI's hardware windows (model ``alpaca``, identity
+Each device is optional; add the others in the GUI's Setup window (model ``alpaca``, identity
 ``'device@host:port'``, e.g. ``0@192.168.1.20:11111``). Set the cameras' plate scale and other settings there too.
 To find Alpaca servers on the network::
 
@@ -43,7 +43,7 @@ args = parser.parse_args()
 
 
 def add(add_device, device):
-    """Add an Alpaca device; if it can't be reached, say so and leave it for the GUI's hardware window."""
+    """Add an Alpaca device; if it can't be reached, say so and leave it for the GUI's Setup window."""
     identity = '{}@{}'.format(device, args.server)
     try:
         return add_device(model='alpaca', identity=identity)

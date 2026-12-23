@@ -541,6 +541,8 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     # Celestron, over a 9600 baud serial line). Without a period a 5 degree slew sent thousands of commands a second.
     # 5 Hz, as the tracking loop.
     slew_update_period = 0.2
+    _driver_properties = ('equatorial',)
+
     def __init__(self, *args, **kwargs):
         self._client = None
         self._device = None

@@ -60,6 +60,11 @@ pypogs' `GUI guide <https://openpogs.readthedocs.io/en/latest/gui_instructions.h
 In OpenPOGS, the line at the top of the window says what to do next. The tracking modes and controller properties from
 that guide are under *Advanced settings*, and most of its status values under *Details*.
 
+*Setup and profiles* has the location, the alignment, and the devices with their settings. To keep them, type a name in
+*Profile* and click *Save*. Next time, choose the name and click *Load*: this connects all devices and sets everything
+again, without moving the telescope. An alignment on the stars is not saved, so align again after loading. Profiles are
+files in the folder ``.openpogs/profiles`` in your home folder.
+
 Adding hardware support
 -----------------------
 To connect hardware devices you need to install the drivers and Python packages for each device. The models are

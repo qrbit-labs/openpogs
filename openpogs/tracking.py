@@ -29,11 +29,12 @@ License:
 """
 
 # Standard imports:
+from collections import deque
 from pathlib import Path
 import logging
 import sys
 from threading import Thread, Event, current_thread
-from time import sleep, perf_counter as precision_timestamp
+from time import monotonic, sleep, perf_counter as precision_timestamp
 from datetime import datetime
 from csv import writer as csv_write
 
@@ -193,6 +194,7 @@ class ControlLoopThread:
                                    'ft_rmse': None, 'ft_search_x': None, 'ft_search_y': None,
                                    'ft_search_rad': None}
         self._state_cache = self._empty_state_cache
+        self._error_history = deque(maxlen=5000)
         # Tracking feedback settings
         self._reset_integral_if_saturated = True
         self._int_max_add = .01  # Maximum error (deg) to add to the integral term per loop.
@@ -259,6 +261,15 @@ class ControlLoopThread:
             return self._state_cache
         else:
             return self._empty_state_cache
+
+    @property
+    def error_history(self):
+        """list of tuple: The errors measured since tracking started, of the last 5000 loops: time
+        (time.monotonic()), mode, altitude and azimuth error (arcseconds). Both are None if the camera
+        had no new position. The azimuth error is on the sky, not along the horizon, so both have the
+        same scale. Kept after tracking has ended.
+        """
+        return list(self._error_history)
 
     @property
     def is_slewing_to_start(self):
@@ -725,6 +736,7 @@ class ControlLoopThread:
         self._stop_loop = False
         self._error = None
         self._state_cache = self._empty_state_cache  # Not the end of the last tracking
+        self._error_history.clear()
         self._thread = Thread(target=self._work, name=self.name+'Worker')
         self._thread.start()
         self._log_info('Started tracking thread with name: '+self._thread.name)
@@ -1151,6 +1163,13 @@ class ControlLoopThread:
                     self._parent.fine_track_thread.feedforward_rate = list(ff_x_y)
 
                 # Write state to cache
+                has_error = mode == 'OL' or None not in (ft_track_alt_az if mode == 'FCL'
+                                                         else ct_track_alt_az)
+                cos_alt = np.cos(np.deg2rad(np.clip(mount_mnt_altaz[0], -85, 85)))
+                self._error_history.append((monotonic(), mode)
+                                           + ((float(err_alt_az[0] * 3600),
+                                               float(err_alt_az[1] * 3600 * cos_alt))
+                                              if has_error else (None, None)))
                 self._state_cache = {'mode': mode,
                                      'freq': 1 / dt if dt > 0 else None,
                                      'fb_alt': angvel_correction[0] * 3600,

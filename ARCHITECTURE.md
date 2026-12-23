@@ -13,6 +13,8 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 | `openpogs/hardware/` | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
 | `openpogs/sim/` | Sky and camera simulation, see [Simulator](#simulator) |
 | `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
+| `openpogs/error_graph.py` | The GUI's graph of the tracking error |
+| `openpogs/profiles.py` | Saving a setup under a name and loading it (`Profiles`, `get_profile`, `apply_profile`) |
 | `openpogs/status.py` | `get_status`: what the system is doing and what to do next, in plain words. The GUI shows it |
 | `openpogs/kstars.py` | `KStarsServer`: takes satellites to track from KStars, see [KStars](#kstars) |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
@@ -287,6 +289,18 @@ without hardware* walks through the whole setup.
 - **Camera view.** With *Auto*, the view follows the tracking mode, but only shows cameras that are running already:
   showing a camera that is off starts it. It doesn't change while the next click on the image has a meaning
   (*Manual Acquire*, *Add Offset*, *Align Cameras*), and goes back from the fine camera only after 3 s without its track.
+- **Window size.** The camera image takes the room that is left. The controls on the left scroll if the window is too low
+  (`ScrollableFrame`), but *Start Tracking* and *Stop Tracking* are outside the scrolling part. The corner of the image
+  is always (0, 0) in canvas coordinates; clicks are converted with `canvasx`/`canvasy`, `image_size` and `image_scale`.
+- **Error graph.** `ControlLoopThread.error_history` has the signed error of every loop, as the window updates too
+  slowly to show a swing. The azimuth error is multiplied by the cosine of the altitude. The scale fits the last 20 s in
+  the present mode; larger errors leave the plot.
+- **Setup window.** `SetupWindow` replaces a window for each device, the location and the alignment. Changes there are
+  refused while tracking, except for device settings.
+- **Profiles** are JSON files in `~/.openpogs/profiles`, outside the repository as they contain the location. They have
+  what `available_properties` lists for each device, tracker and the control loop, so a new setting is saved if it is
+  listed there. `plate_scale` is saved without binning, as its setter takes it. An alignment on the stars is not saved:
+  an old one would point the telescope the wrong way.
 - **Colours** are set in `GUI._set_styles`, for each widget also under the mouse and disabled.
 
 ## KStars

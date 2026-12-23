@@ -11,10 +11,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
 from astropy.time import Time
 
 import openpogs
 from openpogs import gui
+from openpogs.error_graph import get_lines, get_scale
 from openpogs.sim.clock import clock
 from openpogs.status import StatusWatcher, format_duration, get_status, highest_altitude
 
@@ -204,7 +206,7 @@ class TestFailedTracking(SystemTestCase):
             self.system.stop()
 
 
-class TestWindow(SystemTestCase):
+class WindowTestCase(SystemTestCase):
     def setUp(self):
         super().setUp()
         try:
@@ -214,22 +216,25 @@ class TestWindow(SystemTestCase):
 
     def open(self, kstars=None):
         with mock.patch.object(tk.Tk, 'mainloop'):
-            window = openpogs.GUI(self.system, 50, debug_folder=self.folder, kstars=kstars)
+            window = openpogs.GUI(self.system, 50, debug_folder=self.folder, kstars=kstars,
+                                  profile_folder=self.folder / 'profiles')
         self.addCleanup(window.__del__)
         window.root.update()
         return window
 
+
+class TestWindow(WindowTestCase):
     def test_start_button_follows_status(self):
         window = self.open()
         button, message = window.tracking_control_frame.start_button, window.message_frame.message_label
         self.assertTrue(button.instate(['disabled']))
         self.assertIn('No mount', message['text'])
-        self.assertEqual(window.hardware_frame.mount_button['text'], 'Mount\n(None)')
+        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\n(None)')
         self.make_ready()
         self.set_target(250, 400)
         self.assertTrue(wait_until(lambda: window.root.update() or button.instate(['!disabled'])))
         self.assertIn('ISS arrives in', message['text'])
-        self.assertEqual(window.hardware_frame.mount_button['text'], 'Mount\n(Ready)')
+        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\n(Ready)')
         self.assertIn('Arrives in', window.target_frame.status_label['text'])
         self.assertIn('Highest', window.target_frame.status_label['text'])
 
@@ -282,6 +287,145 @@ class TestWindow(SystemTestCase):
         live.camera_variable.set(gui.FINE_FCL)
         live.update()
         self.assertEqual(live.shown_camera, gui.FINE_FCL)
+
+    def test_resize(self):
+        self.make_ready()
+        self.system.add_coarse_camera(model='sim', identity='coarse')
+        window = self.open()
+        live = window.live_frame
+        live.stop()
+        live.camera_variable.set(gui.COARSE_CCL)
+        image = np.zeros((100, 200), dtype='uint16')
+        goals = []
+        with mock.patch.object(type(self.system.coarse_camera), 'get_latest_image', return_value=image), \
+                mock.patch.object(type(self.system.coarse_camera), 'is_running', True):
+            for size in ('1500x1000', '1250x700'):
+                window.root.geometry(size)
+                self.assertTrue(wait_until(lambda: window.root.update() or '{}x{}'.format(
+                    window.root.winfo_width(), window.root.winfo_height()) == size))
+                live.update()
+                width, height = live.canvas_size
+                self.assertEqual(live.canvas_size, (live.canvas.winfo_width(), live.canvas.winfo_height()))
+                self.assertAlmostEqual(live.image_scale, min(width / 200, height / 100))
+                # The same place in the image, 50 pixels right of the middle, whatever the size
+                live.set_goal_variable.set(True)
+                live.click_canvas_callback(SimpleNamespace(x=width/2 + 50*live.image_scale, y=height/2))
+                goals.append(self.system.coarse_track_thread.goal_x_y[0])
+                self.assertLess(window.tracking_control_frame.winfo_y()
+                                + window.tracking_control_frame.winfo_height(), window.root.winfo_height())
+        scale = self.system.coarse_camera.plate_scale
+        for goal in goals:
+            self.assertAlmostEqual(goal, 50 * scale, delta=scale)
+        self.assertTrue(window.left_frame.is_scrolling == window.left_frame.scrollbar.winfo_ismapped())
+
+
+class TestErrorGraph(SystemTestCase):
+    def test_scale(self):
+        history = [(0, 'OL', 4000, 0), (41, 'CCL', -90, None), (45, 'CCL', 5, 7), (50, 'CCL', None, None)]
+        self.assertEqual(get_scale(history, 50), 100)  # Not the error before the mode changed
+        self.assertEqual(get_scale(history, 62), 10)  # Nor from before the last 20 s
+
+    def test_lines_have_gaps(self):
+        history = [(0, 'OL', 1, 1), (1, 'OL', 2, 1), (2, 'CCL', 3, 1), (3, 'CCL', 4, 1), (4, 'CCL', None, None),
+                   (5, 'CCL', 5, 1), (6, 'CCL', 6, 1)]
+        self.assertEqual(get_lines(history, 2), [[(0, 1), (1, 2)], [(2, 3), (3, 4)], [(5, 5), (6, 6)]])
+
+    def test_history_of_control_loop(self):
+        self.make_ready()
+        self.set_target()
+        self.system.mount.set_position(*self.system.get_alt_az_of_target()[0])
+        loop = self.system.control_loop_thread
+        self.system.start_tracking()
+        self.addCleanup(self.system.stop)
+        self.assertTrue(wait_until(lambda: len(loop.error_history) > 3))
+        state = loop.state_cache
+        t, mode, alt, azi = loop.error_history[-1]
+        self.assertEqual(mode, 'OL')
+        self.assertLess(abs(azi), abs(state['err_azi']) + 1)
+        self.system.stop()
+        self.assertGreater(len(loop.error_history), 3)  # To look at afterwards
+
+
+class TestSetup(WindowTestCase):
+    """The Setup window, and profiles through it."""
+    def setUp(self):
+        super().setUp()
+        self.make_ready()
+        self.window = self.open()
+        self.setup = self.window.setup_window
+        patch = mock.patch.object(gui, 'ErrorPopup')
+        self.errors = patch.start()
+        self.addCleanup(patch.stop)
+
+    def connect(self, role, identity, model='sim'):
+        row = self.setup.rows[role]
+        self.setup._set_entry(row.model, model)
+        self.setup._set_entry(row.identity, identity)
+        self.setup.connect_callback(role)
+
+    def test_location_keeps_alignment_right(self):
+        self.setup._set_entry(self.setup.location_entries[0], '10')
+        self.setup.location_callback()
+        alt = self.system.alignment.get_com_altaz_from_enu_altaz((50, 20))[0]
+        self.assertAlmostEqual(alt, 50, places=3)
+        self.setup._set_entry(self.setup.location_entries[0], '100')
+        self.setup.location_callback()
+        self.assertIn('latitude', str(self.errors.call_args))
+
+    def test_settings(self):
+        self.setup.select('mount')
+        entry = {name: entry for name, entry, _ in self.setup.property_entries}['max_rate']
+        self.setup._set_entry(entry, '(1, 2)')
+        self.setup.set_properties('mount')
+        self.assertEqual(self.system.mount.max_rate, (1, 2))
+
+    def test_star_camera_is_coarse_camera(self):
+        self.setup.linked_variable.set(True)
+        self.connect('coarse_camera', 'coarse')
+        self.assertIs(self.system.star_camera, self.system.coarse_camera)
+        self.system.coarse_camera.plate_scale = 7
+        self.setup.remove_callback('star_camera')
+        self.assertIsNone(self.system.star_camera)
+        self.assertTrue(self.system.coarse_camera.is_init)
+        self.assertEqual(self.system.coarse_camera.plate_scale, 7)
+        self.errors.assert_not_called()
+
+    def test_not_while_tracking(self):
+        with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
+            self.setup.remove_callback('mount')
+            self.setup.location_callback()
+        self.assertEqual(self.errors.call_count, 2)
+        self.assertIsNotNone(self.system.mount)
+
+    def test_save_and_load(self):
+        self.connect('coarse_camera', 'coarse')
+        self.system.coarse_camera.plate_scale = 7
+        self.setup.profile_box.set('Τηλεσκόπιο 1')
+        self.setup.save_callback()
+        self.setup.remove_callback('coarse_camera')
+        self.setup.load_callback()
+        self.assertEqual(self.system.coarse_camera.plate_scale, 7)
+        self.assertIn('Loaded', self.setup.message_label['text'])
+        # Not over an old one without asking
+        with mock.patch.object(gui.messagebox, 'askyesno', return_value=False) as ask:
+            self.system.coarse_camera.plate_scale = 8
+            self.setup.save_callback()
+        ask.assert_called_once()
+        self.assertEqual(self.setup.profiles.load('Τηλεσκόπιο 1')['devices']['coarse_camera']['settings']['plate_scale'],
+                         7)
+        self.errors.assert_not_called()
+
+    def test_saving_keeps_unplugged_camera(self):
+        self.connect('fine_camera', 'fine')
+        self.system.fine_camera.plate_scale = 7
+        self.setup.profile_box.set('x')
+        self.setup.save_callback()
+        self.system.clear_fine_camera()
+        with mock.patch.object(self.system, 'add_fine_camera', side_effect=AssertionError('unplugged')):
+            self.setup.load_callback()
+        self.assertIn('Fine camera: unplugged', self.setup.message_label['text'])
+        self.assertEqual(self.setup.rows['fine_camera'].identity.get(), 'fine')
+        self.assertEqual(self.setup.get_profile()['devices']['fine_camera']['settings']['plate_scale'], 7)
 
 
 if __name__ == '__main__':

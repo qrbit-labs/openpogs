@@ -42,10 +42,18 @@ link to the pull request.
 - **The GUI says what is happening**: a line at the top of the window tells what OpenPOGS is doing and what to do next
   ("ISS arrives in 4:10. Click Start Tracking"), and shows if KStars is connected. It also shows when the telescope is
   aligning or moving, and when the mount doesn't answer. `openpogs.status.StatusWatcher` gives the same in a script. `Target.name` is the satellite's name, set by KStars and `satellite_pass.py`. ([#31])
+- **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
+  *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
+  tracking settings. `openpogs.profiles` does the same in a script. ([#32])
+- **Graph of the tracking error** over the last minute, in altitude and azimuth. Point at it to read the values.
+  `ControlLoopThread.error_history` has them for scripts. ([#32])
+- `Alignment.method`, `Alignment.set_alignment` and `Alignment.clear_alignment`. `IndiMount.equatorial` can be set in the
+  GUI. ([#32])
 - The live view has *Auto*, the new default: it shows the camera used for tracking once tracking starts. ([#31])
 
 ### Changed
 
+- The window can be resized, and fits on small screens. The camera image grows and shrinks with it. ([#32])
 - The GUI shows the mode, position, error and time left; all other values are under *Details*. Tracking modes and
   controller properties are under *Advanced settings*. Opening one closes the other. ([#31])
 - Buttons can be read when a device is ready, not ready, or under the mouse. *Start Tracking* and *Stop Tracking* are
@@ -204,3 +212,4 @@ Check your scripts for these differences:
 [#29]: https://github.com/qrbit-labs/openpogs/pull/29
 [#30]: https://github.com/qrbit-labs/openpogs/pull/30
 [#31]: https://github.com/qrbit-labs/openpogs/pull/31
+[#32]: https://github.com/qrbit-labs/openpogs/pull/32
