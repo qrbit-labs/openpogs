@@ -32,6 +32,7 @@ from skyfield.sgp4lib import EarthSatellite
 from PIL import Image, ImageTk
 import numpy as np
 from pathlib import Path
+from threading import Thread
 from time import monotonic
 from types import SimpleNamespace
 import logging
@@ -211,6 +212,8 @@ class GUI:
             # The name of this option depends on the version of Tk
             style.configure(name, indicatorsize=round(10*scale), indicatordiameter=round(10*scale),
                             indicatormargin=(1, 1, round(5*scale), 1))
+        for event in ('<MouseWheel>', '<Button-4>', '<Button-5>'):  # Scrolling must not choose another device
+            self.root.unbind_class('TCombobox', event)
         for name in ('TCombobox', 'TSpinbox', 'TScrollbar'):
             style.configure(name, arrowsize=round(12*scale) if name != 'TSpinbox' else round(9*scale))
         style.configure('TFrame', background='gray25')
@@ -1348,10 +1351,11 @@ class SetupWindow(tk.Toplevel):
     their settings. They can be saved together as a profile. Hidden until open() is called."""
     ALIGNMENTS = {None: 'Not aligned', 'enu': 'Aligned: level, facing north', 'equatorial': 'Aligned: polar',
                   'observations': 'Aligned on the stars'}
-    HINT = {'indi': 'INDI device name, or name@host:port for another server',
-            'celestron': 'Serial port, e.g. /dev/ttyUSB0 or COM3',
-            'alpaca': 'device@host:port, e.g. 0@192.168.1.20:11111', 'ptgrey': 'Serial number',
-            'sim': 'Simulated. Mount: any name; cameras: coarse, fine or star', 'ni_daq': 'device/input, e.g. Dev1/ai1'}
+    HINT = {'indi': 'Choose a device. For an INDI server on another computer, type @ and its address, then open the list',
+            'celestron': 'Choose the serial port, e.g. /dev/ttyUSB0 or COM3',
+            'alpaca': 'Choose a device, or type device@host:port, e.g. 0@192.168.1.20:11111',
+            'ptgrey': 'Type the serial number', 'sim': 'Simulated, for trying OpenPOGS without hardware',
+            'ni_daq': 'Type device/input, e.g. Dev1/ai1'}
 
     def __init__(self, master, pypogs_system, logger, profiles):
         super().__init__(master, padx=15, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
@@ -1365,6 +1369,7 @@ class SetupWindow(tk.Toplevel):
         self.loaded = {'devices': {}}  # The profile that was loaded last, with the devices disconnected since
         self.failed = set()  # Devices that could not be connected
         self.settings_form = None  # The settings that are shown
+        self._search = None  # The latest search for devices
         self._update_after = 1000
         self._update_stop = True
 
@@ -1420,19 +1425,19 @@ class SetupWindow(tk.Toplevel):
         self.linked_variable = tk.BooleanVar()
         for row, (role, title) in enumerate(DEVICES.items(), 1):
             model = ttk.Combobox(frame, width=12, values=models.get(role, Camera.supported_models()))
-            identity = ttk.Entry(frame, width=34)
+            identity = ttk.Combobox(frame, width=34, postcommand=lambda role=role: self._find_devices(role))
             settings = ttk.Button(frame, text='Settings', command=lambda role=role: self.select(role))
             state = ttk.Label(frame, width=16, anchor=tk.W)
             connect = ttk.Button(frame, width=10, command=lambda role=role: self.toggle_callback(role))
             ttk.Label(frame, text=title).grid(row=row, column=0, sticky=tk.W, padx=(0,10))
             model.grid(row=row, column=1, padx=(0,5), pady=1)
             identity.grid(row=row, column=2, padx=(0,5), sticky=tk.W+tk.E)
-            state.grid(row=row, column=3)
+            state.grid(row=row, column=3, padx=(5,0))
             connect.grid(row=row, column=4, pady=1)
             settings.grid(row=row, column=5, padx=(2,0), pady=1)
             self.rows[role] = SimpleNamespace(model=model, identity=identity, state=state, connect=connect,
-                                              settings=settings)
-            model.bind('<<ComboboxSelected>>', self._show_hint)
+                                              settings=settings, found=None)
+            model.bind('<<ComboboxSelected>>', lambda event, role=role: self._model_callback(role))
             for widget in (model, identity):
                 widget.bind('<FocusIn>', self._show_hint)
         ttk.Checkbutton(frame, text='The star camera is the coarse camera', variable=self.linked_variable,
@@ -1488,9 +1493,86 @@ class SetupWindow(tk.Toplevel):
 
     def _show_hint(self, event):
         """PRIVATE: Say what identifies the type of device that is being filled in."""
-        for row in self.rows.values():
-            if event.widget in (row.model, row.identity):
+        for role, row in self.rows.items():
+            is_searching = self._search is not None and self._search.role == role
+            if event.widget in (row.model, row.identity) and not is_searching:
                 self.hint_label['text'] = self.HINT.get(row.model.get().lower(), '')
+
+    def _model_callback(self, role):
+        """PRIVATE: Another type was chosen: look for its devices, and fill in the one that is left if there is only one."""
+        row = self.rows[role]
+        if row.found is not None and row.found.model != row.model.get() and row.identity.get() in row.found.devices:
+            self._set_entry(row.identity, '')  # Was chosen from the list of the other type
+        self.hint_label['text'] = self.HINT.get(row.model.get().lower(), '')
+        self._find_devices(role, can_fill=True)
+
+    def _find_devices(self, role, can_fill=False):
+        """PRIVATE: Look for the devices this row can use, for the list of 'Which one'. This can take seconds, so it is
+        done in a thread and the list is filled when it is ready."""
+        row = self.rows[role]
+        model, server = row.model.get().strip().lower(), row.identity.get().rpartition('@')[2]
+        if '@' not in row.identity.get():  # Probably the server of the other devices
+            others = [other.identity.get() for other in self.rows.values() if other.model.get().strip().lower() == model]
+            server = next((other.rpartition('@')[2] for other in others if '@' in other), '')
+        if row.found is None or (row.found.model, row.found.server) != (model, server):
+            row.identity['values'] = ()  # Are of something else
+        if self._search is not None and (self._search.role, self._search.model, self._search.server) == (role, model, server):
+            self._search.can_fill |= can_fill
+            return  # Is looking already
+        base = Mount if role == 'mount' else Camera
+        if role == 'receiver' or model not in base.supported_models():
+            self.hint_label['text'] = self.HINT.get(model, 'Choose the type first')
+            return
+        search = SimpleNamespace(role=role, model=model, server=server, can_fill=can_fill, devices=[], problem='',
+                                 is_done=False)
+        self._search = search
+
+        def run():
+            try:
+                search.devices = base.get_driver(model).find_devices(server)
+            except Exception as err:
+                self.logger.debug('Could not look for devices', exc_info=True)
+                search.problem = str(err)
+            search.is_done = True
+        Thread(target=run, name='FindDevices', daemon=True).start()
+        self.hint_label['text'] = 'Looking for devices...'
+        self.after(50, lambda: self._check_search(search))
+
+    def _check_search(self, search):
+        """PRIVATE: Show what was found, once the search is done. Only the latest search counts."""
+        if search is not self._search:
+            return
+        if not search.is_done:
+            self.after(50, lambda: self._check_search(search))
+            return
+        self._search = None
+        row = self.rows[search.role]
+        if row.model.get().strip().lower() != search.model:
+            return
+        is_open = self._is_list_open(row.identity)
+        had = tuple(row.identity['values'])
+        row.found = search
+        row.identity['values'] = search.devices
+        hint, kind = self.HINT.get(search.model, ''), 'mount' if search.role == 'mount' else 'camera'
+        if not search.devices:
+            hint = search.problem or {'indi': 'The INDI server has no ' + kind, 'alpaca': 'The Alpaca server has no ' + kind,
+                                      'celestron': 'No serial port found. Is the cable plugged in?'}.get(search.model, hint)
+        self.hint_label['text'] = hint
+        used = {other.identity.get() for role, other in self.rows.items() if role != search.role}
+        free = [device for device in search.devices if device not in used]
+        if search.can_fill and len(free) == 1 and not row.identity.get().rpartition('@')[0]:
+            self._set_entry(row.identity, free[0])
+        if is_open and had != tuple(search.devices):  # Show the new list, or the hint below it
+            self.tk.call('ttk::combobox::Unpost', row.identity)
+            if search.devices:
+                row.identity['postcommand'] = ''  # Don't search again
+                self.tk.call('ttk::combobox::Post', row.identity)
+                row.identity['postcommand'] = lambda: self._find_devices(search.role)
+
+    def _is_list_open(self, box):
+        """PRIVATE: bool: If the list of this Combobox is open."""
+        popdown = '{}.popdown'.format(box)
+        return bool(int(self.tk.call('winfo', 'exists', popdown)) and int(self.tk.call('winfo', 'ismapped', popdown)))
 
     def _list_profiles(self):
         self.profile_box['values'] = self.profiles.names()

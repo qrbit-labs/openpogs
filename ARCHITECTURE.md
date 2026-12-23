@@ -301,6 +301,10 @@ without hardware* walks through the whole setup.
   the present mode; larger errors leave the plot.
 - **Setup window.** `SetupWindow` replaces a window for each device, the location and the alignment. Changes there are
   refused while tracking, except for device settings.
+- **Finding devices.** `find_devices()` of a driver returns identities for the list in *Which one*. It must only ask for
+  names: no connecting, and no opening of serial ports, as that restarts some mounts. INDI devices are chosen by the
+  type in their `DRIVER_INFO`. The search takes up to seconds, so it runs in a thread that doesn't use Tkinter; the
+  window checks for its result.
 - **Profiles** are JSON files in `~/.openpogs/profiles`, outside the repository as they contain the location. They have
   what `available_properties` lists for each device, tracker and the control loop, so a new setting is saved if it is
   listed there. `plate_scale` is saved without binning, as its setter takes it. An alignment on the stars is not saved:

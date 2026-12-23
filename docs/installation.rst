@@ -60,9 +60,12 @@ pypogs' `GUI guide <https://openpogs.readthedocs.io/en/latest/gui_instructions.h
 In OpenPOGS, the line at the top of the window says what to do next. The tracking modes and controller properties from
 that guide are under *Advanced settings*, and most of its status values under *Details*.
 
-*Setup and profiles* has the location, the alignment, and the devices with their settings. To keep them, type a name in
-*Profile* and click *Save*. Next time, choose the name and click *Load*: this connects all devices and sets everything
-again, without moving the telescope. An alignment on the stars is not saved, so align again after loading. Profiles are
+*Setup and profiles* has the location, the alignment, and the devices with their settings. To connect a device, choose
+its type, then choose it in *Which one*, which lists what was found, and click *Connect*. For INDI, start the INDI server
+first; if it runs on another computer, type ``@`` and its address (e.g. ``@192.168.1.20``) and open the list.
+
+To keep the setup, type a name in *Profile* and click *Save*. Next time, choose the name and click *Load*: this
+connects all devices and sets everything again, without moving the telescope. An alignment on the stars is not saved, so align again after loading. Profiles are
 files in the folder ``.openpogs/profiles`` in your home folder.
 
 Adding hardware support

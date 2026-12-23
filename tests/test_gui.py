@@ -619,6 +619,80 @@ class TestSetup(WindowTestCase):
         self.assertEqual(self.system.fine_camera.plate_scale, 7)  # As it was
         self.errors.assert_called_once()
 
+    def choose_type(self, role, model):
+        """Choose a type as the user does, and wait for the search. Returns the names in the list."""
+        row = self.setup.rows[role]
+        row.model.set(model)
+        row.model.event_generate('<<ComboboxSelected>>')
+        return self.wait_for_search(role)
+
+    def wait_for_search(self, role):
+        def is_done():
+            self.window.root.update()
+            return self.setup._search is None
+        self.assertTrue(wait_until(is_done))
+        return tuple(self.setup.rows[role].identity['values'])
+
+    def test_list_of_devices(self):
+        self.setup.open()
+        found = {'': ['One@localhost:7624', 'Two@localhost:7624'], '10.0.0.5': ['Far@10.0.0.5:7624']}
+        coarse, fine = self.setup.rows['coarse_camera'], self.setup.rows['fine_camera']
+        with mock.patch.object(openpogs.Camera.get_driver('indi'), 'find_devices', side_effect=lambda s: found[s]) as find:
+            self.assertEqual(self.choose_type('coarse_camera', 'indi'), tuple(found['']))
+            self.assertEqual(coarse.identity.get(), '')  # It could be either
+            coarse.identity.set('One@localhost:7624')
+            found['localhost:7624'] = found['']
+            self.choose_type('fine_camera', 'indi')
+            find.assert_called_with('localhost:7624')  # The server of the coarse camera
+            self.assertEqual(fine.identity.get(), 'Two@localhost:7624')  # The only one that is left
+            self.setup._set_entry(fine.identity, '@10.0.0.5')
+            self.setup._find_devices('fine_camera')
+            self.assertEqual(self.wait_for_search('fine_camera'), ('Far@10.0.0.5:7624',))
+            self.assertEqual(fine.identity.get(), '@10.0.0.5')  # Only opening the list doesn't fill it in
+        fine.identity.set('Far@10.0.0.5:7624')
+        self.assertEqual(self.choose_type('fine_camera', 'sim'), ('coarse', 'fine', 'star'))
+        self.assertEqual(fine.identity.get(), '')  # Was of the other type
+
+    def test_wheel_does_not_choose(self):
+        self.setup.open()
+        self.window.root.update()
+        box = self.setup.rows['fine_camera'].model
+        box.set('indi')
+        for event in ('<Button-5>', '<Button-4>'):
+            box.event_generate(event)
+            self.window.root.update()
+            self.assertEqual(box.get(), 'indi')
+
+    def test_no_devices(self):
+        mount = self.setup.rows['mount']
+        self.setup.disconnect_callback('mount')
+        self.setup._set_entry(mount.identity, 'typed')
+        with mock.patch.object(openpogs.Mount.get_driver('indi'), 'find_devices',
+                               side_effect=AssertionError('No INDI server')):
+            self.assertEqual(self.choose_type('mount', 'indi'), ())
+        self.assertEqual(self.setup.hint_label['text'], 'No INDI server')
+        with mock.patch.object(openpogs.Mount.get_driver('indi'), 'find_devices', return_value=[]):
+            self.choose_type('mount', 'indi')
+        self.assertEqual(self.setup.hint_label['text'], 'The INDI server has no mount')
+        self.assertEqual(mount.identity.get(), 'typed')
+        self.choose_type('receiver', 'ni_daq')
+        self.assertIn('Dev1/ai1', self.setup.hint_label['text'])
+        self.errors.assert_not_called()
+
+    def test_list_is_updated_while_open(self):
+        self.setup.open()
+        self.window.root.update()
+        box = self.setup.rows['fine_camera'].identity
+        self.setup._set_entry(self.setup.rows['fine_camera'].model, 'indi')
+        with mock.patch.object(openpogs.Camera.get_driver('indi'), 'find_devices', return_value=['One', 'Two']) as find:
+            self.window.root.tk.call('ttk::combobox::Post', box)
+            self.assertTrue(self.setup._is_list_open(box))
+            self.wait_for_search('fine_camera')
+            self.assertTrue(self.setup._is_list_open(box))
+            self.assertEqual(self.window.root.tk.call('{}.popdown.f.l'.format(box), 'size'), 2)
+            self.window.root.tk.call('ttk::combobox::Unpost', box)
+            find.assert_called_once()
+
     def test_disconnect_linked_camera(self):
         self.setup.linked_variable.set(True)
         self.connect('coarse_camera', 'coarse')

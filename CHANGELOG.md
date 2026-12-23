@@ -48,6 +48,10 @@ link to the pull request.
 - **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
   *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
+- **The devices that can be connected are listed** in *Which one*, in *Setup and profiles*: the mounts or cameras of the
+  INDI server and of Alpaca servers on the network, serial ports, and simulated devices. If only one is left, it is
+  filled in. A name can still be typed. `find_devices()` of a driver does the same in a script, e.g.
+  `Mount.get_driver('indi').find_devices()`. ([#31])
 - **The error and the time left in large numbers** above *Start Tracking*, always in view. The error is green while a
   camera confirms it. ([#32])
 - **Graph of the tracking error** over the last minute, in altitude and azimuth. Point at it to read the values.
