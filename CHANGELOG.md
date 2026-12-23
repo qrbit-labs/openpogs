@@ -39,8 +39,22 @@ link to the pull request.
   `auto_start`. Off by default: `--kstars` in `indi_GUI.py` and `satellite_pass.py`, which also sets KStars'
   clock to the simulation clock. Tested with KStars 3.8.6 and simulated mounts. ([#30])
 
+- **The GUI says what is happening**: a line at the top of the window tells what OpenPOGS is doing and what to do next
+  ("ISS arrives in 4:10. Click Start Tracking"), and shows if KStars is connected. `openpogs.status.get_status` gives
+  the same in a script. `Target.name` is the satellite's name, set by KStars and `satellite_pass.py`. ([#PR])
+- The live view has *Auto*, the new default: it shows the camera used for tracking once tracking starts. ([#PR])
+
+### Changed
+
+- The GUI shows the mode, position, error and time left; all other values are under *Details*. Tracking modes and
+  controller properties are under *Advanced settings*. Opening one closes the other. ([#PR])
+- Buttons can be read when a device is ready, not ready, or under the mouse. *Start Tracking* and *Stop Tracking* are
+  larger, and *Start Tracking* is disabled until tracking can start. Abbreviations are spelled out. ([#PR])
+
 ### Fixed
 
+- If tracking fails, the GUI shows why. The error that ended it is no longer replaced by "cannot join current thread",
+  and the mount gets its second stop command. ([#PR])
 - Stopping while the mount slews to the start of a pass, or waits for the satellite to rise, takes effect at once.
   Before, the GUI froze until the slew ended or the pass began. ([#30])
 - `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])

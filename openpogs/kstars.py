@@ -212,6 +212,11 @@ class KStarsServer:
         """bool: True while the server accepts connections."""
         return self._listener is not None
 
+    @property
+    def is_connected(self):
+        """bool: True while a client, such as KStars, is connected."""
+        return bool(self._clients)
+
     def start(self):
         """Start the server. Raises OSError if the port is in use."""
         assert not self.is_running, 'Already running'
@@ -385,6 +390,7 @@ class KStarsServer:
         assert found is not None, '{} does not rise above {:g} degrees in the next 24 hours'.format(name, self.min_alt)
         start, end = found
         system.target.set_target_from_tle(tle, *(None if t is None else apy_time(t) for t in found))
+        system.target.name = name
 
         message = 'Target {}: '.format(name)
         message += 'up now' if start is None else 'rises at {:%H:%M:%S} UTC'.format(start)

@@ -135,6 +135,8 @@ class TestKStarsServer(TestServer):
         vector = self.track()
         self.assertEqual((vector.state, vector['SAT_TRACK']), ('Ok', 'Off'))
         self.assertEqual(self.system.target.get_tle_raw(), TLE)
+        self.assertEqual(self.system.target.name, 'ISS & (ZARYA)')
+        self.assertTrue(self.server.is_connected)
         self.assertIsNone(self.system.target.start_time)
         self.assertGreater(self.system.target.end_time.to_datetime(timezone.utc), PASS_TIME)
         self.assertFalse(self.system.is_busy)

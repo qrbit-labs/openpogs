@@ -23,6 +23,7 @@ License:
 
 # Standard imports:
 import tkinter as tk
+import tkinter.font as tk_font
 import tkinter.ttk as ttk
 from astropy.time import Time as apy_time
 from astropy.coordinates import SkyCoord
@@ -31,17 +32,26 @@ from ast import literal_eval as parse_expression
 from PIL import Image, ImageTk
 import numpy as np
 from pathlib import Path
+from time import monotonic
 import logging
+
+# Internal imports:
+from .status import MODE_NAMES, format_duration, get_status, highest_altitude, seconds_until, target_name, \
+    tracking_error
 
 COMMAND = 0
 MOUNT = 1
 ENU = 2
 DEG = chr(176) # Degree (unicode) character
 
+AUTO = -1
 NONE = 0
 STAR_OL = 1
 COARSE_CCL = 2
 FINE_FCL = 3
+
+# Colours of the status bar for each Status.level
+LEVEL_COLOURS = {'todo': '#e0a030', 'ready': '#4aa3ff', 'busy': '#4aa3ff', 'locked': '#3fbf5f', 'error': '#e05050'}
 
 class GUI:
     """Create a Graphical User Interface which controls the given System.
@@ -51,8 +61,9 @@ class GUI:
         gui_update_ms (int, optional): How often (in milliseconds) the GUI should update (default 500).
         debug_folder (pathlib.Path, optional): The folder for debug logging. If None (the default)
             the folder *openpogs*/debug/ will be used/created.
+        kstars (openpogs.kstars.KStarsServer, optional): The server for KStars, to show if KStars is connected.
     """
-    def __init__(self, pypogs_system, gui_update_ms=500, debug_folder=None):
+    def __init__(self, pypogs_system, gui_update_ms=500, debug_folder=None, kstars=None):
         # Logger setup
         self._debug_folder = None
         if debug_folder is None:
@@ -85,49 +96,57 @@ class GUI:
         self.root.resizable(False, False)
         self.sys = pypogs_system
         self.logger.debug('Setting styles')
-        ttk.Style().configure('TButton', background='gray25', justify='center', anchor='center')
-        ttk.Style().configure('TLabel', background='gray25', foreground='white', justify='center', anchor='center')
-        ttk.Style().configure('TRadiobutton', background='gray25', foreground='white')
-        ttk.Style().configure('TCheckbutton', background='gray25', foreground='white')
-        ttk.Style().configure('TFrame', background='gray25')
+        self._set_styles()
 
         self.root.configure(background='gray25')
+        self.logger.debug('Loading MessageFrame')
+        self.message_frame = MessageFrame(self.root, self.sys, self.logger, kstars)
+        self.message_frame.grid(row=0, column=0, columnspan=3, sticky=tk.E+tk.W)
         self.logger.debug('Loading HardwareFrame')
         self.hardware_frame = HardwareFrame(self.root, self.sys, self.logger)
-        self.hardware_frame.grid(row=0, column=0, columnspan=2, padx=10, pady=(10,0), sticky=tk.N)
+        self.hardware_frame.grid(row=1, column=0, columnspan=2, padx=10, pady=(10,0), sticky=tk.N)
         self.logger.debug('Loading LiveViewFrame')
         self.live_frame = LiveViewFrame(self.root, self.sys, self.logger)
-        self.live_frame.grid(row=0, rowspan=2, column=2, padx=(0,10), pady=10)
-        self.live_frame.start(gui_update_ms)
+        self.live_frame.grid(row=1, rowspan=2, column=2, padx=(0,10), pady=10, sticky=tk.N)
         self.logger.debug('Configuring main window columns')
+        self.root.rowconfigure(2, weight=1)
         self.col1_frame = ttk.Frame(self.root)
-        self.col1_frame.grid(row=1, column=0, padx=(10,0), pady=0, sticky=tk.E+tk.W+tk.N)
+        self.col1_frame.columnconfigure(0, weight=1)
+        self.col1_frame.grid(row=2, column=0, padx=(10,0), pady=(10,0), sticky=tk.E+tk.W+tk.N)
         self.col2_frame = ttk.Frame(self.root)
-        self.col2_frame.grid(row=1, column=1, padx=(0,0), pady=0, sticky=tk.E+tk.W+tk.N)
+        self.col2_frame.grid(row=2, column=1, padx=10, pady=(10,0), sticky=tk.E+tk.W+tk.N)
+        self.col2_frame.columnconfigure(0, weight=1)
         self.logger.debug('Loading MountControlFrame')
         self.manual_control_frame = MountControlFrame(self.col1_frame, self.sys, self.logger)
         self.manual_control_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
         self.logger.debug('Loading AlignmentFrame')
         self.alignment_frame = AlignmentFrame(self.col1_frame, self.sys, self.logger)
         self.alignment_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
-        self.alignment_frame.start(gui_update_ms)
-
         self.logger.debug('Loading TargetFrame')
         self.target_frame = TargetFrame(self.col1_frame, self.sys, self.logger)
         self.target_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
-        self.target_frame.start(gui_update_ms)
-        self.logger.debug('Loading ControlPropertiesFrame')
-        self.control_prop_frame = ControlPropertiesFrame(self.col1_frame, self.sys, self.logger)
-        self.control_prop_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
         self.logger.debug('Loading TrackingControlFrame')
         self.tracking_control_frame = TrackingControlFrame(self.col1_frame, self.sys, self.logger)
         self.tracking_control_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
-        self.tracking_control_frame.start(gui_update_ms)
 
         self.logger.debug('Loading StatusFrame')
         self.status_frame = StatusFrame(self.col2_frame, self.sys, self.logger)
         self.status_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
-        self.status_frame.start(gui_update_ms)
+        self.logger.debug('Loading advanced settings')
+        self.advanced_frame = CollapsibleFrame(self.col2_frame, 'Advanced settings')
+        self.advanced_frame.grid(column=0, pady=(0,10), sticky=tk.E+tk.W+tk.N)
+        self.advanced_frame.others = [self.status_frame.details_frame]
+        self.status_frame.details_frame.others = [self.advanced_frame]
+        self.tracking_modes_frame = TrackingModesFrame(self.advanced_frame.body, self.sys, self.logger)
+        self.tracking_modes_frame.pack(fill=tk.X, pady=(5,10))
+        self.control_prop_frame = ControlPropertiesFrame(self.advanced_frame.body, self.sys, self.logger)
+        self.control_prop_frame.pack(fill=tk.X)
+
+        self._updated_frames = (self.message_frame, self.hardware_frame, self.live_frame, self.alignment_frame,
+                                self.target_frame, self.tracking_control_frame, self.status_frame,
+                                self.tracking_modes_frame)
+        for frame in self._updated_frames:
+            frame.start(gui_update_ms)
 
         self.logger.info('OpenPOGS GUI created')
         self.logger.debug('Setting delete function and starting tkinter mainloop')
@@ -135,20 +154,36 @@ class GUI:
         self.root.protocol('WM_DELETE_WINDOW', self.__del__)
         self.root.mainloop()
 
+    def _set_styles(self):
+        """PRIVATE: Colours of all widgets. Each needs its colours under the mouse (active) too: the default ones are
+        white text on nearly white."""
+        style = ttk.Style()
+        style.configure('TFrame', background='gray25')
+        style.configure('TLabel', background='gray25', foreground='white', justify='center', anchor='center')
+        style.configure('TButton', background='gray35', foreground='white', justify='center', anchor='center')
+        style.map('TButton', background=[('disabled', 'gray25'), ('active', 'gray45')],
+                  foreground=[('disabled', 'gray55')])
+        for name in ('TRadiobutton', 'TCheckbutton'):
+            style.configure(name, background='gray25', foreground='white', indicatorcolor='gray15')
+            style.map(name, background=[('active', 'gray35')], foreground=[('disabled', 'gray55')],
+                      indicatorcolor=[('selected', '#4aa3ff')])
+        for name, colour, active in (('ready', '#2e7d32', '#388e3c'), ('failed', '#b3261e', '#c5362e')):
+            style.configure(name + '.TButton', background=colour, foreground='white')
+            style.map(name + '.TButton', background=[('active', active)])
+        self.bold_font = tk_font.nametofont('TkDefaultFont').copy()
+        self.bold_font.configure(weight='bold')
+        for name, colour, active in (('start', '#2e7d32', '#388e3c'), ('stop', '#b3261e', '#c5362e')):
+            style.configure(name + '.TButton', background=colour, foreground='white', font=self.bold_font, padding=8)
+            style.map(name + '.TButton', background=[('disabled', 'gray25'), ('active', active)],
+                      foreground=[('disabled', 'gray55')])
+        style.configure('section.TButton', anchor=tk.W, padding=4)
+
     def __del__(self):
+        for frame in getattr(self, '_updated_frames', ()):
+            frame.stop()
         try:
-            self.status_frame.stop()
-        except:
-            pass
-        try:
-            self.target_frame.stop()
-        except:
-            pass
-        try:
-            self.live_view.stop()
-        except:
-            pass
-        try:
+            for callback in self.root.tk.splitlist(self.root.tk.call('after', 'info')):
+                self.root.tk.call('after', 'cancel', callback)
             self.root.destroy()
         except:
             pass
@@ -166,6 +201,84 @@ class GUI:
         if not path.is_dir():
             path.mkdir(parents=True)
         self._debug_folder = path
+
+
+class MessageFrame(tk.Frame):
+    """Extends tkinter.Frame for saying what is happening and what to do next, across the top of the window"""
+    def __init__(self, master, pypogs_system, logger, kstars=None):
+        self.logger = logger
+        self.logger.debug('Creating MessageFrame')
+        super().__init__(master, bg='gray15')
+        self.sys = pypogs_system
+        self.kstars = kstars
+        self._update_stop = True
+        self._update_after = 1000
+        self.font = tk_font.nametofont('TkDefaultFont').copy()
+        self.font.configure(size=15, weight='bold')
+        self.columnconfigure(1, weight=1)
+        self.colour_frame = tk.Frame(self, width=10)
+        self.colour_frame.grid(row=0, column=0, sticky=tk.N+tk.S)
+        self.message_label = tk.Label(self, bg='gray15', fg='white', font=self.font, anchor=tk.W, justify=tk.LEFT,
+                                      wraplength=1150)
+        self.message_label.grid(row=0, column=1, padx=12, pady=10, sticky=tk.W)
+        self.kstars_label = tk.Label(self, bg='gray15')
+        if kstars is not None:
+            self.kstars_label.grid(row=0, column=2, padx=12)
+        self.update()
+
+    def update(self):
+        self.logger.debug('MessageFrame got update request')
+        try:
+            status = get_status(self.sys, self.kstars)
+            self.message_label['text'] = status.text
+            self.colour_frame['bg'] = LEVEL_COLOURS[status.level]
+        except Exception:  # E.g. the target was changed from KStars at the same moment. Try again next time
+            self.logger.debug('Could not get status', exc_info=True)
+        if self.kstars is not None:
+            connected = self.kstars.is_connected
+            self.kstars_label['text'] = 'KStars connected' if connected else 'KStars not connected'
+            self.kstars_label['fg'] = LEVEL_COLOURS['locked'] if connected else 'gray65'
+        if not self._update_stop:
+            self.after(self._update_after, self.update)
+
+    def start(self, after=None):
+        """Give number of milliseconds to wait between updates."""
+        if after is not None: self._update_after = after
+        self._update_stop = False
+        self.update()
+
+    def stop(self):
+        """Stop updating."""
+        self._update_stop = True
+
+
+class CollapsibleFrame(ttk.Frame):
+    """Extends tkinter.Frame with a button that shows and hides its contents. Put the contents in *body*. Opening it
+    closes those in *others*: with all of them open the window would be too high for most screens."""
+    def __init__(self, master, title):
+        super().__init__(master)
+        self.title = title
+        self.is_open = False
+        self.others = []
+        self.button = ttk.Button(self, style='section.TButton', command=self.toggle)
+        self.button.pack(fill=tk.X)
+        self.body = ttk.Frame(self)
+        self._show()
+
+    def toggle(self):
+        """Show the contents if hidden, else hide them."""
+        if not self.is_open:
+            for other in self.others:
+                if other.is_open: other.toggle()
+        self.is_open = not self.is_open
+        self._show()
+
+    def _show(self):
+        self.button['text'] = ('\u25be ' if self.is_open else '\u25b8 ') + self.title
+        if self.is_open:
+            self.body.pack(fill=tk.X)
+        else:
+            self.body.pack_forget()
 
 
 class ControlPropertiesFrame(ttk.Frame):
@@ -329,10 +442,66 @@ class TrackingControlFrame(ttk.Frame):
         self.sys = pypogs_system
         self._update_stop = True
         self._update_after = 1000
+        ttk.Label(self, text='Tracking').pack(fill=tk.X)
+        tk.Frame(self, height=1, bg='gray50').pack(fill=tk.X, pady=(0,5))
+        self.start_button = ttk.Button(self, text='Start Tracking', style='start.TButton', command=self.start_callback)
+        self.start_button.pack(fill=tk.X)
+        # Always enabled, to stop the mount whatever it is doing
+        ttk.Button(self, text='Stop Tracking', style='stop.TButton', command=self.stop_callback) \
+                                                                .pack(fill=tk.X, pady=(5,0))
+        self.update()
+
+    def update(self):
+        self.logger.debug('TrackingControlFrame got update request')
+        try:
+            can_start = get_status(self.sys).can_start
+        except Exception:
+            self.logger.debug('Could not get status', exc_info=True)
+            can_start = True  # start_tracking() checks everything too
+        self.start_button.state(['!disabled' if can_start else 'disabled'])
+        if not self._update_stop:
+            self.after(self._update_after, self.update)
+
+    def start_callback(self):
+        try:
+            self.sys.start_tracking()
+        except Exception as err:
+            self.logger.debug('Did not start tracking', exc_info=True)
+            ErrorPopup(self, err, self.logger)
+
+    def stop_callback(self):
+        try:
+            self.sys.stop()
+        except Exception as err:
+            self.logger.debug('Did not stop', exc_info=True)
+            ErrorPopup(self, err, self.logger)
+
+    def start(self, after=None):
+        """Give number of milliseconds to wait between updates."""
+        self.logger.debug('TrackingControlFrame got start request with after={}'.format(after))
+        if after is not None: self._update_after = after
+        self._update_stop = False
+        self.update()
+
+    def stop(self):
+        """Stop updating."""
+        self.logger.debug('TrackingControlFrame got stop request')
+        self._update_stop = True
+
+
+class TrackingModesFrame(ttk.Frame):
+    """Extends tkinter.Frame for choosing which cameras to track with"""
+    def __init__(self, master, pypogs_system, logger):
+        self.logger = logger
+        self.logger.debug('Creating TrackingModesFrame')
+        super().__init__(master)
+        self.sys = pypogs_system
+        self._update_stop = True
+        self._update_after = 1000
 
         self.logger.debug('Creating label and buttons')
 
-        ttk.Label(self, text='Tracking').pack(fill=tk.BOTH, expand=True)
+        ttk.Label(self, text='Tracking modes').pack(fill=tk.BOTH, expand=True)
         tk.Frame(self, height=1, bg='gray50').pack(fill=tk.BOTH, expand=True)
 
         input_frame = ttk.Frame(self)
@@ -342,33 +511,27 @@ class TrackingControlFrame(ttk.Frame):
         self.enable_ctfsp = tk.BooleanVar()
         self.enable_fcl = tk.BooleanVar()
         mode_frame = ttk.Frame(input_frame)
-        input_frame.columnconfigure((0,1), weight=1)
-        input_frame.rowconfigure(0, weight=1)
-        mode_frame.grid(row=0, column=0, sticky=tk.E+tk.W+tk.N+tk.E, padx=(10,0))
-        ttk.Label(mode_frame, text='Allow Modes:').grid(sticky=tk.W)
-        ttk.Checkbutton(mode_frame, text='CCL', variable=self.enable_ccl, command=self.enable_callback) \
+        mode_frame.grid(row=0, column=0, sticky=tk.W+tk.N, padx=(10,0))
+        ttk.Label(mode_frame, text='Allow:').grid(sticky=tk.W)
+        ttk.Checkbutton(mode_frame, text=MODE_NAMES['CCL'], variable=self.enable_ccl, command=self.enable_callback) \
                                                                                             .grid(sticky=tk.W)
-        ttk.Checkbutton(mode_frame, text='CTFSP', variable=self.enable_ctfsp, command=self.enable_callback) \
+        ttk.Checkbutton(mode_frame, text=MODE_NAMES['CTFSP'], variable=self.enable_ctfsp, command=self.enable_callback) \
                                                                                             .grid(sticky=tk.W)
-        ttk.Checkbutton(mode_frame, text='FCL', variable=self.enable_fcl, command=self.enable_callback) \
+        ttk.Checkbutton(mode_frame, text=MODE_NAMES['FCL'], variable=self.enable_fcl, command=self.enable_callback) \
                                                                                             .grid(sticky=tk.W)
         self.auto_coarse = tk.BooleanVar()
         self.auto_fine = tk.BooleanVar()
         auto_frame = ttk.Frame(input_frame)
-        auto_frame.grid(row=0, column=1, sticky=tk.E+tk.W+tk.N+tk.E, padx=(10,0))
-        ttk.Label(auto_frame, text='Auto Acquire:').grid(sticky=tk.W)
-        ttk.Checkbutton(auto_frame, text='Coarse', variable=self.auto_coarse, command=self.coarse_callback) \
+        auto_frame.grid(row=1, column=0, sticky=tk.W+tk.N, padx=(10,0), pady=(5,0))
+        ttk.Label(auto_frame, text='Find target automatically:').grid(sticky=tk.W)
+        ttk.Checkbutton(auto_frame, text='In coarse camera', variable=self.auto_coarse, command=self.coarse_callback) \
                                                                                             .grid(sticky=tk.W)
-        ttk.Checkbutton(auto_frame, text='Fine', variable=self.auto_fine, command=self.fine_callback) \
+        ttk.Checkbutton(auto_frame, text='In fine camera', variable=self.auto_fine, command=self.fine_callback) \
                                                                                             .grid(sticky=tk.W)
-        ttk.Button(self, text='Start Tracking', command=self.start_callback, width=12) \
-                                                                .pack(fill=tk.BOTH, expand=True)
-        ttk.Button(self, text='Stop Tracking', command=self.stop_callback, width=12) \
-                                                                .pack(fill=tk.BOTH, expand=True)
         self.update()
 
     def update(self):
-        self.logger.debug('TrackingControlFrame got update request')
+        self.logger.debug('TrackingModesFrame got update request')
         self.enable_ccl.set(self.sys.control_loop_thread.CCL_enable)
         self.enable_ctfsp.set(self.sys.control_loop_thread.CTFSP_enable)
         self.enable_fcl.set(self.sys.control_loop_thread.FCL_enable)
@@ -381,7 +544,7 @@ class TrackingControlFrame(ttk.Frame):
         else:
             self.auto_fine.set(False)
         if not self._update_stop:
-            self.logger.debug('TrackingControlFrame updating self after {} ms'.format(self._update_after))
+            self.logger.debug('TrackingModesFrame updating self after {} ms'.format(self._update_after))
             self.after(self._update_after, self.update)
 
     def coarse_callback(self):
@@ -418,29 +581,16 @@ class TrackingControlFrame(ttk.Frame):
             ErrorPopup(self, err, self.logger)
 #        self.update()
 
-    def start_callback(self):
-        try:
-            self.sys.start_tracking()
-        except Exception as err:
-            self.logger.debug('Did not start tracking', exc_info=True)
-            ErrorPopup(self, err, self.logger)
-    def stop_callback(self):
-        try:
-            self.sys.stop()
-        except Exception as err:
-            self.logger.debug('Did not stop', exc_info=True)
-            ErrorPopup(self, err, self.logger)
-
     def start(self, after=None):
         """Give number of milliseconds to wait between updates."""
-        self.logger.debug('TrackingControlFrame got start request with after={}'.format(after))
+        self.logger.debug('TrackingModesFrame got start request with after={}'.format(after))
         if after is not None: self._update_after = after
         self._update_stop = False
         self.update()
 
     def stop(self):
         """Stop updating."""
-        self.logger.debug('TrackingControlFrame got stop request')
+        self.logger.debug('TrackingModesFrame got stop request')
         self._update_stop = True
 
 
@@ -465,7 +615,7 @@ class LiveViewFrame(ttk.Frame):
         self.bottom_frame2.grid(row=3, column=0, pady=(5,0))
 
         self.logger.debug('Filling top frame with label')
-        ttk.Label(self.top_frame, text='Live View and Interactive Control').grid(row=0, column=0, padx=(250,0))
+        ttk.Label(self.top_frame, text='Live View').grid(row=0, column=0, padx=(250,0))
         self.zoom_variable = tk.IntVar()
         self.zoom_variable.set(1)
         ttk.Label(self.top_frame, text='Zoom:').grid(row=0, column=1, padx=(50,0))
@@ -485,24 +635,30 @@ class LiveViewFrame(ttk.Frame):
         self.canvas = tk.Canvas(self.image_frame, width=self.canvas_size[0], height=self.canvas_size[1], bg='black')
         self.canvas.pack()
         self.canvas.bind("<Button-1>", self.click_canvas_callback)
+        self.no_image_text = self.canvas.create_text(self.canvas_size[0]/2, self.canvas_size[1]/2, fill='gray65',
+                                                     width=self.canvas_size[0]-100, justify=tk.CENTER, tag='no_image')
         self.tk_image = None
         self.canvas_image = None
         self.logger.debug('Creating radiobuttons for camera selection')
 
         self.logger.debug('Filling bottom frame with interactive controls')
-        ttk.Label(self.bottom_frame1, text='Camera (Tracker):').grid(row=0, column=0)
+        ttk.Label(self.bottom_frame1, text='Camera:').grid(row=0, column=0)
         self.camera_variable = tk.IntVar()
-        self.camera_variable.set(NONE)
-        ttk.Radiobutton(self.bottom_frame1, text='None', variable=self.camera_variable, value=NONE) \
+        self.camera_variable.set(AUTO)
+        self.shown_camera = NONE  # With Auto, the camera that is shown
+        self._last_fine_time = None
+        ttk.Radiobutton(self.bottom_frame1, text='Auto', variable=self.camera_variable, value=AUTO) \
                 .grid(row=0, column=1, padx=(5,0))
-        ttk.Radiobutton(self.bottom_frame1, text='Star (OL)', variable=self.camera_variable, value=STAR_OL) \
+        ttk.Radiobutton(self.bottom_frame1, text='None', variable=self.camera_variable, value=NONE) \
                 .grid(row=0, column=2, padx=(5,0))
-        ttk.Radiobutton(self.bottom_frame1, text='Coarse (CCL)', variable=self.camera_variable, value=COARSE_CCL) \
+        ttk.Radiobutton(self.bottom_frame1, text='Star', variable=self.camera_variable, value=STAR_OL) \
+                .grid(row=0, column=3, padx=(5,0))
+        ttk.Radiobutton(self.bottom_frame1, text='Coarse', variable=self.camera_variable, value=COARSE_CCL) \
                 .grid(row=0, column=4, padx=(5,0))
-        ttk.Radiobutton(self.bottom_frame1, text='Fine (FCL)', variable=self.camera_variable, value=FINE_FCL) \
+        ttk.Radiobutton(self.bottom_frame1, text='Fine', variable=self.camera_variable, value=FINE_FCL) \
                 .grid(row=0, column=5, padx=(5,0))
         self.logger.debug('Creating entry and checkbox for image max value control')
-        ttk.Label(self.bottom_frame1, text='Max Value:').grid(row=0, column=6, padx=(30,0))
+        ttk.Label(self.bottom_frame1, text='Brightness max:').grid(row=0, column=6, padx=(30,0))
         self.max_entry = ttk.Entry(self.bottom_frame1, width=10)
         self.max_entry.grid(row=0, column=7, padx=(5,0))
         self.auto_max_variable = tk.BooleanVar()
@@ -536,7 +692,7 @@ class LiveViewFrame(ttk.Frame):
 
         self.set_goal_variable = tk.BooleanVar()
         self.set_goal_variable.set(False)
-        ttk.Checkbutton(self.bottom_frame2, text='Intercam Alignment', variable=self.set_goal_variable) \
+        ttk.Checkbutton(self.bottom_frame2, text='Align Cameras', variable=self.set_goal_variable) \
                                                             .grid(row=0, column=5, padx=(50,0))
 
         self.logger.debug('Finished creating. Calling update on self')
@@ -545,7 +701,7 @@ class LiveViewFrame(ttk.Frame):
     def clear_tracker_callback(self):
         """Clear the track and the offset of the current tracker."""
         self.logger.debug('Clicked on clear tracker')
-        cam = self.camera_variable.get()
+        cam = self.shown_camera
         if cam == STAR_OL:
             self.logger.info('Clearing OL tracker.')
             try: #Only set offset to zero, there is nothing else to do
@@ -573,7 +729,7 @@ class LiveViewFrame(ttk.Frame):
     def clear_offset_callback(self):
         """Clear the offset *of the preceding tracker*."""
         self.logger.debug('Clicked on clear offset')
-        cam = self.camera_variable.get()
+        cam = self.shown_camera
         if cam == COARSE_CCL:
             self.logger.info('Clearing OL offset.')
             try:
@@ -600,7 +756,7 @@ class LiveViewFrame(ttk.Frame):
             y_image = self.image_size[1] / 2 - event.y #Camera coordinates are opposite
             self.logger.debug('Image coordinates x:' + str(x_image) + ' y:' + str(y_image))
         if self.set_goal_variable.get() and not None in (x_image, y_image):
-            cam = self.camera_variable.get()
+            cam = self.shown_camera
             if cam == STAR_OL:
                 self.logger.debug('Setting goal for OL tracker from Star camera')
                 try:
@@ -635,7 +791,7 @@ class LiveViewFrame(ttk.Frame):
                 self.logger.debug('No camera selected in canvas click callback')
             self.set_goal_variable.set(False)
         elif self.add_offset_variable.get() and not None in (x_image, y_image):
-            cam = self.camera_variable.get()
+            cam = self.shown_camera
             if cam == COARSE_CCL:
                 self.logger.debug('Setting offset for OL tracker from Coarse camera')
                 try:
@@ -675,7 +831,7 @@ class LiveViewFrame(ttk.Frame):
                 self.logger.debug('No camera selected in canvas click callback')
             self.add_offset_variable.set(False)
         elif self.set_search_variable.get() and not None in (x_image, y_image):
-            cam = self.camera_variable.get()
+            cam = self.shown_camera
             if cam == COARSE_CCL:
                 self.logger.debug('Setting search pos for CCL')
                 plate_scale = self.sys.coarse_camera.plate_scale
@@ -692,18 +848,38 @@ class LiveViewFrame(ttk.Frame):
                 self.logger.error('No camera selected in canvas click callback')
             self.set_search_variable.set(False)
 
+    def _auto_camera(self):
+        """PRIVATE: The camera to show with Auto: the one used for tracking. Only a camera that is running already is
+        shown, so that opening the window doesn't start cameras."""
+        if self.set_goal_variable.get() or self.add_offset_variable.get() or self.set_search_variable.get():
+            return self.shown_camera  # The next click is meant for this one
+        def is_running(cam): return cam is not None and cam.is_init and cam.is_running
+        mode = self.sys.control_loop_thread.state_cache['mode']
+        if mode == 'FCL':
+            self._last_fine_time = monotonic()
+        # Keep the fine camera if its track is lost only for a moment
+        fine = self._last_fine_time is not None and monotonic() - self._last_fine_time < 3 and mode is not None
+        cameras = [(COARSE_CCL, self.sys.coarse_camera), (FINE_FCL, self.sys.fine_camera),
+                   (STAR_OL, self.sys.star_camera)]
+        if fine:
+            cameras.insert(0, cameras.pop(1))
+        return next((number for number, cam in cameras if is_running(cam)), NONE)
+
     def update(self):
         """Update the canvas with an image"""
         self.logger.debug('LiveViewFrame got update request')
         # Read desired camera
         cam = self.camera_variable.get()
+        is_auto = cam == AUTO
+        if is_auto: cam = self._auto_camera()
         self.logger.debug('Selected camera is {} (1 star, 2 coarse, 3 fine, 0 none)'.format(cam))
         # Check if we have it, otherwise switch to none
         if cam == STAR_OL and (self.sys.star_camera is None or not self.sys.star_camera.is_init): cam = NONE
         if cam == COARSE_CCL and (self.sys.coarse_camera is None or not self.sys.coarse_camera.is_init): cam = NONE
         if cam == FINE_FCL and (self.sys.fine_camera is None or not self.sys.fine_camera.is_init): cam = NONE
         self.logger.debug('After validity checks setting camera to {}'.format(cam))
-        self.camera_variable.set(cam)
+        if not is_auto: self.camera_variable.set(cam)
+        self.shown_camera = cam
         img = None
         goal_pos = (None, None)
         offset_pos = (None, None)
@@ -811,6 +987,7 @@ class LiveViewFrame(ttk.Frame):
             else:
                 self.canvas.itemconfig(self.canvas_image, image=self.tk_image)
                 self.logger.debug('Image was updated')
+            self.canvas.tag_lower('no_image')
 
             if self.annotate_variable.get() and not None in (goal_pos[0], goal_pos[1], plate_scale):
                 self.logger.debug('Annotating Goal: ' + str(goal_pos) + ' scale: ' + str(plate_scale))
@@ -941,6 +1118,13 @@ class LiveViewFrame(ttk.Frame):
                 self.canvas.tag_lower('track')
         else:
             self.logger.debug('Did not get an image to show')
+            if cam != NONE:
+                text = 'Waiting for an image'
+            elif is_auto:
+                text = 'The camera used for tracking is shown here once tracking starts.\nTo see a camera now, choose it below.'
+            else:
+                text = 'No camera chosen'
+            self.canvas.itemconfig(self.no_image_text, text=text)
             self.tk_image = ImageTk.PhotoImage(image=Image.new(mode='L', size=self.canvas_size))
             self.image_size = self.canvas_size
             if self.canvas_image is None:
@@ -954,6 +1138,7 @@ class LiveViewFrame(ttk.Frame):
             self.canvas.tag_lower('mean')
             self.canvas.tag_lower('search')
             self.canvas.tag_lower('track')
+            self.canvas.tag_raise('no_image')
 
         if not self._update_stop:
             self.logger.debug('Calling update on self after {} ms'.format(self._update_after))
@@ -979,28 +1164,22 @@ class HardwareFrame(ttk.Frame):
         self.logger.debug('Creating HardwareFrame')
         super().__init__(master)
         self.sys = pypogs_system
-        self.logger.debug('Configure button styles')
-        ttk.Style().configure('mount.TButton')
-        ttk.Style().configure('star.TButton')
-        ttk.Style().configure('coarse.TButton')
-        ttk.Style().configure('fine.TButton')
-        ttk.Style().configure('rec.TButton')
         self.logger.debug('Create label and hardware buttons')
-        ttk.Label(self, text='Hardware Setup and Properties').grid(row=0, column=0, columnspan=6, sticky=tk.W+tk.E)
+        ttk.Label(self, text='Hardware').grid(row=0, column=0, columnspan=6, sticky=tk.W+tk.E)
         tk.Frame(self, height=1, bg='gray50').grid(row=1, column=0, columnspan=6, sticky=tk.W+tk.E)
-        self.mount_button = ttk.Button(self, text='Mount\n(Not set)', style='mount.TButton', \
+        self.mount_button = ttk.Button(self, text='Mount\n(Not set)', \
                                        command=self.mount_callback, width=12)
         self.mount_button.grid(row=2, column=0)
-        self.star_button = ttk.Button(self, text='Star Cam\n(Not set)', style='star.TButton', \
+        self.star_button = ttk.Button(self, text='Star Cam\n(Not set)', \
                                       command=self.star_callback, width=12)
         self.star_button.grid(row=2, column=1)
-        self.coarse_button = ttk.Button(self, text='Coarse Cam\n(Not set)', style='coarse.TButton', \
+        self.coarse_button = ttk.Button(self, text='Coarse Cam\n(Not set)', \
                                         command=self.coarse_callback, width=12)
         self.coarse_button.grid(row=2, column=2)
-        self.fine_button = ttk.Button(self, text='Fine Cam\n(Not set)', style='fine.TButton', \
+        self.fine_button = ttk.Button(self, text='Fine Cam\n(Not set)', \
                                       command=self.fine_callback, width=12)
         self.fine_button.grid(row=2, column=3)
-        self.receiver_button = ttk.Button(self, text='Receiver\n(Not set)', style='rec.TButton', \
+        self.receiver_button = ttk.Button(self, text='Receiver\n(Not set)', \
                                           command=self.receiver_callback, width=12)
         self.receiver_button.grid(row=2, column=4)
         self.logger.debug('Create init/deinit frame and buttons')
@@ -1015,6 +1194,8 @@ class HardwareFrame(ttk.Frame):
         self.coarse_popup = None
         self.fine_popup = None
         self.receiver_popup = None
+        self._update_stop = True
+        self._update_after = 1000
 
         self.logger.debug('Finished creating. Call update on self')
         self.update() # Set the state
@@ -1022,67 +1203,31 @@ class HardwareFrame(ttk.Frame):
     def update(self):
         """Update the status of all buttons."""
         self.logger.debug('HardwareFrame got update request')
-        # Mount
-        if self.sys.mount is None:
-            ttk.Style().configure('mount.TButton',\
-                                 background=ttk.Style().lookup('TButton', 'background'), \
-                                 foreground=ttk.Style().lookup('TButton', 'foreground'))
-            self.mount_button['text'] = 'Mount\n(None)'
-        elif self.sys.mount.is_init:
-            ttk.Style().configure('mount.TButton', background='green', foreground='green')
-            self.mount_button['text'] = 'Mount\n(Ready)'
-        else:
-            ttk.Style().configure('mount.TButton', background='red', foreground='red')
-            self.mount_button['text'] = 'Mount\n(Not init)'
-        # Star cam
-        if self.sys.star_camera is None:
-            ttk.Style().configure('star.TButton',\
-                                  background=ttk.Style().lookup('TButton', 'background'), \
-                                  foreground=ttk.Style().lookup('TButton', 'foreground'))
-            self.star_button['text'] = 'Star Cam\n(None)'
-        elif self.sys.star_camera.is_init:
-            ttk.Style().configure('star.TButton', background='green', foreground='green')
-            self.star_button['text'] = 'Star Cam\n(Ready)'
-        else:
-            ttk.Style().configure('star.TButton', background='red', foreground='red')
-            self.star_button['text'] = 'Star Cam\n(Not init)'
-        # Coarse cam
-        if self.sys.coarse_camera is None:
-            ttk.Style().configure('coarse.TButton',\
-                                  background=ttk.Style().lookup('TButton', 'background'), \
-                                  foreground=ttk.Style().lookup('TButton', 'foreground'))
-            self.coarse_button['text'] = 'Coarse Cam\n(None)'
-        elif self.sys.coarse_camera.is_init:
-            ttk.Style().configure('coarse.TButton', background='green', foreground='green')
-            self.coarse_button['text'] = 'Coarse Cam\n(Ready)'
-        else:
-            ttk.Style().configure('coarse.TButton', background='red', foreground='red')
-            self.coarse_button['text'] = 'Coarse Cam\n(Not init)'
-        # Fine cam
-        if self.sys.fine_camera is None:
-            ttk.Style().configure('fine.TButton',\
-                                  background=ttk.Style().lookup('TButton', 'background'), \
-                                  foreground=ttk.Style().lookup('TButton', 'foreground'))
-            self.fine_button['text'] = 'Fine Cam\n(None)'
-        elif self.sys.fine_camera.is_init:
-            ttk.Style().configure('fine.TButton', background='green', foreground='green')
-            self.fine_button['text'] = 'Fine Cam\n(Ready)'
-        else:
-            ttk.Style().configure('fine.TButton', background='red', foreground='red')
-            self.fine_button['text'] = 'Fine Cam\n(Not init)'
-        # Receiver
-        if self.sys.receiver is None:
-            ttk.Style().configure('rec.TButton',\
-                                  background=ttk.Style().lookup('TButton', 'background'), \
-                                  foreground=ttk.Style().lookup('TButton', 'foreground'))
-            self.receiver_button['text'] = 'Receiver\n(None)'
-        elif self.sys.receiver.is_init:
-            ttk.Style().configure('rec.TButton', background='green', foreground='green')
-            self.receiver_button['text'] = 'Receiver\n(Ready)'
-        else:
-            ttk.Style().configure('rec.TButton', background='red', foreground='red')
-            self.receiver_button['text'] = 'Receiver\n(Not init)'
+        for button, device, name in ((self.mount_button, self.sys.mount, 'Mount'),
+                                     (self.star_button, self.sys.star_camera, 'Star Cam'),
+                                     (self.coarse_button, self.sys.coarse_camera, 'Coarse Cam'),
+                                     (self.fine_button, self.sys.fine_camera, 'Fine Cam'),
+                                     (self.receiver_button, self.sys.receiver, 'Receiver')):
+            if device is None:
+                state, style = 'None', 'TButton'
+            elif device.is_init:
+                state, style = 'Ready', 'ready.TButton'
+            else:
+                state, style = 'Not ready', 'failed.TButton'
+            button.configure(text='{}\n({})'.format(name, state), style=style)
         self.logger.debug('Updated all button statuses.')
+        if not self._update_stop:
+            self.after(self._update_after, self.update)
+
+    def start(self, after=None):
+        """Give number of milliseconds to wait between updates."""
+        if after is not None: self._update_after = after
+        self._update_stop = False
+        self.update()
+
+    def stop(self):
+        """Stop updating."""
+        self._update_stop = True
 
     def mount_callback(self):
         self.logger.debug('HardwareFrame mount button clicked')
@@ -1344,34 +1489,62 @@ class TargetFrame(ttk.Frame):
         self.sys = pypogs_system
         self._update_after = 1000
         self._update_stop = True
+        self._highest = (None, '')  # What the highest altitude was calculated for, and its text
         # Create widgets and layout
-        ttk.Label(self, text='Target').grid(row=0, column=0, columnspan=2)
+        ttk.Label(self, text='Target').grid(row=0, column=0, columnspan=2, sticky=tk.W)
+        self.columnconfigure((0,1), weight=1)
         tk.Frame(self, height=1, bg='gray50').grid(row=1, column=0, columnspan=2, sticky=tk.W+tk.E)
-        self.status_label = ttk.Label(self, font='TkFixedFont')
+        self.status_label = ttk.Label(self, font='TkFixedFont', justify=tk.LEFT)
         self.update()
-        self.status_label.grid(row=2, column=0, columnspan=2)
-        ttk.Button(self, text='Set Manual', command=self.manual_button_callback, width=15).grid(row=3, column=0)
-        ttk.Button(self, text='Set from File', command=self.file_button_callback, width=15).grid(row=3, column=1)
+        self.status_label.grid(row=2, column=0, columnspan=2, sticky=tk.W, pady=2)
+        ttk.Button(self, text='Set Manual', command=self.manual_button_callback, width=15).grid(row=3, column=0, sticky=tk.W+tk.E)
+        ttk.Button(self, text='Set from File', command=self.file_button_callback, width=15).grid(row=3, column=1, sticky=tk.W+tk.E)
         self.manual_popup = None
 
     def update(self):
         self.logger.debug('TargetFrame got update request')
         """Update the target status"""
-        target_string = self.sys.target.get_short_string()
-        t_start = self.sys.target.start_time
-        start_string = ('Start: ' + t_start.strftime('%H:%M:%S')) if t_start is not None else 'No start time'
-        t_end = self.sys.target.end_time
-        end_string = ('End: ' + t_end.strftime('%H:%M:%S')) if t_end is not None else 'No end time'
+        target = self.sys.target
+        target_string = target_name(target)
+        t_start, t_end = target.start_time, target.end_time
+        start, end = seconds_until(t_start), seconds_until(t_end)
+        if not target.has_target:
+            when_string = ''
+        elif start is not None and start > 0:
+            when_string = 'Arrives in ' + format_duration(start)
+        elif end is None:
+            when_string = 'No end time'
+        elif end > 0:
+            when_string = 'Ends in ' + format_duration(end)
+        else:
+            when_string = 'Is over'
+        times = [t.strftime('%H:%M:%S') if t is not None else '--:--:--' for t in (t_start, t_end)]
+        times_string = '{} to {} UTC'.format(*times) if t_start is not None or t_end is not None else ''
+        highest_string = self._get_highest_string()
         try:
             itrf_xyz = self.sys.get_itrf_direction_of_target()
             enu_altaz = self.sys.alignment.get_enu_altaz_from_itrf_xyz(itrf_xyz)
-            altaz_string = 'Alt:' + str(round(enu_altaz[0],1)) + DEG + ' Az:' + str(round(enu_altaz[1],1)) + DEG
+            altaz_string = 'Now Alt:{:.1f}{} Az:{:.1f}{}'.format(enu_altaz[0], DEG, enu_altaz[1], DEG)
         except AssertionError:
             altaz_string = ''
-        self.status_label['text'] = target_string + '\n' + start_string + '\n' + end_string + '\n' + altaz_string
+        self.status_label['text'] = '\n'.join((target_string, when_string, times_string, highest_string, altaz_string))
 
         if not self._update_stop:
             self.after(self._update_after, self.update)
+
+    def _get_highest_string(self):
+        """PRIVATE: Calculated once for each target, as it takes a while."""
+        target = self.sys.target
+        key = (target.target_object, target.start_time, target.end_time, self.sys.alignment.is_located)
+        if self._highest[0] is None or any(a is not b for a, b in zip(key, self._highest[0])):
+            try:
+                highest = highest_altitude(self.sys)
+                text = '' if highest is None else 'Highest {:.0f}{}'.format(highest, DEG)
+            except Exception:
+                self.logger.debug('Could not calculate highest altitude', exc_info=True)
+                text = ''
+            self._highest = (key, text)
+        return self._highest[1]
 
     def start(self, after=None):
         """Give number of milliseconds to wait between updates."""
@@ -1532,13 +1705,14 @@ class AlignmentFrame(ttk.Frame):
         self._update_after = 1000
         self._update_stop = True
         # Create widgets and layout
-        ttk.Label(self, text='Location and Alignment').grid(row=0, column=0, columnspan=2)
+        ttk.Label(self, text='Location and Alignment').grid(row=0, column=0, columnspan=2, sticky=tk.W)
+        self.columnconfigure((0,1), weight=1)
         tk.Frame(self, height=1, bg='gray50').grid(row=1, column=0, columnspan=2, sticky=tk.W+tk.E)
-        self.status_label = ttk.Label(self, font='TkFixedFont')
-        self.status_label .grid(row=2, column=0, columnspan=2)
+        self.status_label = ttk.Label(self, font='TkFixedFont', justify=tk.LEFT)
+        self.status_label.grid(row=2, column=0, columnspan=2, sticky=tk.W, pady=2)
         self.update() # Sets status
-        ttk.Button(self, text='Set Location', command=self.location_button_callback, width=15).grid(row=3, column=0)
-        ttk.Button(self, text='Set Alignment', command=self.alignment_button_callback, width=15).grid(row=3, column=1)
+        ttk.Button(self, text='Set Location', command=self.location_button_callback, width=15).grid(row=3, column=0, sticky=tk.W+tk.E)
+        ttk.Button(self, text='Set Alignment', command=self.alignment_button_callback, width=15).grid(row=3, column=1, sticky=tk.W+tk.E)
         self.location_popup = None
         self.alignment_popup = None
 
@@ -1681,16 +1855,25 @@ class StatusFrame(ttk.Frame):
         self._update_stop = True
         self._update_after = 1000
         # Create widgets and layout
-        ttk.Label(self, text='Status', width=32).grid(row=0, column=0)
-        tk.Frame(self, height=1, bg='gray50').grid(row=1, column=0, sticky=tk.W+tk.E)
-        self.status_label = ttk.Label(self, font='TkFixedFont')
-        self.status_label.grid(row=2, column=0)
+        ttk.Label(self, text='Status', width=32, anchor=tk.W).grid(row=0, column=0, columnspan=2, sticky=tk.W)
+        tk.Frame(self, height=1, bg='gray50').grid(row=1, column=0, columnspan=2, sticky=tk.W+tk.E, pady=(0,5))
+        self.columnconfigure(1, weight=1)
+        self.summary_labels = {}
+        self._known_mount = None
+        for i, name in enumerate(('Mode', 'Altitude', 'Azimuth', 'Error', 'Time left')):
+            ttk.Label(self, text=name).grid(row=2+i, column=0, sticky=tk.W, pady=1)
+            self.summary_labels[name] = ttk.Label(self)
+            self.summary_labels[name].grid(row=2+i, column=1, sticky=tk.E, pady=1)
+        self.details_frame = CollapsibleFrame(self, 'Details')
+        self.details_frame.grid(row=7, column=0, columnspan=2, sticky=tk.W+tk.E, pady=(5,0))
+        self.status_label = ttk.Label(self.details_frame.body, font='TkFixedFont')
+        self.status_label.pack()
         self.update() # Sets status
 
     def update(self):
         self.logger.debug('StatusFrame got update request')
         """Update status once. Auto update with start() and stop() instead."""
-        keys = ('alt', 'azi', 'alt_rate', 'azi_rate')
+        keys = ('alt_rate', 'azi_rate')  # The rest is in the summary
         state = self.sys.mount.state_cache if self.sys.mount is not None else None
         status_string = ''
         for key in keys:
@@ -1700,8 +1883,9 @@ class StatusFrame(ttk.Frame):
                 status_string += ('{:>13s}:'.format(key) + '  ---  ' + '\n')
         state = self.sys.control_loop_thread.state_cache
         for key in state.keys():
+            if key == 'mode': continue
             try:
-                if key in ('mode', 'ct_has_track', 'ft_has_track'):
+                if key in ('ct_has_track', 'ft_has_track'):
                     assert state[key] is not None
                     status_string += ('{:>13s}:'.format(key) + '  {: <5}'.format(str(state[key])) + '\n')
                 else:
@@ -1710,8 +1894,29 @@ class StatusFrame(ttk.Frame):
                 status_string += ('{:>13s}:'.format(key) + '  ---  ' + '\n')
 
         self.status_label['text'] = status_string.rstrip('\n')
+        self._update_summary(state)
         if not self._update_stop:
             self.after(self._update_after, self.update)
+
+    def _update_summary(self, state):
+        """PRIVATE: Show the few values that matter most."""
+        def show(value, text): return '---' if value is None else text.format(value)
+        mount = self.sys.mount
+        tracking = self.sys.control_loop_thread.is_running
+        if mount is not None and mount is not self._known_mount and mount.is_init and not tracking:
+            try:
+                mount.get_alt_az()  # Once. The cache holds zeros until the position is first read
+            except Exception:
+                self.logger.debug('Could not read the position of the mount', exc_info=True)
+            self._known_mount = mount
+        position = mount.state_cache if mount is not None and mount.is_init else {}
+        end = seconds_until(self.sys.target.end_time) if tracking else None
+        for name, text in (('Mode', MODE_NAMES.get(state['mode'], 'Starting' if tracking else 'Not tracking')),
+                           ('Altitude', show(position.get('alt'), '{:.2f}' + DEG)),
+                           ('Azimuth', show(position.get('azi'), '{:.2f}' + DEG)),
+                           ('Error', show(tracking_error(state), '{:.1f}\u2033')),
+                           ('Time left', '---' if end is None else format_duration(end))):
+            self.summary_labels[name]['text'] = text
 
     def start(self, after=None):
         """Give number of milliseconds to wait between updates."""
@@ -1732,7 +1937,8 @@ class MountControlFrame(ttk.Frame):
         super().__init__(master)
         self.sys = pypogs_system
         # Create widgets and layout
-        ttk.Label(self, text='Manual Control').grid(row=0, column=0, columnspan=2)
+        ttk.Label(self, text='Manual Control').grid(row=0, column=0, columnspan=2, sticky=tk.W)
+        self.columnconfigure((0,1), weight=1)
         tk.Frame(self, height=1, bg='gray50').grid(row=1, column=0, columnspan=2, sticky=tk.W+tk.E)
         ttk.Label(self, text='Altitude: (deg)').grid(row=2, column=0)
         self.alt_spinbox = ttk.Spinbox(self, from_=0, to=90, width=10)
@@ -1749,17 +1955,21 @@ class MountControlFrame(ttk.Frame):
         rb_frame.grid(row=2, rowspan=4, column=1)
         ttk.Label(rb_frame, text='Coordinates:').grid()
         self.coord_variable = tk.IntVar()
-        ttk.Radiobutton(rb_frame, text='COM', variable=self.coord_variable, value=COMMAND).grid(sticky=tk.W)
-        ttk.Radiobutton(rb_frame, text='MNT', variable=self.coord_variable, value=MOUNT).grid(sticky=tk.W)
-        ttk.Radiobutton(rb_frame, text='ENU', variable=self.coord_variable, value=ENU).grid(sticky=tk.W)
+        ttk.Radiobutton(rb_frame, text='Mount as sent (COM)', variable=self.coord_variable, value=COMMAND).grid(sticky=tk.W)
+        ttk.Radiobutton(rb_frame, text='Mount axes (MNT)', variable=self.coord_variable, value=MOUNT).grid(sticky=tk.W)
+        ttk.Radiobutton(rb_frame, text='Horizon (ENU)', variable=self.coord_variable, value=ENU).grid(sticky=tk.W)
 
-        ttk.Button(self, text='Stop', command=self.stop_button_callback, width=15).grid(row=6, column=0)
-        ttk.Button(self, text='Send', command=self.send_button_callback, width=15).grid(row=6, column=1)
+        ttk.Button(self, text='Stop', command=self.stop_button_callback, width=15).grid(row=6, column=0, sticky=tk.W+tk.E)
+        ttk.Button(self, text='Send', command=self.send_button_callback, width=15).grid(row=6, column=1, sticky=tk.W+tk.E)
 
     def stop_button_callback(self):
         self.logger.debug('MountControlFrame stop clicked')
-        assert self.sys.mount is not None and self.sys.mount.is_init, 'No mount or not initialised'
-        self.sys.mount.stop()
+        try:
+            assert self.sys.mount is not None and self.sys.mount.is_init, 'No mount or not initialised'
+            self.sys.mount.stop()
+        except Exception as err:
+            self.logger.debug('Could not stop the mount', exc_info=True)
+            ErrorPopup(self, err, self.logger)
 
     def send_button_callback(self):
         self.logger.debug('MountControlFrame send clicked')

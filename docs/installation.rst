@@ -57,6 +57,8 @@ and start the Graphical User Interface with::
     python run_openpogsGUI.py
 
 pypogs' `GUI guide <https://openpogs.readthedocs.io/en/latest/gui_instructions.html>`_ explains how to use it.
+In OpenPOGS, the line at the top of the window says what to do next. The tracking modes and controller properties from
+that guide are under *Advanced settings*, and most of its status values under *Details*.
 
 Adding hardware support
 -----------------------
@@ -168,7 +170,7 @@ camera and a mount. On Ubuntu, starting in the folder that contains ``openpogs``
        python examples/indi_GUI.py --coarse "CCD Simulator" --mount "SatTrack Mount Simulator" --location 37.98 23.73 100
 
    The Mount and Coarse Cam buttons say *Ready*, the Status panel shows the mount's position, and selecting
-   *Coarse (CCL)* under the live view shows the CCD simulator's images: sky background and noise, because INDI's CCD
+   *Coarse* under the live view shows the CCD simulator's images: sky background and noise, because INDI's CCD
    simulator only draws stars for a telescope it is set to follow, and never draws a satellite.
 
    To track a satellite through the INDI mount, use OpenPOGS' simulated cameras instead, which draw the satellite
@@ -248,7 +250,7 @@ needs installing, and no Windows. From the ``openpogs`` folder:
 
        python examples/alpaca_GUI.py --mount 0 --coarse 0 --fine 1 --location 37.98 23.73 100 --plate-scales 40.6 0.6
 
-   The hardware buttons say *Ready*, the Status panel shows the mount's position, and selecting *Coarse (CCL)* under
+   The hardware buttons say *Ready*, the Status panel shows the mount's position, and selecting *Coarse* under
    the live view shows the stars. Move the mount with *Manual Control*, and the stars move with it. The server
    draws a satellite at its real position, so to track one this way it has to be passing over your location.
 

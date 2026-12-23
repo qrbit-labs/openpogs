@@ -1801,6 +1801,7 @@ class Target:
     def __init__(self):
         """Create Alignment instance. See class documentation."""
         self._target = None
+        self._name = None
         self._rise_time = None
         self._set_time = None
 
@@ -1821,12 +1822,20 @@ class Target:
 
     @target_object.setter
     def target_object(self, target):
-        if target is None:
-            self._target = None
-        else:
+        if target is not None:
             assert isinstance(target, self._allowed_types), \
                 'Must be None or of type ' + str(self._allowed_types)
-            self._target = target
+        self._name = None  # Of the previous target
+        self._target = target
+
+    @property
+    def name(self):
+        """str or None: Get or set the name of the target, for display. Setting another target clears it."""
+        return self._name
+
+    @name.setter
+    def name(self, name):
+        self._name = str(name) if name else None
 
     def set_target_from_ra_dec(self, ra, dec, start_time=None, end_time=None):
         """Create an Astropy *SkyCoord* and set as the target.

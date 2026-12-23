@@ -32,7 +32,7 @@ License:
 from pathlib import Path
 import logging
 import sys
-from threading import Thread, Event
+from threading import Thread, Event, current_thread
 from time import sleep, perf_counter as precision_timestamp
 from datetime import datetime
 from csv import writer as csv_write
@@ -179,6 +179,8 @@ class ControlLoopThread:
         # Loop management
         self._stop_loop = True
         self._slewing_to_start = False
+        self._error = None
+        self._error_target = None
         # Cache of the state of the telescope
         self._empty_state_cache = {'mode': None, 'freq': None, 'fb_alt': None, 'fb_azi': None,
                                    'err_alt': None, 'err_azi': None, 'int_alt': None,
@@ -257,6 +259,16 @@ class ControlLoopThread:
             return self._state_cache
         else:
             return self._empty_state_cache
+
+    @property
+    def is_slewing_to_start(self):
+        """bool: Returns True while the mount slews to where tracking will start."""
+        return self._slewing_to_start
+
+    @property
+    def error(self):
+        """Exception or None: What ended the last tracking of the current target, if it failed."""
+        return self._error if self._error_target is self._parent.target.target_object else None
 
     @property
     def data_folder(self):
@@ -688,7 +700,8 @@ class ControlLoopThread:
         """Stop the thread."""
         self._log_debug('Got stop command')
         self._stop_loop = True
-        if self._thread is not None and self._thread.is_alive():
+        # The worker itself calls this if it fails, and can't wait for itself
+        if self._thread is not None and self._thread is not current_thread() and self._thread.is_alive():
             self._log_debug('Waiting for worker thread to exit')
             while self._thread.is_alive():
                 if self._slewing_to_start:  # Would otherwise finish the slew first
@@ -710,9 +723,20 @@ class ControlLoopThread:
         assert self._parent.alignment.is_located, 'Not located'
         assert self._parent.is_init, 'System not initialized'
         self._stop_loop = False
-        self._thread = Thread(target=self._run, name=self.name+'Worker')
+        self._error = None
+        self._state_cache = self._empty_state_cache  # Not the end of the last tracking
+        self._thread = Thread(target=self._work, name=self.name+'Worker')
         self._thread.start()
         self._log_info('Started tracking thread with name: '+self._thread.name)
+
+    def _work(self):
+        """PRIVATE: Run the worker method and keep the error if it fails."""
+        target = self._parent.target.target_object
+        try:
+            self._run()
+        except BaseException as err:
+            self._error, self._error_target = err, target
+            raise
 
     def _run(self):
         """PRIVATE: Worker method, run by calling ControlLoopThread.start()"""

@@ -116,6 +116,7 @@ with clock.patch_astropy():  # pypogs uses the simulation clock too
         system.alignment.set_location_lat_lon(*LOCATION)
         system.alignment.set_alignment_enu()
         system.target.set_target_from_tle(tle)
+        system.target.name = name
         system.target.start_time = start
         system.target.end_time = start + timedelta(seconds=DURATION)
 
@@ -140,7 +141,7 @@ with clock.patch_astropy():  # pypogs uses the simulation clock too
             kstars = KStarsServer(system, port=args.kstars, auto_start=args.kstars_auto_start)
             kstars.start()
 
-        openpogs.GUI(system, 500)
+        openpogs.GUI(system, 500, kstars=kstars)
     finally:
         if kstars is not None:
             kstars.stop()

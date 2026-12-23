@@ -3,7 +3,7 @@ Track a simulated satellite pass in the GUI
 ===========================================
 
 No hardware needed: a simulated mount and coarse and fine cameras (model 'sim') follow a made-up ISS-like pass
-over Athens. Run this script, then click Start Tracking in the GUI. Select Coarse (CCL) or Fine (FCL) under the live
+over Athens. Run this script, then click Start Tracking in the GUI. Select Coarse or Fine under the live
 view to watch the cameras, and the Status panel to follow the mode: open loop (OL), then coarse camera (CCL), then
 fine camera (FCL).
 

@@ -13,6 +13,7 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 | `openpogs/hardware/` | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
 | `openpogs/sim/` | Sky and camera simulation, see [Simulator](#simulator) |
 | `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
+| `openpogs/status.py` | `get_status`: what the system is doing and what to do next, in plain words. The GUI shows it |
 | `openpogs/kstars.py` | `KStarsServer`: takes satellites to track from KStars, see [KStars](#kstars) |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` and `alpaca_GUI.py` (start the GUI with INDI or Alpaca devices) |
@@ -275,6 +276,17 @@ without hardware* walks through the whole setup.
     python -m unittest tests.test_indi.TestSatTrackSimulator     # in openpogs
     python tests/regression/closed_loop_sim.py --mount indi-server [--acceleration 2 --rate-delay 50]
 
+
+## GUI
+
+- **Status line.** The line at the top of the window and whether *Start Tracking* is enabled both come from
+  `get_status` (`openpogs/status.py`). It has no window code, so it is tested without a display. It only reads cached
+  state and doesn't talk to the hardware. A failed control loop keeps its exception in `ControlLoopThread.error`.
+- ***Stop Tracking* is never disabled**, whatever the status says.
+- **Camera view.** With *Auto*, the view follows the tracking mode, but only shows cameras that are running already:
+  showing a camera that is off starts it. It doesn't change while the next click on the image has a meaning
+  (*Manual Acquire*, *Add Offset*, *Align Cameras*), and goes back from the fine camera only after 3 s without its track.
+- **Colours** are set in `GUI._set_styles`, for each widget also under the mouse and disabled.
 
 ## KStars
 

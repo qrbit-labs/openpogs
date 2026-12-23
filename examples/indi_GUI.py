@@ -77,7 +77,7 @@ try:
         kstars = KStarsServer(system, port=args.kstars, auto_start=args.kstars_auto_start)
         kstars.start()
 
-    openpogs.GUI(system, 500)
+    openpogs.GUI(system, 500, kstars=kstars)
 finally:
     if kstars is not None:
         kstars.stop()
