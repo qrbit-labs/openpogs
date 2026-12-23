@@ -335,6 +335,11 @@ drive, INDI or not. Tested with KStars 3.8.6 and simulated mounts; not yet with 
 4. Zoom in on the satellite, right-click it, and pick *OpenPOGS → Track satellite*. If the menu is of a star or galaxy
    next to it, zoom in further or pause KStars' clock while you click.
 
+To try it without a telescope, open KStars with Athens as its location and run a simulated pass, which also sets
+KStars' clock to the simulation's (on Linux)::
+
+    python examples/satellite_pass.py --tle stations.tle --wait 120 --kstars --kstars-auto-start
+
 OpenPOGS finds the current or next pass above 10 degrees and sets it as the target; click *Start Tracking* in
 OpenPOGS to track it. With ``--kstars-auto-start``, *Track satellite* also starts tracking, **which moves the mount
 at once**, unless the pass starts more than 30 minutes from now. *Abort* in the same menu stops OpenPOGS.

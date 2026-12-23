@@ -36,8 +36,8 @@ link to the pull request.
 - **Satellites from KStars**: right-click a satellite in KStars and pick *Track satellite* to make it OpenPOGS'
   target. `openpogs.kstars.KStarsServer` shows OpenPOGS to KStars as an INDI mount, finds the pass, and sends the
   mount's position back; KStars' *Abort* stops OpenPOGS. Tracking is started in OpenPOGS, or by KStars with
-  `auto_start`. Off by default: `--kstars` in `indi_GUI.py` and `satellite_pass.py`. Tested with KStars 3.8.6 and
-  simulated mounts.
+  `auto_start`. Off by default: `--kstars` in `indi_GUI.py` and `satellite_pass.py`, which also
+  sets KStars' clock to the simulation clock. Tested with KStars 3.8.6 and simulated mounts.
 
 ### Fixed
 

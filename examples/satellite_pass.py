@@ -14,11 +14,16 @@ Get the TLE file from CelesTrak, for example the space stations::
 
 Each satellite's name is on the line before its two TLE lines; without --satellite the first one is used. To show
 the satellite in KStars as well, see "Tracking a real satellite" in docs/installation.rst.
+
+With --kstars, no target is set: choose the satellite in KStars, see "Choosing the satellite in KStars" there. Open
+KStars first, with Athens as its location: this script then sets KStars' clock to the simulation clock (on Linux).
 """
 import argparse
+import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from astropy.time import Time
@@ -29,9 +34,10 @@ from openpogs.hardware.simulated import attach
 from openpogs.sim.clock import clock
 
 LOCATION = (37.98, 23.73, 100)  # Latitude, longitude (degrees) and height (m): Athens
+TIME_ZONE = 'Europe/Athens'  # Of LOCATION, for KStars' clock
 MIN_ALT = 30  # Degrees: the lowest culmination of a pass to track
 DURATION = 120  # Seconds of the pass to track, centred on the culmination
-WAIT = 60  # Seconds from starting the script to the start of the pass
+WAIT = 60  # Seconds from starting the script to the start of the pass (--wait)
 
 # Deliberate errors, as in sim_pass.py
 ERRORS = {
@@ -66,12 +72,26 @@ def next_culmination(tle):
     sys.exit('No pass higher than {} degrees in the next 24 hours'.format(MIN_ALT))
 
 
+def set_kstars_clock(time):
+    """Set the clock of a running KStars, over D-Bus, so that it shows the satellite where the simulation has it."""
+    local = time.astimezone(ZoneInfo(TIME_ZONE))
+    command = ['gdbus', 'call', '--session', '--dest', 'org.kde.kstars', '--object-path', '/KStars', '--method',
+               'org.kde.kstars.setLocalTime', *(str(value) for value in local.timetuple()[:6])]
+    try:
+        subprocess.run(command, check=True, capture_output=True, timeout=5)
+        print("KStars' clock is set to the simulation clock.")
+    except (OSError, subprocess.SubprocessError):
+        print("Could not set KStars' clock: is KStars open? Without it, KStars shows the satellite in another place.")
+
+
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('--tle', metavar='FILE', required=True, help='TLE file of the satellite')
 parser.add_argument('--satellite', metavar='NAME', help='satellite in the TLE file (default: the first)')
 parser.add_argument('--indi-mount', metavar='NAME', help='INDI device name of a mount to use instead of the '
                     'simulated one')
 parser.add_argument('--server', help='INDI server host:port for --indi-mount (default localhost:7624)')
+parser.add_argument('--wait', type=float, default=WAIT, metavar='SECONDS',
+                    help='time from starting the script to the start of the pass (default %(default)s)')
 parser.add_argument('--kstars', nargs='?', type=int, const=7630, metavar='PORT',
                     help="take satellites from KStars: its Track satellite sets the target (port default 7630)")
 parser.add_argument('--kstars-auto-start', action='store_true',
@@ -81,11 +101,14 @@ args = parser.parse_args()
 name, tle = read_tle(args.tle, args.satellite)
 culmination, peak_alt, peak_az = next_culmination(tle)
 start = culmination - timedelta(seconds=DURATION / 2)
+clock_start = start - timedelta(seconds=args.wait)
 print('Next pass of {}: {:%Y-%m-%d %H:%M:%S} to {:%H:%M:%S} UTC, highest {:.0f} degrees at azimuth {:.0f}.\n'
       'The simulation clock starts at {:%Y-%m-%d %H:%M:%S} UTC.'.format(
           name or 'the satellite', start, start + timedelta(seconds=DURATION), peak_alt, peak_az,
-          start - timedelta(seconds=WAIT)))
-clock.set_time(start - timedelta(seconds=WAIT))
+          clock_start))
+clock.set_time(clock_start)
+if args.kstars is not None:
+    set_kstars_clock(clock_start)
 with clock.patch_astropy():  # pypogs uses the simulation clock too
     system = openpogs.System()
     kstars = None
@@ -112,6 +135,8 @@ with clock.patch_astropy():  # pypogs uses the simulation clock too
         attach(system)  # The cameras draw what the System's mount points at: its target and the stars
 
         if args.kstars is not None:
+            system.target.target_object = None  # KStars gives the target
+            system.target.clear_start_end_time()
             kstars = KStarsServer(system, port=args.kstars, auto_start=args.kstars_auto_start)
             kstars.start()
 
