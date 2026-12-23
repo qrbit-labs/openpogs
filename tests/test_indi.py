@@ -467,7 +467,8 @@ class TestIndiMount(unittest.TestCase):
         time.sleep(0.5)
         moved = (np.array(mount.get_alt_az()) - start) / (time.time() - t0)
         np.testing.assert_allclose(moved, (0.5, -1.25), atol=0.01)
-        np.testing.assert_allclose(self.fake.axes, mount.get_alt_az(), atol=0.02)
+        # Not fake.axes, which only changes every poll_period
+        np.testing.assert_allclose(self.fake.axes_at([time.time()])[0], mount.get_alt_az(), atol=0.02)
 
     def test_reversal_switches_tracking_off_and_on(self):
         mount = self.make()
