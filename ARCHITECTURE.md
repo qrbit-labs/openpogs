@@ -13,6 +13,7 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 | `openpogs/hardware/` | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
 | `openpogs/sim/` | Sky and camera simulation, see [Simulator](#simulator) |
 | `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
+| `openpogs/kstars.py` | `KStarsServer`: takes satellites to track from KStars, see [KStars](#kstars) |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` and `alpaca_GUI.py` (start the GUI with INDI or Alpaca devices) |
 | `tests/` | Unit tests, comparisons with the original pypogs code, and end-to-end scripts in `tests/regression/`, see [Testing](#testing) |
@@ -273,6 +274,24 @@ without hardware* walks through the whole setup.
     export INDI_SATTRACK_SIM=$PWD/build/indi_sattrack_simulator
     python -m unittest tests.test_indi.TestSatTrackSimulator     # in openpogs
     python tests/regression/closed_loop_sim.py --mount indi-server [--acceleration 2 --rate-delay 50]
+
+
+## KStars
+
+`KStarsServer` (`openpogs/kstars.py`) is a small INDI *server* with one mount, "OpenPOGS". It uses only the `System`'s
+public functions, so it works with any mount and no INDI driver has to change. It is off unless started.
+
+- **Requests.** For *Track satellite*, KStars sends the TLE (`SAT_TLE_TEXT`, with a name line), then a pass window
+  (`SAT_PASS_WINDOW`), then `SAT_TRACKING_STAT`, each once the one before is answered with Ok. The window is always
+  the next minute, so it is accepted but ignored, and `find_pass` finds the pass from the TLE.
+- **Only what works is defined.** KStars builds its menu from the properties a mount defines. Without `ON_COORD_SET`
+  and `TELESCOPE_PARK` it offers no GoTo, Sync or Park.
+- **Satellites that are up already.** The control loop slews to where the target is at its start time. With
+  `auto_start` that time is set to when the mount can get there; otherwise it would arrive degrees behind.
+- **Position.** The mount's angles are converted through the `Alignment` to RA/Dec of date. While tracking they come
+  from `state_cache`, to add no traffic to the mount.
+- **Safety.** Listens on 127.0.0.1 by default; sets the target only, unless `auto_start`; refuses a new target while
+  tracking; disconnects a client that doesn't read within 2 s, so that it can't hold up an abort.
 
 ## Alpaca
 

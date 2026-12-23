@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from astropy.time import Time
 
 import openpogs
+from openpogs.kstars import KStarsServer
 from openpogs.hardware.simulated import attach
 from openpogs.sim.clock import clock
 
@@ -71,6 +72,10 @@ parser.add_argument('--satellite', metavar='NAME', help='satellite in the TLE fi
 parser.add_argument('--indi-mount', metavar='NAME', help='INDI device name of a mount to use instead of the '
                     'simulated one')
 parser.add_argument('--server', help='INDI server host:port for --indi-mount (default localhost:7624)')
+parser.add_argument('--kstars', nargs='?', type=int, const=7630, metavar='PORT',
+                    help="take satellites from KStars: its Track satellite sets the target (port default 7630)")
+parser.add_argument('--kstars-auto-start', action='store_true',
+                    help='with --kstars, Track satellite in KStars also starts tracking, which moves the mount')
 args = parser.parse_args()
 
 name, tle = read_tle(args.tle, args.satellite)
@@ -83,6 +88,7 @@ print('Next pass of {}: {:%Y-%m-%d %H:%M:%S} to {:%H:%M:%S} UTC, highest {:.0f} 
 clock.set_time(start - timedelta(seconds=WAIT))
 with clock.patch_astropy():  # pypogs uses the simulation clock too
     system = openpogs.System()
+    kstars = None
     try:
         system.alignment.set_location_lat_lon(*LOCATION)
         system.alignment.set_alignment_enu()
@@ -105,7 +111,13 @@ with clock.patch_astropy():  # pypogs uses the simulation clock too
             camera.tle_time_offset = ERRORS['tle_time_offset']
         attach(system)  # The cameras draw what the System's mount points at: its target and the stars
 
+        if args.kstars is not None:
+            kstars = KStarsServer(system, port=args.kstars, auto_start=args.kstars_auto_start)
+            kstars.start()
+
         openpogs.GUI(system, 500)
     finally:
+        if kstars is not None:
+            kstars.stop()
         system.deinitialize()
         clock.reset()

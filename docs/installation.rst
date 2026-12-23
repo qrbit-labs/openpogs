@@ -318,6 +318,33 @@ The satellite and the telescope marker then move together across KStars' sky map
 of each other: KStars' clock is set by hand to the second, and KStars draws a satellite a few seconds behind where
 it is, while a low satellite crosses about a degree of sky per second.
 
+Choosing the satellite in KStars
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OpenPOGS can take its target from KStars: right-click a satellite on the sky map and pick *Track satellite*. For
+this, OpenPOGS shows itself to KStars as an INDI mount called *OpenPOGS*, so it works with every mount OpenPOGS can
+drive, INDI or not. Tested with KStars 3.8.6 and simulated mounts; not yet with a telescope.
+
+1. Start OpenPOGS with ``--kstars``::
+
+       python examples/indi_GUI.py --mount "SatTrack Mount Simulator" --location 37.98 23.73 100 --kstars
+
+   or, in your own script, start ``openpogs.kstars.KStarsServer(system)`` before the GUI. Set the location and
+   alignment in OpenPOGS as usual.
+2. In KStars, set the same location, show the satellites and update their TLEs (see `Tracking a real satellite`_).
+3. In KStars' *Device Manager*, *Add Host* with ``localhost`` and port 7630, and *Connect*.
+4. Zoom in on the satellite, right-click it, and pick *OpenPOGS → Track satellite*. If the menu is of a star or galaxy
+   next to it, zoom in further or pause KStars' clock while you click.
+
+OpenPOGS finds the current or next pass above 10 degrees and sets it as the target; click *Start Tracking* in
+OpenPOGS to track it. With ``--kstars-auto-start``, *Track satellite* also starts tracking, **which moves the mount
+at once**, unless the pass starts more than 30 minutes from now. *Abort* in the same menu stops OpenPOGS.
+
+- KStars has no TLE for satellites with catalogue numbers that don't fit in one, so OpenPOGS refuses those.
+- Don't send GoTos to the mount from KStars while OpenPOGS tracks. It is simplest to connect KStars only to OpenPOGS,
+  not to the mount's own INDI server.
+- INDI has no passwords, so OpenPOGS only accepts connections from the same computer. ``KStarsServer(host=...)``
+  changes that; whoever can reach the port can then move the telescope.
+
 Receiver: National Instruments DAQ
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Use ``model='ni_daq'``. You will need both the NI-DAQmx drivers from National Instruments and the ``nidaqmx`` Python
