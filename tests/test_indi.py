@@ -173,6 +173,27 @@ class TestClient(unittest.TestCase):
             self.client.wait_for_property('Gadget', 'MISSING', timeout=0.2)
 
 
+class TestFindDevices(unittest.TestCase):
+    def test_by_type(self):
+        server = FakeIndiServer(*(FakeDevice(name) for name in ('Mount', 'Camera', 'Focuser', 'Unknown')))
+        self.addCleanup(server.close)
+        for device, interface in zip(server.devices.values(), ('5', '6', '8')):  # Mount and camera have a guide port
+            device.add(Prop('Text', 'DRIVER_INFO', {'DRIVER_INTERFACE': interface}, perm='ro'))
+        for device in server.devices.values():
+            device.add(Prop('Switch', 'CONNECTION', {'CONNECT': 'Off', 'DISCONNECT': 'On'}))
+        address = '127.0.0.1:{}'.format(server.port)
+        self.assertEqual(IndiMount.find_devices(address), ['Mount@' + address, 'Unknown@' + address])
+        self.assertEqual(IndiCamera.find_devices(address), ['Camera@' + address, 'Unknown@' + address])
+        self.assertTrue(all(not device.received for device in server.devices.values()))  # Changes nothing
+
+    def test_no_server(self):
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        with self.assertRaisesRegex(AssertionError, 'No INDI server on this computer, port {}'.format(port)):
+            IndiMount.find_devices('localhost:{}'.format(port))
+
+
 class TestIndiCamera(unittest.TestCase):
     def make(self, **kwargs):
         self.ccd = FakeCamera(**kwargs)
@@ -638,6 +659,11 @@ class TestRealIndi(unittest.TestCase):
         cls.server.terminate()
         cls.server.wait(10)
         cls.tmp.cleanup()
+
+    def test_find_devices(self):
+        address = '127.0.0.1:{}'.format(self.port)
+        self.assertEqual(IndiMount.find_devices(address), ['Telescope Simulator@' + address])
+        self.assertEqual(IndiCamera.find_devices(address), ['CCD Simulator@' + address])
 
     def test_ccd_simulator_fast_frames(self):
         camera = openpogs.Camera(model='indi', identity='CCD Simulator@127.0.0.1:{}'.format(self.port))

@@ -5,6 +5,7 @@ from datetime import timezone
 from threading import Thread, Event
 from time import sleep, monotonic
 import logging
+from unittest import mock
 
 import numpy as np
 
@@ -274,6 +275,26 @@ class TestCamera(unittest.TestCase):
     def test_available_properties(self):
         self.assertEqual(self.c.available_properties,
                          ('flip_x', 'flip_y', 'rotate_90', 'plate_scale', 'rotation', 'exposure_time'))
+
+
+class TestFindDevices(unittest.TestCase):
+    def test_can_be_connected(self):
+        for base in (Mount, Camera):
+            for identity in base.get_driver('sim').find_devices():
+                device = base(model='sim', identity=identity)
+                self.assertTrue(device.is_init)
+                device.deinitialize()
+
+    def test_serial_ports_are_not_opened(self):
+        driver = Mount.get_driver('celestron')
+        with mock.patch.object(driver, 'list_available_ports', 
+                               return_value=[('COM4', 'b'), ('COM3', 'a'), ('/dev/ttyS0', 'n/a')]), \
+                mock.patch('serial.Serial') as serial:
+            self.assertEqual(driver.find_devices(), ['COM3', 'COM4'])
+        serial.assert_not_called()
+
+    def test_driver_that_can_not_search(self):
+        self.assertEqual(Camera.get_driver('ptgrey').find_devices(), [])
 
 
 if __name__ == '__main__':

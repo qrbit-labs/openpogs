@@ -116,6 +116,23 @@ class _Device(ABC):
         """tuple of str: The model names that can be used for this device type."""
         return tuple(cls._drivers)
 
+    @classmethod
+    def find_devices(cls, server=''):
+        """Find devices that can be used with this driver, e.g. ``Mount.get_driver('indi').find_devices()``. Only asks
+        for their names: nothing is connected, moved or changed. Can take a few seconds.
+
+        Args:
+            server (str): Where to look, as 'host' or 'host:port', for drivers that use a server. Default is the usual
+                place.
+
+        Returns:
+            list of str: The identities that were found. Empty if there are none, or if this driver can't search.
+
+        Raises:
+            AssertionError: If it wasn't possible to search, saying why.
+        """
+        return []
+
     def __init__(self, model=None, identity=None, name=None, auto_init=True, debug_folder=None):
         """Create the device. See the class documentation."""
         # Logger setup
