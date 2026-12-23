@@ -232,8 +232,8 @@ class TestWindow(WindowTestCase):
         self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\n(None)')
         self.make_ready()
         self.set_target(250, 400)
-        self.assertTrue(wait_until(lambda: window.root.update() or button.instate(['!disabled'])))
-        self.assertIn('ISS arrives in', message['text'])
+        self.assertTrue(wait_until(lambda: window.root.update() or (button.instate(['!disabled'])
+                                                                    and 'ISS arrives in' in message['text'])))
         self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\n(Ready)')
         self.assertIn('Arrives in', window.target_frame.status_label['text'])
         self.assertIn('Highest', window.target_frame.status_label['text'])
@@ -299,7 +299,8 @@ class TestWindow(WindowTestCase):
         goals = []
         with mock.patch.object(type(self.system.coarse_camera), 'get_latest_image', return_value=image), \
                 mock.patch.object(type(self.system.coarse_camera), 'is_running', True):
-            for size in ('1500x1000', '1250x700'):
+            smallest = window.root.minsize()
+            for size in ('{}x{}'.format(smallest[0] + 150, smallest[1] + 300), '{}x{}'.format(*smallest)):
                 window.root.geometry(size)
                 self.assertTrue(wait_until(lambda: window.root.update() or '{}x{}'.format(
                     window.root.winfo_width(), window.root.winfo_height()) == size))
