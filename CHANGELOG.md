@@ -73,6 +73,8 @@ link to the pull request.
   binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. ([#32])
 - The Setup window can be resized, and stays the same size when the settings of a device are shown. ([#32])
 - The settings that only a simulated mount or camera has are in a *Simulation* section. ([#32])
+- Setup has one button for each device, *Connect* or *Disconnect*, and says "Connected", "Not connected" or "Connection
+  failed". A device that is disconnected stays filled in and gets its settings back when it is connected again. ([#32])
 - *Set Target* has clearer titles and buttons, and shows its times to the second. ([#32])
 - The settings of a tracker are those of the camera that is connected now, not of the first one. ([#32])
 - Flat buttons, dark entry fields and one font. ([#32])

@@ -174,7 +174,7 @@ camera and a mount. On Ubuntu, starting in the folder that contains ``openpogs``
        cd openpogs
        python examples/indi_GUI.py --coarse "CCD Simulator" --mount "SatTrack Mount Simulator" --location 37.98 23.73 100
 
-   The Mount and Coarse Cam buttons say *Ready*, the Status panel shows the mount's position, and selecting
+   The Mount and Coarse Cam buttons say *Connected*, the Status panel shows the mount's position, and selecting
    *Coarse* under the live view shows the CCD simulator's images: sky background and noise, because INDI's CCD
    simulator only draws stars for a telescope it is set to follow, and never draws a satellite.
 
@@ -255,7 +255,7 @@ needs installing, and no Windows. From the ``openpogs`` folder:
 
        python examples/alpaca_GUI.py --mount 0 --coarse 0 --fine 1 --location 37.98 23.73 100 --plate-scales 40.6 0.6
 
-   The hardware buttons say *Ready*, the Status panel shows the mount's position, and selecting *Coarse* under
+   The hardware buttons say *Connected*, the Status panel shows the mount's position, and selecting *Coarse* under
    the live view shows the stars. Move the mount with *Manual control*, and the stars move with it. The server
    draws a satellite at its real position, so to track one this way it has to be passing over your location.
 

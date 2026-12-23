@@ -221,7 +221,7 @@ class GUI:
         for name in ('TEntry', 'TSpinbox', 'TCombobox'):
             style.configure(name, fieldbackground='gray15', foreground='white', insertcolor='white', relief=tk.FLAT,
                             background='gray35', arrowcolor='white', bordercolor='gray35', padding=round(2*scale))
-            style.map(name, fieldbackground=[('disabled', 'gray25')], foreground=[('disabled', 'gray55')],
+            style.map(name, fieldbackground=[('disabled', 'gray25')], foreground=[('disabled', 'gray80')],
                       background=[('active', 'gray45')])
         for option, colour in (('background', 'gray15'), ('foreground', 'white'), ('selectBackground', '#4aa3ff')):
             self.root.option_add('*TCombobox*Listbox.' + option, colour)  # The list of a combobox is not a ttk widget
@@ -1300,12 +1300,13 @@ class LiveViewFrame(ttk.Frame):
 
 
 class HardwareFrame(ttk.Frame):
-    """Extends tkinter.Frame for showing which devices are ready. A click on one opens its settings"""
+    """Extends tkinter.Frame for showing which devices are connected. A click on one opens its settings"""
     def __init__(self, master, pypogs_system, logger, setup_window):
         self.logger = logger
         self.logger.debug('Creating HardwareFrame')
         super().__init__(master)
         self.sys = pypogs_system
+        self.setup_window = setup_window
         self.columnconfigure(tuple(range(5)), weight=1)
         ttk.Label(self, text='Setup', style='title.TLabel').grid(row=0, column=0, sticky=tk.W)
         ttk.Button(self, text='Setup and profiles', command=setup_window.open) \
@@ -1324,8 +1325,9 @@ class HardwareFrame(ttk.Frame):
         """Update the status of all buttons."""
         self.logger.debug('HardwareFrame got update request')
         for role, button in self.buttons.items():
-            state, style = device_state(getattr(self.sys, role))
-            button.configure(text='{}\n({})'.format(DEVICES[role].replace('camera', 'cam'), state), style=style)
+            text, style = {'connected': ('Connected', 'ready.TButton'), 'failed': ('Failed', 'failed.TButton'),
+                           'off': ('Offline', 'TButton')}[self.setup_window.get_state(role)]
+            button.configure(text='{}\n{}'.format(DEVICES[role].replace('camera', 'cam'), text), style=style)
         self.logger.debug('Updated all button statuses.')
         if not self._update_stop:
             self.after(self._update_after, self.update)
@@ -1339,13 +1341,6 @@ class HardwareFrame(ttk.Frame):
     def stop(self):
         """Stop updating."""
         self._update_stop = True
-
-
-def device_state(device):
-    """tuple of str: What to say about a device, and the button style for it."""
-    if device is None:
-        return 'None', 'TButton'
-    return ('Ready', 'ready.TButton') if device.is_init else ('Not ready', 'failed.TButton')
 
 
 class SetupWindow(tk.Toplevel):
@@ -1367,7 +1362,8 @@ class SetupWindow(tk.Toplevel):
         self.sys = pypogs_system
         self.logger = logger
         self.profiles = profiles
-        self.loaded = {'devices': {}}  # The profile that was loaded last
+        self.loaded = {'devices': {}}  # The profile that was loaded last, with the devices disconnected since
+        self.failed = set()  # Devices that could not be connected
         self.settings_form = None  # The settings that are shown
         self._update_after = 1000
         self._update_stop = True
@@ -1426,24 +1422,23 @@ class SetupWindow(tk.Toplevel):
             model = ttk.Combobox(frame, width=12, values=models.get(role, Camera.supported_models()))
             identity = ttk.Entry(frame, width=34)
             settings = ttk.Button(frame, text='Settings', command=lambda role=role: self.select(role))
-            state = ttk.Label(frame, width=10)
+            state = ttk.Label(frame, width=16, anchor=tk.W)
+            connect = ttk.Button(frame, width=10, command=lambda role=role: self.toggle_callback(role))
             ttk.Label(frame, text=title).grid(row=row, column=0, sticky=tk.W, padx=(0,10))
             model.grid(row=row, column=1, padx=(0,5), pady=1)
             identity.grid(row=row, column=2, padx=(0,5), sticky=tk.W+tk.E)
             state.grid(row=row, column=3)
-            ttk.Button(frame, text='Connect', command=lambda role=role: self.connect_callback(role)) \
-                .grid(row=row, column=4, pady=1)
-            ttk.Button(frame, text='Remove', command=lambda role=role: self.remove_callback(role)) \
-                .grid(row=row, column=5, padx=2, pady=1)
-            settings.grid(row=row, column=6, pady=1)
-            self.rows[role] = SimpleNamespace(model=model, identity=identity, state=state, settings=settings)
+            connect.grid(row=row, column=4, pady=1)
+            settings.grid(row=row, column=5, padx=(2,0), pady=1)
+            self.rows[role] = SimpleNamespace(model=model, identity=identity, state=state, connect=connect,
+                                              settings=settings)
             model.bind('<<ComboboxSelected>>', self._show_hint)
             for widget in (model, identity):
                 widget.bind('<FocusIn>', self._show_hint)
         ttk.Checkbutton(frame, text='The star camera is the coarse camera', variable=self.linked_variable,
                         command=self._link_callback).grid(row=6, column=1, columnspan=2, sticky=tk.W)
         self.hint_label = ttk.Label(frame, foreground='gray75', anchor=tk.W)
-        self.hint_label.grid(row=7, column=1, columnspan=6, sticky=tk.W+tk.E)
+        self.hint_label.grid(row=7, column=1, columnspan=5, sticky=tk.W+tk.E)
 
         self.properties_frame = ttk.Frame(self.body)
         self.properties_frame.columnconfigure((1, 3, 5), weight=1)
@@ -1519,17 +1514,32 @@ class SetupWindow(tk.Toplevel):
 
     @staticmethod
     def _set_entry(entry, value):
+        is_locked = entry.instate(['disabled'])
+        entry.state(['!disabled'])
         entry.delete(0, 'end')
         entry.insert(0, str(value))
+        if is_locked: entry.state(['disabled'])
+
+    def get_state(self, role):
+        """str: 'connected', 'failed' (could not be connected) or 'off'."""
+        device = getattr(self.sys, role)
+        if device is not None:
+            return 'connected' if device.is_init else 'failed'
+        return 'failed' if role in self.failed else 'off'
 
     def update(self):
         """Update what can change by itself: the alignment and the state of the devices."""
         alignment = self.sys.alignment
         self.alignment_label['text'] = 'Aligning...' if self.sys.is_aligning else self.ALIGNMENTS[alignment.method]
         for role, row in self.rows.items():
-            device = getattr(self.sys, role)
-            row.state['text'] = device_state(device)[0]
-            row.settings.state(['!disabled' if device is not None and device.is_init else 'disabled'])
+            state = self.get_state(role)
+            is_connected = state == 'connected'
+            row.state.configure(text={'connected': 'Connected', 'failed': 'Connection failed', 'off': 'Not connected'}[state],
+                                foreground={'connected': '#6fcf73', 'failed': '#ff9a8f', 'off': 'gray70'}[state])
+            row.connect['text'] = 'Disconnect' if is_connected else 'Connect'
+            row.settings.state(['!disabled' if is_connected else 'disabled'])
+            for widget in (row.model, row.identity):  # They say what is connected
+                widget.state(['disabled' if is_connected else '!disabled'])
         if not self._update_stop:
             self.after(self._update_after, self.update)
 
@@ -1595,43 +1605,65 @@ class SetupWindow(tk.Toplevel):
         coarse.initialize()
         apply_settings(coarse, wanted['settings'])
 
+    def toggle_callback(self, role):
+        if self.get_state(role) == 'connected':
+            self.disconnect_callback(role)
+        else:
+            self.connect_callback(role)
+
     def connect_callback(self, role):
         self.logger.debug('Setup connect clicked for ' + role)
+        if role == 'star_camera' and self.linked_variable.get() and self.sys.coarse_camera is None:
+            role = 'coarse_camera'  # Is the same one
+        problems = []
         try:
             self._check_idle()
             row, old = self.rows[role], getattr(self.sys, role)
             model, identity = row.model.get().strip(), row.identity.get().strip()
             assert model and identity, 'Fill in the type and which one it is'
             self._busy('Connecting...')
+            self.failed.add(role)  # Until it is connected
             if old is not None and old.model == model and str(old.identity) == identity:
                 if not old.is_init: old.initialize()
             else:
                 is_linked = role == 'coarse_camera' and self.linked_variable.get()
-                getattr(self.sys, 'add_' + role)(model=model, identity=identity, name=DEVICES[role].replace(' c', 'C'))
+                device = getattr(self.sys, 'add_' + role)(model=model, identity=identity,
+                                                          name=DEVICES[role].replace(' c', 'C'))
+                self.failed.discard(role)
                 if is_linked: self.sys.add_star_camera_from_coarse()
-            self._show_message('{} connected.'.format(DEVICES[role]))
+                if self._is_loaded(role, model, identity):  # It had settings before
+                    problems = apply_settings(device, self.loaded['devices'][role]['settings'])
+            self.failed.discard(role)
+            self._show_message('\n'.join(['{} connected{}'.format(DEVICES[role], ', but:' if problems else '.')]
+                                         + problems), is_error=bool(problems))
         except Exception as err:
             self._show_message('')
             ErrorPopup(self, err, self.logger)
         self.fill()
         self.select(role)
 
-    def remove_callback(self, role):
-        self.logger.debug('Setup remove clicked for ' + role)
+    def _is_loaded(self, role, model, identity):
+        """PRIVATE: bool: If the settings of this device are in the loaded profile, or are from before disconnecting."""
+        loaded = self.loaded['devices'].get(role)
+        return isinstance(loaded, dict) and (loaded['model'], str(loaded['identity'])) == (model, identity)
+
+    def disconnect_callback(self, role):
+        """Disconnect a device. What it is stays filled in and its settings are kept, to connect it again."""
+        self.logger.debug('Setup disconnect clicked for ' + role)
         try:
             self._check_idle()
-            if role in ('star_camera', 'coarse_camera') and self.sys.star_camera is self.sys.coarse_camera \
-                    and self.sys.star_camera is not None:
-                if role == 'star_camera':
-                    self._unlink()
-                else:
-                    self.sys.clear_star_camera()
-                    self.sys.clear_coarse_camera()
+            is_linked = self.sys.star_camera is not None and self.sys.star_camera is self.sys.coarse_camera
+            if role == 'star_camera' and is_linked:
+                self._unlink()
+                self.linked_variable.set(False)
+                for entry in (self.rows[role].model, self.rows[role].identity):  # Are those of the coarse camera
+                    self._set_entry(entry, '')
             else:
+                devices = get_profile(self.sys)['devices']
+                self.loaded = {**self.loaded, 'devices': {**self.loaded['devices'], role: devices[role]}}
+                if role == 'coarse_camera' and is_linked: self.sys.clear_star_camera()
                 getattr(self.sys, 'clear_' + role)()
-            self._set_entry(self.rows[role].model, '')
-            self._set_entry(self.rows[role].identity, '')
-            if role == 'star_camera': self.linked_variable.set(False)
+            self._show_message('{} disconnected.'.format(DEVICES[role]))
         except Exception as err:
             ErrorPopup(self, err, self.logger)
         self.fill()
@@ -1663,6 +1695,7 @@ class SetupWindow(tk.Toplevel):
             self._set_entry(row.model, wanted['model'])
             self._set_entry(row.identity, wanted['identity'])
         self.linked_variable.set(profile['devices'].get('star_camera') == 'coarse_camera')
+        self.failed = {role for role in profile['devices'] if getattr(self.sys, role) is None}
         self.fill()
         self.select(None)
         if problems:
@@ -1682,8 +1715,7 @@ class SetupWindow(tk.Toplevel):
                 continue
             if role == 'star_camera' and self.linked_variable.get():
                 profile['devices'][role] = 'coarse_camera'
-            elif isinstance(loaded.get(role), dict) \
-                    and (loaded[role]['model'], str(loaded[role]['identity'])) == (model, identity):
+            elif self._is_loaded(role, model, identity):
                 profile['devices'][role] = loaded[role]
             else:
                 profile['devices'][role] = {'model': model, 'identity': identity, 'name': role, 'settings': {}}

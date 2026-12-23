@@ -230,12 +230,12 @@ class TestWindow(WindowTestCase):
         button, message = window.tracking_control_frame.start_button, window.message_frame.message_label
         self.assertTrue(button.instate(['disabled']))
         self.assertIn('No mount', message['text'])
-        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\n(None)')
+        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\nOffline')
         self.make_ready()
         self.set_target(250, 400)
         self.assertTrue(wait_until(lambda: window.root.update() or (button.instate(['!disabled'])
                                                                     and 'ISS arrives in' in message['text'])))
-        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\n(Ready)')
+        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\nConnected')
         self.assertEqual(window.readout_frame.names[1]['text'], 'Arrives in')
         self.assertIn('Highest', window.target_frame.status_label['text'])
 
@@ -589,15 +589,50 @@ class TestSetup(WindowTestCase):
         self.connect('coarse_camera', 'coarse')
         self.assertIs(self.system.star_camera, self.system.coarse_camera)
         self.system.coarse_camera.plate_scale = 7
-        self.setup.remove_callback('star_camera')
+        self.setup.disconnect_callback('star_camera')
         self.assertIsNone(self.system.star_camera)
         self.assertTrue(self.system.coarse_camera.is_init)
         self.assertEqual(self.system.coarse_camera.plate_scale, 7)
         self.errors.assert_not_called()
 
+    def test_connect_and_disconnect(self):
+        row, button = self.setup.rows['fine_camera'], self.window.hardware_frame.buttons['fine_camera']
+        def shown():
+            self.window.hardware_frame.update()
+            return row.state['text'], row.connect['text'], button['text'].split('\n')[1], row.identity.instate(['disabled'])
+        self.assertEqual(shown(), ('Not connected', 'Connect', 'Offline', False))
+        self.setup._set_entry(row.model, 'sim')
+        self.setup._set_entry(row.identity, 'wrong')
+        row.connect.invoke()
+        self.errors.assert_called_once()
+        self.assertEqual(shown(), ('Connection failed', 'Connect', 'Failed', False))
+        self.setup._set_entry(row.identity, 'fine')
+        row.connect.invoke()
+        self.assertEqual(shown(), ('Connected', 'Disconnect', 'Connected', True))
+        self.system.fine_camera.plate_scale = 7
+        row.connect.invoke()
+        self.assertIsNone(self.system.fine_camera)
+        self.assertEqual(shown(), ('Not connected', 'Connect', 'Offline', False))
+        self.assertEqual((row.model.get(), row.identity.get()), ('sim', 'fine'))
+        self.assertEqual(self.setup.get_profile()['devices']['fine_camera']['settings']['plate_scale'], 7)
+        row.connect.invoke()
+        self.assertEqual(self.system.fine_camera.plate_scale, 7)  # As it was
+        self.errors.assert_called_once()
+
+    def test_disconnect_linked_camera(self):
+        self.setup.linked_variable.set(True)
+        self.connect('coarse_camera', 'coarse')
+        self.setup.disconnect_callback('coarse_camera')
+        self.assertIsNone(self.system.star_camera)
+        self.assertIsNone(self.system.coarse_camera)
+        self.setup.rows['star_camera'].connect.invoke()
+        self.assertIsNotNone(self.system.coarse_camera)
+        self.assertIs(self.system.star_camera, self.system.coarse_camera)
+        self.errors.assert_not_called()
+
     def test_not_while_tracking(self):
         with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
-            self.setup.remove_callback('mount')
+            self.setup.disconnect_callback('mount')
             self.setup.location_callback()
         self.assertEqual(self.errors.call_count, 2)
         self.assertIsNotNone(self.system.mount)
@@ -607,7 +642,7 @@ class TestSetup(WindowTestCase):
         self.system.coarse_camera.plate_scale = 7
         self.setup.profile_box.set('Τηλεσκόπιο 1')
         self.setup.save_callback()
-        self.setup.remove_callback('coarse_camera')
+        self.setup.disconnect_callback('coarse_camera')
         self.setup.load_callback()
         self.assertEqual(self.system.coarse_camera.plate_scale, 7)
         self.assertIn('Loaded', self.setup.message_label['text'])
