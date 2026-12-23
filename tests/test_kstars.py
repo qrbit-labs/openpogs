@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
+from astropy.coordinates import TETE, SkyCoord, get_sun
 from astropy.time import Time
 from skyfield.api import EarthSatellite, load, wgs84
 
@@ -125,6 +126,14 @@ class TestServer(unittest.TestCase):
             'SAT_PASS_WINDOW_END': (now + timedelta(seconds=60)).strftime('%Y-%m-%dT%H:%M:%SZ')}, ok_states=('Ok',))
         return self.client.set_and_wait(DEVICE, 'SAT_TRACKING_STAT', {'SAT_TRACK': 'On'}, ok_states=('Ok', 'Busy'))
 
+    def goto(self, ra, dec):
+        """What KStars does for Goto. ON_COORD_SET is on TRACK already, so KStars doesn't set it."""
+        self.client.wait_for_property(DEVICE, 'ON_COORD_SET')
+        count = self.client.message_count  # The position is sent all the time, so only a message is an answer
+        self.client.send(DEVICE, 'EQUATORIAL_EOD_COORD', {'RA': ra, 'DEC': dec})
+        self.assertTrue(wait_until(lambda: self.client.message_count > count, 10))
+        return self.client.messages[-1][2]
+
     def abort(self):
         self.client.set_and_wait(DEVICE, 'TELESCOPE_ABORT_MOTION', {'ABORT': 'On'}, ok_states=('Ok',))
 
@@ -133,8 +142,8 @@ class TestKStarsServer(TestServer):
     def test_only_offers_what_works(self):
         self.client.wait_for_property(DEVICE, 'EQUATORIAL_EOD_COORD')
         self.assertEqual(self.client.get(DEVICE, 'DRIVER_INFO')['DRIVER_INTERFACE'], '1')
-        # KStars offers GoTo and Sync, and Park, when these are defined
-        self.assertIsNone(self.client.get(DEVICE, 'ON_COORD_SET'))
+        # KStars offers Goto for TRACK, Sync for SYNC, and Park for TELESCOPE_PARK
+        self.assertEqual(list(self.client.wait_for_property(DEVICE, 'ON_COORD_SET').values), ['TRACK'])
         self.assertIsNone(self.client.get(DEVICE, 'TELESCOPE_PARK'))
 
     def test_sets_target_without_moving(self):
@@ -156,6 +165,41 @@ class TestKStarsServer(TestServer):
         with self.assertRaisesRegex(IndiError, 'does not rise'):
             self.track()
         self.assertFalse(self.system.target.has_target)
+
+    def test_goto_sets_a_star_without_moving(self):
+        """KStars sends coordinates of date. The telescope must be sent to where KStars shows the star."""
+        message = self.goto(*self.server.get_ra_dec())  # Where the mount points
+        star = self.system.target.target_object
+        self.assertIsInstance(star, SkyCoord)
+        self.assertEqual((self.system.target.start_time, self.system.target.end_time), (None, None))
+        self.assertFalse(self.system.is_busy)
+        alt, az = self.system.get_alt_az_of_target()[0]
+        self.assertAlmostEqual(alt, 30, delta=.01)
+        self.assertAlmostEqual(az, 100, delta=.01)
+        self.assertIn('fixed position', message)
+        self.assertIn('Start tracking in OpenPOGS', message)
+        self.assertRegex(self.system.target.name, r'^Fixed position RA \d+h \d\dm, Dec [+-]\d+\.\d$')
+        vega = SkyCoord(279.2347, 38.7837, unit='deg').transform_to(TETE(obstime=Time(PASS_TIME)))
+        clock.set_time(PASS_TIME + timedelta(hours=8))  # Is up then
+        self.goto(vega.ra.hour, vega.dec.deg)
+        star = self.system.target.target_object
+        self.assertLess(star.separation(SkyCoord(279.2347, 38.7837, unit='deg')).arcsec, 1)
+
+    def test_goto_refusals(self):
+        self.client.wait_for_property(DEVICE, 'ON_COORD_SET')
+        ra, dec = self.server.get_ra_dec()
+        sun = get_sun(Time(PASS_TIME)).transform_to(TETE(obstime=Time(PASS_TIME)))
+        for position, message in (((25, 0), 'Not a position'), (((ra + 12) % 24, -dec), 'below the horizon'),
+                                  ((sun.ra.hour, sun.dec.deg + 5), 'near the Sun')):
+            with self.subTest(message):
+                self.assertIn(message, self.goto(*position))
+        with mock.patch.object(type(self.system), 'is_busy', True):
+            self.assertIn('busy', self.goto(ra, dec))
+        with mock.patch.object(type(self.system), 'is_aligning', True), self.assertRaisesRegex(IndiError, 'busy'):
+            self.track()
+        self.assertFalse(self.system.target.has_target)
+        with mock.patch('openpogs.kstars._SUN_DISTANCE', 4):
+            self.assertIn('fixed position', self.goto(sun.ra.hour, sun.dec.deg + 5))
 
     def test_position(self):
         """The position sent to KStars, turned back into altitude and azimuth, is where the mount points."""
@@ -382,6 +426,22 @@ class TestAutoStart(TestServer):
         position = self.system.mount.get_alt_az()
         time.sleep(.5)
         self.assertEqual(self.system.mount.get_alt_az(), position)
+
+    def test_goto_tracks_a_star_and_aborts(self):
+        self.client.wait_for_property(DEVICE, 'EQUATORIAL_EOD_COORD')
+        self.system.mount.set_position(40, 120)
+        goal = self.server.get_ra_dec()
+        self.system.mount.set_position(35, 110)
+        self.goto(*goal)
+        self.assertTrue(self.system.control_loop_thread.is_running)
+        self.assertTrue(wait_until(lambda: self.system.control_loop_thread.state_cache['mode'] == 'OL', 20))
+        self.assertTrue(wait_until(lambda: self.client.get(DEVICE, 'SAT_TRACKING_STAT')['SAT_TRACK'] == 'On'))
+        time.sleep(1)
+        position = self.server.get_ra_dec()
+        self.assertAlmostEqual(position[0], goal[0], delta=.005)
+        self.assertAlmostEqual(position[1], goal[1], delta=.05)
+        self.abort()
+        self.assertFalse(self.system.control_loop_thread.is_running)
 
     def test_reaches_a_satellite_that_is_already_up(self):
         """The mount slews to where the satellite will be, not to where it was when asked."""

@@ -151,7 +151,7 @@ def get_status(system, kstars=None, is_moving=False, mount_error=None):
     if not target.has_target:
         text = 'Ready. Choose a target: click Set Target'
         if kstars is not None:
-            text += ', or right-click a satellite in KStars and pick Track satellite'
+            text += ', or right-click a satellite (Track satellite) or star (Goto) in KStars'
         return Status(text, 'todo', False)
     name = target_name(target)
     start, end = seconds_until(target.start_time), seconds_until(target.end_time)

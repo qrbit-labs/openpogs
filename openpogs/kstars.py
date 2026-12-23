@@ -1,8 +1,8 @@
-"""Satellite targets from KStars
-=============================
+"""Targets from KStars
+===================
 
-:class:`openpogs.kstars.KStarsServer` shows OpenPOGS to KStars as an INDI mount, so that a satellite can be chosen on
-KStars' sky map: right-click it and pick *Track satellite* in the menu of the mount "OpenPOGS"::
+:class:`openpogs.kstars.KStarsServer` shows OpenPOGS to KStars as an INDI mount, so that a target can be chosen on
+KStars' sky map: in the menu of the mount "OpenPOGS", pick *Track satellite* for a satellite or *Goto* for a star::
 
     import openpogs
     from openpogs.kstars import KStarsServer
@@ -16,14 +16,17 @@ Then connect KStars to host localhost, port 7630. KStars sends the satellite's T
 as its target. Tracking starts when the operator starts it in OpenPOGS, or at once with ``auto_start=True``. KStars'
 *Abort* stops OpenPOGS. The mount's position is sent to KStars, which draws it on the sky map.
 
+For *Goto* KStars only sends a position, not what is there. OpenPOGS follows it like a star, which is wrong for a
+satellite, and after some minutes for the Moon.
+
 On Linux :meth:`KStarsServer.open_kstars` opens KStars and connects it, which the GUI's *Open KStars* button does.
 
 KStars sends its location and time when it connects. OpenPOGS takes the location if it has none, and otherwise only
 compares them (:attr:`KStarsServer.location_distance`, :attr:`KStarsServer.clock_error`). KStars' time is never used for
 tracking: its clock can be paused, sped up or set to another date.
 
-The server only defines what OpenPOGS supports (position, satellite tracking, abort), so KStars doesn't offer GoTo,
-Sync or Park for it. It works with every mount OpenPOGS can drive, as it doesn't talk to the mount's driver itself.
+The server only defines what OpenPOGS supports (position, stars, satellites, abort), so KStars doesn't offer Sync or
+Park for it. It works with every mount OpenPOGS can drive, as it doesn't talk to the mount's driver itself.
 
 INDI has no passwords: whoever can reach the port can move the telescope. The server therefore only accepts
 connections from the same computer unless another ``host`` is given.
@@ -40,6 +43,7 @@ from xml.etree.ElementTree import XMLPullParser
 from xml.sax.saxutils import escape, quoteattr
 
 import numpy as np
+from astropy.coordinates import ITRS, TETE, SkyCoord, get_sun
 from astropy.time import Time as apy_time
 from skyfield import api as sf_api, sgp4lib as sgp4
 
@@ -52,6 +56,7 @@ _SETTLE_TIME = 8  # Seconds a rate-controlled slew needs on top of distance / ma
 _MAX_REQUEST = 1 << 16  # Bytes in one request; a TLE is under 200
 _LOCATION_TOLERANCE = .5  # km. A satellite 400 km away is seen .07 degrees off from there
 _CLOCK_TOLERANCE = 3  # Seconds. KStars sends whole seconds
+_SUN_DISTANCE = 10  # Degrees. A star that is nearer to the Sun is refused
 _OPEN_TIMEOUT = 60  # Seconds KStars may take to open
 _SEND_TIMEOUT = 2  # Seconds a client may hold up the server, and so an abort, before it is disconnected
 
@@ -219,7 +224,7 @@ class _Client:
 
 
 class KStarsServer:
-    """An INDI server with one mount, "OpenPOGS", through which KStars sends satellites to track.
+    """An INDI server with one mount, "OpenPOGS", through which KStars sends satellites and stars to track.
 
     Args:
         system (openpogs.System): The System to control.
@@ -227,7 +232,8 @@ class KStarsServer:
         host (str, optional): Address to listen on. Default '127.0.0.1', only this computer. INDI has no passwords:
             use another address only on a network you trust.
         auto_start (bool, optional): If True, *Track satellite* in KStars starts tracking, which moves the mount. If
-            False (the default) it only sets the target, and the operator starts tracking in OpenPOGS.
+            False (the default) it only sets the target, and the operator starts tracking in OpenPOGS. The same goes
+            for *Goto*.
         min_alt (float, optional): Altitude (degrees) above which a pass is tracked. Default 10.
         max_wait (float, optional): With auto_start, don't start tracking if the pass starts later than this
             (seconds); the target is still set. Default 1800.
@@ -502,6 +508,37 @@ class KStarsServer:
         self._utc_offset = float(values.get('OFFSET') or 0)
         self._update('TIME_UTC', 'Ok', **values)
 
+    def _on_on_coord_set(self, values):
+        self._update('ON_COORD_SET', 'Ok')  # There is only one choice
+
+    def _on_equatorial_eod_coord(self, values):
+        """PRIVATE: KStars' Goto: set a position between the stars as the target, and start tracking if auto_start."""
+        system = self.system
+        ra, dec = (float(values.get(key, 'nan')) for key in ('RA', 'DEC'))
+        assert 0 <= ra <= 24 and -90 <= dec <= 90, 'Not a position'
+        assert system.alignment.is_located, 'Set the location in OpenPOGS first'
+        assert not system.is_busy, 'OpenPOGS is busy. Abort first'
+        time = apy_time.now()
+        star, sun = SkyCoord(ra * 15, dec, unit='deg', frame=TETE(obstime=time)).icrs, get_sun(time)  # Is sent of date
+        altitude, sun_altitude = (float(system.alignment.get_enu_altaz_from_itrf_xyz(
+            np.array(body.transform_to(ITRS(obstime=time)).cartesian.xyz.value))[0]) for body in (star, sun))
+        assert altitude > 0, 'This position is below the horizon now'
+        assert sun_altitude < -1 or star.transform_to(sun.frame).separation(sun).deg > _SUN_DISTANCE, 'Too near the Sun'
+        system.target.set_target_from_ra_dec(star.ra.deg, star.dec.deg)
+
+        # Goto is also in the menu of satellites, planets and the Moon, and looks the same here
+        position = 'RA {}h {:02d}m, Dec {:+.1f}'.format(*divmod(round(ra * 60) % 1440, 60), dec)
+        system.target.name = 'Fixed position ' + position
+        message = 'Target: a fixed position in the sky, ' + position
+        if self.auto_start:
+            now = time.to_datetime(timezone=timezone.utc)
+            system.target.start_time = apy_time(now + timedelta(seconds=self._slew_time(now)))
+            system.start_tracking()  # KStars is told by _watch
+        else:
+            message += '. Start tracking in OpenPOGS'
+        self._logger.info(message)
+        self._update('EQUATORIAL_EOD_COORD', 'Busy' if self.auto_start else 'Idle', message)
+
     def _on_telescope_abort_motion(self, values):
         if values.get('ABORT') == 'On':
             self._abort()
@@ -535,6 +572,7 @@ class KStarsServer:
         name, tle = parse_tle(self._properties['SAT_TLE_TEXT'].values['TLE'])
         assert system.alignment.is_located, 'Set the location in OpenPOGS first'
         assert not system.control_loop_thread.is_running, 'OpenPOGS is already tracking. Abort first'
+        assert not system.is_aligning, 'OpenPOGS is busy. Abort first'
         now = apy_time.now().to_datetime(timezone=timezone.utc)
         satellite = sgp4.EarthSatellite(*tle, name=name, ts=self._timescale)
         name = name or 'satellite {}'.format(satellite.model.satnum)
@@ -620,7 +658,7 @@ class KStarsServer:
                 self._update_position(position, tracking)
 
     def _update_position(self, position, tracking):
-        """PRIVATE: Send the position. The property is only defined once a position is known."""
+        """PRIVATE: Send the position. The property is only defined once a position is known, and with it Goto."""
         name = 'EQUATORIAL_EOD_COORD'
         prop = self._properties.get(name)
         if position is None:
@@ -629,9 +667,14 @@ class KStarsServer:
             return
         ra, dec = position
         if prop is None:
-            prop = _Property('Number', name, 'Eq. Coordinates', 'Main Control', 'ro',
+            prop = _Property('Number', name, 'Eq. Coordinates', 'Main Control', 'rw',
                              {'RA': ('RA (hh:mm:ss)', ra), 'DEC': ('DEC (dd:mm:ss)', dec)},
                              limits={'RA': (0, 24), 'DEC': (-90, 90)})
             self._properties[name] = prop
+            self._broadcast(prop.definition(self._timestamp()))
+            # KStars offers Goto for TRACK, and would offer Sync for SYNC
+            prop = _Property('Switch', 'ON_COORD_SET', 'On Set', 'Main Control', 'rw', {'TRACK': ('Track', 'On')},
+                             'OneOfMany')
+            self._properties[prop.name] = prop
             self._broadcast(prop.definition(self._timestamp()))
         self._update(name, 'Busy' if tracking else 'Idle', RA=ra, DEC=dec)

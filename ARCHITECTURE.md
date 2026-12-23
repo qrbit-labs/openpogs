@@ -347,8 +347,11 @@ public functions, so it works with any mount and no INDI driver has to change. I
 - **Requests.** For *Track satellite*, KStars sends the TLE (`SAT_TLE_TEXT`, with a name line), then a pass window
   (`SAT_PASS_WINDOW`), then `SAT_TRACKING_STAT`, each once the one before is answered with Ok. The window is always
   the next minute, so it is accepted but ignored, and `find_pass` finds the pass from the TLE.
-- **Only what works is defined.** KStars builds its menu from the properties a mount defines. Without `ON_COORD_SET`
-  and `TELESCOPE_PARK` it offers no GoTo, Sync or Park.
+- **Stars.** For *Goto*, KStars sends only `EQUATORIAL_EOD_COORD` (apparent coordinates of date), with no name. The menu
+  has *Goto* for satellites, planets and the Moon too, and OpenPOGS can't tell them apart, so its answer says "a fixed
+  position". It is refused while the `System` is busy, within 10° of the Sun when that is up, and below the horizon.
+- **Only what works is defined.** KStars builds its menu from the properties a mount defines. `ON_COORD_SET` only has
+  `TRACK`, so there is *Goto* but no Sync, and without `TELESCOPE_PARK` there is no Park.
 - **Satellites that are up already.** The control loop slews to where the target is at its start time. With
   `auto_start` that time is set to when the mount can get there; otherwise it would arrive degrees behind.
 - **Position.** The mount's angles are converted through the `Alignment` to RA/Dec of date. While tracking they come
