@@ -137,9 +137,11 @@ class Calibration:
         error (Exception or None): Why it failed, if it did.
         settle_time (float): Seconds to wait after each move.
         images_per_place (int): How many images of each camera to use at each place.
+        speed (float): How fast to move, in arcseconds per second. Large moves are faster.
     """
     settle_time = 1.0
     images_per_place = 4
+    speed = 180.0
 
     def __init__(self, system):
         self._system = system
@@ -294,7 +296,7 @@ class Calibration:
             if factors:
                 span *= max(factors)
         self.progress = 'Going back to the star'
-        self._move(np.zeros(2), np.cos(np.radians(self._system.get_alt_az_of_target()[0][0])), max(span / 5, 180))
+        self._move(np.zeros(2), np.cos(np.radians(self._system.get_alt_az_of_target()[0][0])), max(span / 5, self.speed))
         assert self.cameras, '\n'.join('{}: {}'.format(CAMERAS[role], text) for role, text in self.problems.items())
         for role in self.cameras:
             tracker = self._get_tracker(role)
@@ -329,7 +331,7 @@ class Calibration:
         for i, place in enumerate(places):
             self.progress = 'Measuring, place {} of {}{}'.format(
                 max(i, 1), len(places) - 1, ', with larger moves' if attempt > 1 else '')
-            self._move(place, cos_alt, max(span / 5, 180))
+            self._move(place, cos_alt, max(span / 5, self.speed))
             if i == 0:
                 continue
             self._sleep(self.settle_time)

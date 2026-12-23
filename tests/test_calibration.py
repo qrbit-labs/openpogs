@@ -60,7 +60,7 @@ class TestFit(unittest.TestCase):
                 self.measure(**values).check()
 
 
-@mock.patch.multiple(calibration.Calibration, settle_time=.1, images_per_place=2)
+@mock.patch.multiple(calibration.Calibration, settle_time=.1, images_per_place=2, speed=1500)
 class TestCalibration(SystemTestCase):
     def setUp(self):
         super().setUp()
@@ -70,12 +70,12 @@ class TestCalibration(SystemTestCase):
     def add_devices(self, fine=True):
         self.system.add_mount(model='sim', identity='mount')
         coarse = self.system.add_coarse_camera(model='sim', identity='coarse')
-        coarse.size_readout = 640, 480
+        coarse.size_readout = 320, 240  # Small images are drawn faster
         coarse.true_pixel_scale, coarse.true_rotation = 4.81, 9.4
         coarse.boresight_offset = 120, -60
         if fine:
             fine = self.system.add_fine_camera(model='sim', identity='fine')
-            fine.size_readout = 960, 540
+            fine.size_readout = 640, 400
             fine.true_pixel_scale, fine.true_rotation = .941, -73.6
         attach(self.system)
         for camera in (coarse, fine):

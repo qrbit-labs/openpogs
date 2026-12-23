@@ -668,15 +668,63 @@ class TestSetup(WindowTestCase):
         frame.coarse_callback()
         self.assertIs(popup.settings_form.item, self.system.coarse_track_thread.spot_tracker)
 
-    def test_star_camera_is_coarse_camera(self):
-        self.setup.linked_variable.set(True)
+    def test_coarse_camera_is_star_camera(self):
+        """Unless there is a separate one."""
+        row = self.setup.rows['star_camera']
+
+        def assertShared(identity=''):
+            self.assertIs(self.system.star_camera, self.system.coarse_camera)
+            self.assertTrue(self.system.coarse_camera.is_init)
+            self.assertEqual(self.system.coarse_camera.plate_scale, 7)
+            self.assertEqual((row.connect['text'], row.identity.get()), ('Connect', identity))
         self.connect('coarse_camera', 'coarse')
-        self.assertIs(self.system.star_camera, self.system.coarse_camera)
+        self.assertEqual(row.state['text'], 'Uses coarse camera')
+        self.window.hardware_frame.update()
+        button = self.window.hardware_frame.buttons['star_camera']
+        self.assertEqual(button['text'], 'Star cam\nUses coarse')
+        button.invoke()
+        self.assertIs(self.setup.settings_form.item, self.system.coarse_camera)
         self.system.coarse_camera.plate_scale = 7
+        assertShared()
+        self.assertEqual(self.setup.get_profile()['devices']['star_camera'], 'coarse_camera')
+
+        self.connect('star_camera', 'star')
+        self.assertIsNot(self.system.star_camera, self.system.coarse_camera)
+        self.assertTrue(self.system.star_camera.is_init and self.system.coarse_camera.is_init)
+        self.assertEqual((self.system.coarse_camera.plate_scale, row.state['text']), (7, 'Connected'))
+        self.system.star_camera.plate_scale = 9
         self.setup.disconnect_callback('star_camera')
-        self.assertIsNone(self.system.star_camera)
-        self.assertTrue(self.system.coarse_camera.is_init)
-        self.assertEqual(self.system.coarse_camera.plate_scale, 7)
+        self.assertIn('coarse camera is used', self.setup.message_label['text'])
+        assertShared('star')
+        saved = self.setup.get_profile()['devices']['star_camera']  # Also while its cable is unplugged
+        self.assertEqual((saved['identity'], saved['settings']['plate_scale']), ('star', 9))
+        row.connect.invoke()
+        self.assertEqual((self.system.star_camera.identity, self.system.star_camera.plate_scale), ('star', 9))
+        self.setup.disconnect_callback('star_camera')
+        self.errors.assert_not_called()
+
+        self.connect('star_camera', 'wrong')
+        self.errors.assert_called_once()
+        assertShared('wrong')
+        self.assertEqual(row.state['text'], 'Connection failed')
+        self.connect('star_camera', 'coarse')
+        self.assertIn('This is the coarse camera', str(self.errors.call_args))
+        assertShared('coarse')
+
+    def test_star_camera_when_loading_a_profile(self):
+        self.connect('coarse_camera', 'coarse')
+        for star, identity in (('coarse_camera', ''), (None, ''), ({'model': 'sim', 'identity': 'star', 'name': 'StarCamera',
+                                                                    'settings': {}}, 'star')):
+            with self.subTest(star):
+                profile = self.setup.get_profile()
+                profile['devices'].pop('star_camera')
+                if star is not None: profile['devices']['star_camera'] = star
+                self.setup.profiles.save('Test', profile)
+                self.setup.profile_box.set('Test')
+                self.setup.load_callback()
+                self.assertTrue(self.system.coarse_camera.is_init)
+                self.assertEqual(self.system.star_camera is self.system.coarse_camera, identity == '')
+                self.assertEqual(self.setup.rows['star_camera'].identity.get(), identity)
         self.errors.assert_not_called()
 
     def test_connect_and_disconnect(self):
@@ -777,13 +825,13 @@ class TestSetup(WindowTestCase):
             self.window.root.tk.call('ttk::combobox::Unpost', box)
             find.assert_called_once()
 
-    def test_disconnect_linked_camera(self):
-        self.setup.linked_variable.set(True)
+    def test_disconnect_shared_camera(self):
         self.connect('coarse_camera', 'coarse')
         self.setup.disconnect_callback('coarse_camera')
         self.assertIsNone(self.system.star_camera)
         self.assertIsNone(self.system.coarse_camera)
-        self.setup.rows['star_camera'].connect.invoke()
+        self.assertEqual(self.setup.rows['star_camera'].state['text'], 'Not connected')
+        self.setup.rows['coarse_camera'].connect.invoke()
         self.assertIsNotNone(self.system.coarse_camera)
         self.assertIs(self.system.star_camera, self.system.coarse_camera)
         self.errors.assert_not_called()
