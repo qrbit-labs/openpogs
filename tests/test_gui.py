@@ -18,6 +18,7 @@ import openpogs
 from openpogs import error_graph, gui
 from openpogs.error_graph import get_lines, get_scale
 from openpogs.sim.clock import clock
+from openpogs.gui import format_azimuth
 from openpogs.status import Status, StatusWatcher, format_duration, get_status, highest_altitude
 
 logging.disable(logging.WARNING)  # Keep test output readable
@@ -235,7 +236,7 @@ class TestWindow(WindowTestCase):
         self.assertTrue(wait_until(lambda: window.root.update() or (button.instate(['!disabled'])
                                                                     and 'ISS arrives in' in message['text'])))
         self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\n(Ready)')
-        self.assertIn('Arrives in', window.target_frame.status_label['text'])
+        self.assertEqual(window.readout_frame.names[1]['text'], 'Arrives in')
         self.assertIn('Highest', window.target_frame.status_label['text'])
 
     def test_stop_button_is_red_only_if_something_moves(self):
@@ -261,6 +262,47 @@ class TestWindow(WindowTestCase):
         with mock.patch.object(window.watcher, 'get_status', side_effect=RuntimeError):
             frame._show()
         self.assertEqual(str(frame.stop_button['style']), stop)
+
+    def test_readout(self):
+        self.make_ready()
+        self.set_target(250, 400)
+        window = self.open()
+        frame = window.readout_frame
+        frame.update()
+        self.assertEqual([label['text'] for label in frame.names], ['Error', 'Arrives in'])
+        self.assertRegex(frame.values[1]['text'], r'^4:\d\d$')
+        loop, state = self.system.control_loop_thread, {'mode': 'FCL'}
+        self.set_target(-10, 100)
+        with mock.patch.object(type(loop), 'is_running', True), mock.patch('openpogs.gui.tracking_error') as error, \
+                mock.patch.object(type(loop), 'state_cache', state):
+            error.return_value = 2.34
+            frame.update()
+            self.assertEqual((frame.names[1]['text'], frame.values[0]['text']), ('Time left', '2.3\u2033'))
+            green = str(frame.values[0]['foreground'])
+            state['mode'] = 'OL'  # On the predicted path: the camera doesn't confirm the error
+            frame.update()
+            self.assertNotEqual(str(frame.values[0]['foreground']), green)
+            error.return_value = 7200
+            frame.update()
+            self.assertEqual(frame.values[0]['text'], '2.0\N{DEGREE SIGN}')
+
+    def test_azimuth_is_shown_as_in_kstars(self):
+        self.assertEqual([format_azimuth(a) for a in (-106, 0, 359.97, -.01)],
+                         [a + '\N{DEGREE SIGN}' for a in ('254.0', '0.0', '0.0', '0.0')])
+
+    def test_camera_tools(self):
+        window = self.open()
+        live = window.live_frame
+        window.root.update()
+        self.assertFalse(live.bottom_frame2.winfo_ismapped())
+        live.tools_button.invoke()
+        window.root.update()
+        self.assertTrue(live.bottom_frame2.winfo_ismapped())
+        live.add_offset_variable.set(True)
+        live.tools_button.invoke()  # Hidden tools must not wait for a click
+        window.root.update()
+        self.assertFalse(live.bottom_frame2.winfo_ismapped())
+        self.assertFalse(live.add_offset_variable.get())
 
     def test_kstars_connection(self):
         kstars = SimpleNamespace(is_connected=False, kstars_location=None, location_distance=None, clock_error=None)

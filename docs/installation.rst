@@ -256,7 +256,7 @@ needs installing, and no Windows. From the ``openpogs`` folder:
        python examples/alpaca_GUI.py --mount 0 --coarse 0 --fine 1 --location 37.98 23.73 100 --plate-scales 40.6 0.6
 
    The hardware buttons say *Ready*, the Status panel shows the mount's position, and selecting *Coarse* under
-   the live view shows the stars. Move the mount with *Manual Control*, and the stars move with it. The server
+   the live view shows the stars. Move the mount with *Manual control*, and the stars move with it. The server
    draws a satellite at its real position, so to track one this way it has to be passing over your location.
 
 3. To track a simulated satellite pass over Alpaca from open loop to fine tracking, and run the Alpaca tests::

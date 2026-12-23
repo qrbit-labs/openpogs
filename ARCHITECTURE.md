@@ -292,8 +292,8 @@ without hardware* walks through the whole setup.
   showing a camera that is off starts it. It doesn't change while the next click on the image has a meaning
   (*Manual Acquire*, *Add Offset*, *Align Cameras*), and goes back from the fine camera only after 3 s without its track.
 - **Window size.** The camera image takes the room that is left. The controls on the left scroll if the window is too low
-  (`ScrollableFrame`), but *Start Tracking* and *Stop Tracking* are outside the scrolling part. The corner of the image
-  is always (0, 0) in canvas coordinates; clicks are converted with `canvasx`/`canvasy`, `image_size` and `image_scale`.
+  (`ScrollableFrame`), but the large numbers (`ReadoutFrame`), *Start Tracking* and *Stop* are outside the scrolling
+  part. The corner of the image is always (0, 0) in canvas coordinates; clicks are converted with `canvasx`/`canvasy`, `image_size` and `image_scale`.
 - **High-resolution screens.** Tkinter makes only text larger there. Multiply sizes in pixels by `get_text_scale()`.
 - **Error graph.** `ControlLoopThread.error_history` has the signed error of every loop, as the window updates too
   slowly to show a swing. The azimuth error is multiplied by the cosine of the altitude. The scale fits the last 20 s in
@@ -304,7 +304,9 @@ without hardware* walks through the whole setup.
   what `available_properties` lists for each device, tracker and the control loop, so a new setting is saved if it is
   listed there. `plate_scale` is saved without binning, as its setter takes it. An alignment on the stars is not saved:
   an old one would point the telescope the wrong way.
-- **Colours** are set in `GUI._set_styles`, for each widget also under the mouse and disabled.
+- **Camera tools.** Hiding them also switches them off, or the next click on the image would do something unseen.
+- **Colours** are set in `GUI._set_styles`, for each widget also under the mouse and disabled. Buttons are flat, so leave
+  a gap of 2 pixels between them. Section titles have the style `title.TLabel`.
 
 ## KStars
 

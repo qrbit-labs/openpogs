@@ -147,7 +147,7 @@ def get_status(system, kstars=None, is_moving=False, mount_error=None):
     if problem is not None:
         return Status(problem, 'todo', False)
     if not target.has_target:
-        text = 'Ready. Choose a target: click Set Manual'
+        text = 'Ready. Choose a target: click Set Target'
         if kstars is not None:
             text += ', or right-click a satellite in KStars and pick Track satellite'
         return Status(text, 'todo', False)

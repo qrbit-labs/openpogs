@@ -64,7 +64,7 @@ class ErrorGraphFrame(ttk.Frame):
         self.text_scale = scale = get_text_scale()
         self.columnconfigure(1, weight=1)
         self.rowconfigure(1, weight=1)
-        ttk.Label(self, text='Tracking error').grid(row=0, column=0, sticky=tk.W)
+        ttk.Label(self, text='Tracking error', style='title.TLabel').grid(row=0, column=0, sticky=tk.W)
         self.value_labels = {}
         for i, (name, _, colour) in enumerate(SERIES):
             tk.Frame(self, width=round(16*scale), height=round(3*scale), bg=colour) \

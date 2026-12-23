@@ -48,6 +48,8 @@ link to the pull request.
 - **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
   *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
+- **The error and the time left in large numbers** above *Start Tracking*, always in view. The error is green while a
+  camera confirms it. ([#32])
 - **Graph of the tracking error** over the last minute, in altitude and azimuth. Point at it to read the values.
   `ControlLoopThread.error_history` has them for scripts. ([#32])
 - `Alignment.method`, `Alignment.set_alignment` and `Alignment.clear_alignment`. `IndiMount.equatorial` can be set in the
@@ -62,6 +64,11 @@ link to the pull request.
   controller properties are under *Advanced settings*. Opening one closes the other. ([#31])
 - Buttons can be read when a device is ready, not ready, or under the mouse. *Start Tracking* and *Stop Tracking* are
   larger, and *Start Tracking* is disabled until tracking can start. Abbreviations are spelled out. ([#31])
+- The controls are in the order of use: setup, target, telescope. *Manual control* and the *Camera tools* (*Manual
+  Acquire*, *Add Offset*, *Align Cameras*) are hidden until clicked. ([#32])
+- Azimuths are shown from 0 to 360 degrees, as in KStars. *Set Manual* is now *Set Target*. ([#32])
+- Flat buttons, dark entry fields and one font. ([#32])
+- *Set from File* is gone from the window: it was never implemented. ([#32])
 - The stop button is always enabled, but red only while the telescope tracks or moves. ([#32])
 
 ### Fixed
