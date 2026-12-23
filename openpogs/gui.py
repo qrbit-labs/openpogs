@@ -329,18 +329,19 @@ class ScrollableFrame(ttk.Frame):
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
         self.body = ttk.Frame(self.canvas)
         self.canvas.create_window(0, 0, window=self.body, anchor=tk.NW)
-        self.body.bind('<Configure>', self._fit)
-        self.canvas.bind('<Configure>', self._fit)
+        self.body.bind('<Configure>', self.fit)
+        self.canvas.bind('<Configure>', self.fit)
         for event in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
             self.winfo_toplevel().bind(event, self._wheel_callback, add=True)
 
     @property
     def is_scrolling(self):
         """bool: If the contents are higher than the window."""
-        return self.body.winfo_reqheight() > self.canvas.winfo_height()
+        # With max_height the window follows the contents. While it does, the canvas is still too low for a moment
+        return self.body.winfo_reqheight() > (self.canvas.winfo_height() if self.max_height is None else self.max_height)
 
-    def _fit(self, event=None):
-        """PRIVATE: Follow a new size of the contents or the window."""
+    def fit(self, event=None):
+        """Follow a new size of the contents or the window."""
         size = self.body.winfo_reqwidth(), self.body.winfo_reqheight()
         height = size[1] if self.max_height is None else min(size[1], self.max_height)
         self.canvas.configure(width=size[0], height=height, scrollregion=(0, 0, *size))
@@ -1375,9 +1376,10 @@ class SetupWindow(tk.Toplevel):
         self._update_after = 1000
         self._update_stop = True
 
-        scroll_frame = ScrollableFrame(self, max_height=self.winfo_screenheight()-130)
+        self.scroll_frame = scroll_frame = ScrollableFrame(self, max_height=self.winfo_screenheight()-130)
         scroll_frame.pack(fill=tk.BOTH, expand=True)
         self.body = scroll_frame.body
+        self.body.bind('<Configure>', self._fit_window, add=True)
         self._add_title('Profile', 0)
         frame = ttk.Frame(self.body)
         frame.grid(row=1, column=0, columnspan=2, sticky=tk.W+tk.E)
@@ -1466,6 +1468,16 @@ class SetupWindow(tk.Toplevel):
         self.select(role)
         self.deiconify()
         self.lift()
+
+    def _fit_window(self, event=None):
+        """PRIVATE: Give the window the size of its contents, at once."""
+        self.scroll_frame.update_idletasks()  # Works out the size of the contents
+        self.scroll_frame.fit()
+        self.scroll_frame.update_idletasks()
+        if (self.winfo_width(), self.winfo_height()) != (self.winfo_reqwidth(), self.winfo_reqheight()):
+            # Tk takes a size that the window manager confirms late for one that the user chose. It would keep it then,
+            # and crop larger contents
+            self.geometry('')
 
     def _show_message(self, text, is_error=False):
         self.message_label.configure(text=text, foreground='#ff9a8f' if is_error else 'gray75')
@@ -1705,6 +1717,7 @@ class SetupWindow(tk.Toplevel):
         self.settings_form = None
         if device is None or not device.is_init:
             self.properties_frame.configure(height=1)  # Else it keeps the height it had
+            self._fit_window()
             return
         ttk.Label(self.properties_frame, text='Settings of the ' + DEVICES[role].lower(), style='title.TLabel') \
             .pack(anchor=tk.W, pady=(10,5))
@@ -1715,6 +1728,7 @@ class SetupWindow(tk.Toplevel):
             .pack(anchor=tk.W, pady=(5,0))
         ttk.Button(self.properties_frame, text='Set', command=lambda: self.set_properties(role)) \
             .pack(fill=tk.X, pady=(5,0))
+        self._fit_window()
 
     def set_properties(self, role):
         """Set those that were changed."""

@@ -489,6 +489,21 @@ class TestSetup(WindowTestCase):
             self.assertEqual(self.setup.settings_form.fields['max_rate']._get_shown(), list(values))  # To correct it
         self.assertEqual(self.system.mount.max_rate, (1, 2))
 
+    def test_settings_are_not_cropped(self):
+        self.connect('coarse_camera', 'coarse')
+        self.setup.open()
+        self.window.root.update()
+        # As when the window manager confirms a size late: Tk takes it for one that the user chose, and keeps it
+        self.setup.geometry('{}x{}'.format(self.setup.winfo_width() + 5, self.setup.winfo_height()))
+        self.window.root.update()
+        for role in ('mount', 'coarse_camera', None):
+            self.setup.select(role)
+            for _ in range(5):
+                self.window.root.update()
+            self.assertEqual((self.setup.winfo_width(), self.setup.winfo_height()),
+                             (self.setup.winfo_reqwidth(), self.setup.winfo_reqheight()))
+            self.assertGreaterEqual(self.setup.body.master.winfo_width(), self.setup.body.winfo_reqwidth())
+
     def test_camera_settings(self):
         self.connect('coarse_camera', 'coarse')
         camera = self.system.coarse_camera
