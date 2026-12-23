@@ -43,18 +43,18 @@ SETTING_NAMES = {
     'sample_rate': 'Samples per second',
     'measurement_range': 'Measurement range',
     'smoothing_parameter': 'Smoothing (samples)',
-    # Simulated mount and cameras
+    # Simulated mount and cameras, in a section of their own
     'start_alt_az': 'Start position (\u00b0)',
-    'sky_offset': 'Simulated pointing error (\u00b0)',
-    'command_delay': 'Simulated delay of commands (s)',
-    'satellite_magnitude': 'Simulated satellite brightness (magnitude)',
-    'sky_brightness': 'Simulated sky brightness (mag/arcsec\u00b2)',
-    'seeing': 'Simulated seeing (\u2033)',
-    'true_pixel_scale': 'Simulated plate scale (\u2033/pixel)',
-    'true_rotation': 'Simulated rotation (\u00b0)',
-    'boresight_offset': 'Simulated offset (\u2033)',
-    'tle_time_offset': 'Simulated TLE time error (s)',
-    'timestamp_error': 'Simulated clock error (s)',
+    'sky_offset': 'Pointing error (\u00b0)',
+    'command_delay': 'Delay of commands (s)',
+    'satellite_magnitude': 'Satellite brightness (magnitude)',
+    'sky_brightness': 'Sky brightness (mag/arcsec\u00b2)',
+    'seeing': 'Seeing (\u2033)',
+    'true_pixel_scale': 'True plate scale (\u2033/pixel)',
+    'true_rotation': 'True rotation (\u00b0)',
+    'boresight_offset': 'Offset of the camera (\u2033)',
+    'tle_time_offset': 'TLE time error (s)',
+    'timestamp_error': 'Clock error (s)',
     # Control loop
     'max_frequency': 'Most updates per second',
     'reset_integral_if_saturated': 'Reset accumulated error at the speed limit',
@@ -128,7 +128,10 @@ SETTING_CHOICES = {
     'bg_subtract_mode': {'global_median': 'Median, whole image', 'local_median': 'Median, around each pixel',
                          'global_mean': 'Mean, whole image', 'local_mean': 'Mean, around each pixel'}}
 
-# How the many settings of the control loop and trackers are grouped: title, and how the names begin
+# How the settings are grouped: title, and how the names begin. The longest beginning counts
+DEVICE_GROUPS = (('', ('',)),
+                 ('Simulation', ('start_alt_az', 'sky_offset', 'command_delay', 'satellite_magnitude', 'sky_brightness',
+                                 'seeing', 'true_', 'boresight_offset', 'tle_time_offset', 'timestamp_error')))
 CONTROL_GROUPS = (('Open loop', ('OL_',)), ('Coarse camera', ('CCL_',)), ('Fine camera', ('FCL_',)),
                   ('Spiral search', ('CTFSP_',)), ('All modes', ('',)))
 TRACKER_GROUPS = (('Which spots count', ('spot_',)),
@@ -253,17 +256,19 @@ class SettingsForm(ttk.Frame):
         groups (tuple, optional): Title and beginnings of the names for each group of settings.
         skip (tuple of str, optional): Settings to leave out.
     """
-    def __init__(self, master, item, on_error, groups=(('', ('',)),), skip=()):
+    def __init__(self, master, item, on_error, groups=DEVICE_GROUPS, skip=()):
         super().__init__(master)
         self.logger = logging.getLogger('openpogs.gui.settings')
         self.item, self.on_error = item, on_error
         self.fields = {}
         self.columnconfigure((1, 3), weight=1)
         names = [name for name in item.available_properties if name not in skip]
+        def match(name, group):  # Length of the beginning
+            return max((len(beginning) for beginning in group[1] if name.startswith(beginning)), default=-1)
         row = 0
-        for title, beginnings in groups:
-            members = [name for name in names if name.startswith(beginnings)]
-            names = [name for name in names if name not in members]
+        for group in groups:
+            title = group[0]
+            members = [name for name in names if group is max(groups, key=lambda other: match(name, other))]
             if title and members:
                 ttk.Label(self, text=title, style='title.TLabel').grid(row=row, column=0, columnspan=4, sticky=tk.W,
                                                                        pady=(10 if row else 0, 3))

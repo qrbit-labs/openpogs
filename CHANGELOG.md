@@ -72,6 +72,7 @@ link to the pull request.
   for each number, checkboxes, and lists for fixed choices. An empty field is `None`. The plate scale is shown without
   binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. ([#32])
 - The Setup window can be resized, and stays the same size when the settings of a device are shown. ([#32])
+- The settings that only a simulated mount or camera has are in a *Simulation* section. ([#32])
 - *Set Target* has clearer titles and buttons, and shows its times to the second. ([#32])
 - The settings of a tracker are those of the camera that is connected now, not of the first one. ([#32])
 - Flat buttons, dark entry fields and one font. ([#32])

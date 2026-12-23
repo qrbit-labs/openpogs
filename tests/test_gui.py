@@ -525,6 +525,18 @@ class TestSetup(WindowTestCase):
         self.assertIs(camera.flip_x, True)
         self.assertIs(camera.flip_y, False)
 
+    def test_simulated_settings_are_a_section(self):
+        self.connect('coarse_camera', 'coarse')
+        for role, first in (('mount', 'start_alt_az'), ('coarse_camera', 'satellite_magnitude')):
+            self.setup.select(role)
+            form = self.setup.settings_form
+            self.assertEqual(set(form.fields), set(getattr(self.system, role).available_properties))
+            title, = [child for child in form.winfo_children()
+                      if isinstance(child, gui.ttk.Label) and child['text'] == 'Simulation']
+            row = title.grid_info()['row']
+            self.assertEqual([name for name, field in form.fields.items() if field.grid_info()['row'] > row][0], first)
+            self.assertLess(form.fields['max_rate' if role == 'mount' else 'exposure_time'].grid_info()['row'], row)
+
     def test_all_settings_have_a_name(self):
         def drivers(base):
             return [base] + [driver for child in base.__subclasses__() for driver in drivers(child)]
