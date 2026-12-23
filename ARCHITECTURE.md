@@ -292,6 +292,7 @@ without hardware* walks through the whole setup.
 - **Window size.** The camera image takes the room that is left. The controls on the left scroll if the window is too low
   (`ScrollableFrame`), but *Start Tracking* and *Stop Tracking* are outside the scrolling part. The corner of the image
   is always (0, 0) in canvas coordinates; clicks are converted with `canvasx`/`canvasy`, `image_size` and `image_scale`.
+- **High-resolution screens.** Tkinter makes only text larger there. Multiply sizes in pixels by `get_text_scale()`.
 - **Error graph.** `ControlLoopThread.error_history` has the signed error of every loop, as the window updates too
   slowly to show a swing. The azimuth error is multiplied by the cosine of the altitude. The scale fits the last 20 s in
   the present mode; larger errors leave the plot.

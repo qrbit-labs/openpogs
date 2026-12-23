@@ -38,7 +38,7 @@ from types import SimpleNamespace
 import logging
 
 # Internal imports:
-from .error_graph import ErrorGraphFrame
+from .error_graph import ErrorGraphFrame, get_text_scale
 from .hardware import Camera, Mount
 from .profiles import DEVICES, Profiles, apply_profile, apply_settings, get_profile
 from .status import MODE_NAMES, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
@@ -119,7 +119,8 @@ class GUI:
         self.right_frame = ttk.Frame(self.root)
         self.right_frame.grid(row=1, rowspan=2, column=1, padx=10, pady=10, sticky=tk.N+tk.S+tk.W+tk.E)
         self.right_frame.columnconfigure(0, weight=1)
-        self.right_frame.rowconfigure(0, weight=1)
+        self.right_frame.rowconfigure(0, weight=2)
+        self.right_frame.rowconfigure(1, weight=1)
         self.setup_window = SetupWindow(self.root, self.sys, self.logger, Profiles(profile_folder))
         self.logger.debug('Loading HardwareFrame')
         self.hardware_frame = HardwareFrame(self.left_frame.body, self.sys, self.logger, self.setup_window)
@@ -129,7 +130,7 @@ class GUI:
         self.live_frame.grid(row=0, column=0, sticky=tk.N+tk.S+tk.W+tk.E)
         self.logger.debug('Loading ErrorGraphFrame')
         self.error_frame = ErrorGraphFrame(self.right_frame, self.sys, self.logger)
-        self.error_frame.grid(row=1, column=0, pady=(10,0), sticky=tk.W+tk.E)
+        self.error_frame.grid(row=1, column=0, pady=(10,0), sticky=tk.N+tk.S+tk.W+tk.E)
         self.col1_frame = ttk.Frame(self.left_frame.body)
         self.col1_frame.columnconfigure(0, weight=1)
         self.col1_frame.grid(row=1, column=0, pady=(10,0), sticky=tk.E+tk.W+tk.N)
@@ -181,13 +182,15 @@ class GUI:
         self.root.update_idletasks()
         width, height = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
         screen = self.root.winfo_screenwidth(), self.root.winfo_screenheight() - 90  # Title and task bar
-        # The image needs little. The controls below it can't be narrower
-        canvas_height = self.live_frame.canvas_size[1]
+        # The image and the graph can be smaller. The controls below the image can't be narrower
         controls = max(frame.winfo_reqwidth() for frame in (self.live_frame.top_frame, self.live_frame.bottom_frame1,
                                                             self.live_frame.bottom_frame2, self.error_frame))
         narrowest = width - self.right_frame.winfo_reqwidth() + controls + self.left_frame.scrollbar.winfo_reqwidth() + 5
-        lowest = max(self.message_frame.winfo_reqheight() + self.right_frame.winfo_reqheight() + 20 - canvas_height + 150,
-                     450)
+        live_height = self.live_frame.winfo_reqheight() - self.live_frame.canvas_size[1] + round(130*get_text_scale())
+        graph_height = self.error_frame.min_height + 10
+        self.right_frame.rowconfigure(0, minsize=live_height)
+        self.right_frame.rowconfigure(1, minsize=graph_height)
+        lowest = self.message_frame.winfo_reqheight() + live_height + graph_height + 20
         self.root.minsize(min(narrowest, screen[0]), min(lowest, screen[1]))
         self.root.geometry('{}x{}'.format(min(width, screen[0]), min(height, screen[1])))
 
@@ -195,6 +198,12 @@ class GUI:
         """PRIVATE: Colours of all widgets. Each needs its colours under the mouse (active) too: the default ones are
         white text on nearly white."""
         style = ttk.Style()
+        scale = get_text_scale()
+        for name in ('TRadiobutton', 'TCheckbutton'):
+            # The name of this option depends on the version of Tk
+            style.configure(name, indicatorsize=round(10*scale), indicatordiameter=round(10*scale))
+        for name in ('TCombobox', 'TSpinbox', 'TScrollbar'):
+            style.configure(name, arrowsize=round(12*scale) if name != 'TSpinbox' else round(9*scale))
         style.configure('TFrame', background='gray25')
         style.configure('TLabel', background='gray25', foreground='white', justify='center', anchor='center')
         style.configure('TButton', background='gray35', foreground='white', justify='center', anchor='center')
@@ -713,7 +722,8 @@ class LiveViewFrame(ttk.Frame):
                 .grid(row=0, column=5, padx=(5,0))
 
         self.logger.debug('Creating image canvas')
-        self.canvas_size = (800, 640)
+        self.text_scale = get_text_scale()
+        self.canvas_size = (round(800*self.text_scale), round(640*self.text_scale))
         self.image_size = self.canvas_size
         self.image_scale = 1
         self.canvas = tk.Canvas(self.image_frame, width=self.canvas_size[0], height=self.canvas_size[1], bg='black',
@@ -1093,9 +1103,10 @@ class LiveViewFrame(ttk.Frame):
 
             if self.annotate_variable.get() and not None in (goal_pos[0], goal_pos[1], plate_scale):
                 self.logger.debug('Annotating Goal: ' + str(goal_pos) + ' scale: ' + str(plate_scale))
-                gap = 5
-                length = 30
-                width = 4
+                gap = 5 * self.text_scale
+                arrow_shape = tuple(round(size * self.text_scale) for size in (10, 14, 6))
+                length = 30 * self.text_scale
+                width = 4 * self.text_scale
                 xhair_x = goal_pos[0] / plate_scale * self.image_scale + self.image_size[0] / 2
                 xhair_y = -goal_pos[1] / plate_scale * self.image_scale + self.image_size[1] / 2
                 self.logger.debug('Crosshair goes at: ' + str((xhair_x, xhair_y)))
@@ -1110,12 +1121,12 @@ class LiveViewFrame(ttk.Frame):
                 if None in self.goal_handles:
                     self.goal_handles[0] = self.canvas.create_line(*xhair[:,0], *xhair[:,1], fill='blue',\
                                                                    width=width, tag='goal', arrow=tk.LAST,\
-                                                                   arrowshape=(10,14,6))
+                                                                   arrowshape=arrow_shape)
                     self.goal_handles[1] = self.canvas.create_line(*xhair[:,2], *xhair[:,3], fill='blue',\
                                                                    width=width, tag='goal')
                     self.goal_handles[2] = self.canvas.create_line(*xhair[:,4], *xhair[:,5], fill='blue',\
                                                                    width=width, tag='goal', arrow=tk.LAST,\
-                                                                   arrowshape=(10,14,6))
+                                                                   arrowshape=arrow_shape)
                     self.goal_handles[3] = self.canvas.create_line(*xhair[:,6], *xhair[:,7], fill='blue',\
                                                                    width=width, tag='goal')
                 else:
@@ -1130,9 +1141,9 @@ class LiveViewFrame(ttk.Frame):
 
             if self.annotate_variable.get() and not None in (offset_pos[0], offset_pos[1], plate_scale):
                 self.logger.debug('Annotating Offset: ' + str(offset_pos) + ' scale: ' + str(plate_scale))
-                gap = 5
-                length = 10
-                width = 4
+                gap = 5 * self.text_scale
+                length = 10 * self.text_scale
+                width = 4 * self.text_scale
                 xhair_x = offset_pos[0] / plate_scale * self.image_scale + self.image_size[0] / 2
                 xhair_y = -offset_pos[1] / plate_scale * self.image_scale + self.image_size[1] / 2
                 self.logger.debug('Crosshair goes at: ' + str((xhair_x, xhair_y)))
@@ -1171,7 +1182,7 @@ class LiveViewFrame(ttk.Frame):
                 self.logger.debug('Circle goes at: ' + str((canvas_x, canvas_y)) + ' radius: ' + str(canvas_sd))
                 colour = 'green'
                 if self.track_circle_handle is None:
-                    self.track_circle_handle = self.canvas.create_oval(*coords, outline=colour, width=2, tag='mean')
+                    self.track_circle_handle = self.canvas.create_oval(*coords, outline=colour, width=2*self.text_scale, tag='mean')
                 else:
                     self.canvas.coords(self.track_circle_handle, *coords)
                     self.canvas.tag_raise('mean')
@@ -1188,7 +1199,7 @@ class LiveViewFrame(ttk.Frame):
                 self.logger.debug('Circle goes at: ' + str((canvas_x, canvas_y)) + ' radius: ' + str(canvas_rad))
                 colour = 'blue'
                 if self.search_circle_handle is None:
-                    self.search_circle_handle = self.canvas.create_oval(*coords, outline=colour, width=2, tag='search')
+                    self.search_circle_handle = self.canvas.create_oval(*coords, outline=colour, width=2*self.text_scale, tag='search')
                 else:
                     self.canvas.coords(self.search_circle_handle, *coords)
                     self.canvas.tag_raise('search')
@@ -1200,8 +1211,8 @@ class LiveViewFrame(ttk.Frame):
                 self.logger.debug('Annotating Search: ' + str(track_pos) + ' radius: ' + str(search_rad))
                 canvas_x = track_pos[0] / plate_scale * self.image_scale + self.image_size[0] / 2 - .5
                 canvas_y = -track_pos[1] / plate_scale * self.image_scale + self.image_size[1] / 2 + .5
-                length = 6
-                width = 4
+                length = 6 * self.text_scale
+                width = 4 * self.text_scale
                 colour = 'green'
                 coords_h = (canvas_x-length, canvas_y, canvas_x+length, canvas_y)
                 coords_v = (canvas_x, canvas_y-length, canvas_x, canvas_y+length)
@@ -1349,7 +1360,7 @@ class SetupWindow(tk.Toplevel):
         self.load_button.grid(row=0, column=1)
         ttk.Button(frame, text='Save', command=self.save_callback).grid(row=0, column=2)
         ttk.Button(frame, text='Delete', command=self.delete_callback).grid(row=0, column=3)
-        self.message_label = ttk.Label(self.body, wraplength=700, justify=tk.LEFT, anchor=tk.W)
+        self.message_label = ttk.Label(self.body, wraplength=round(700*get_text_scale()), justify=tk.LEFT, anchor=tk.W)
         self.message_label.grid(row=2, column=0, columnspan=2, sticky=tk.W+tk.E, pady=(5,0))
         self._show_message('Choose a profile to load, or type a name to save this setup.')
 
@@ -2139,7 +2150,7 @@ class ErrorPopup(tk.Toplevel):
         super().__init__(master, padx=10, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
         self.title('Error')
         self.grab_set() #Grab control
-        ttk.Label(self, text=str(error), wraplength=500).pack(padx=20, pady=(0,10))
+        ttk.Label(self, text=str(error), wraplength=round(500*get_text_scale())).pack(padx=20, pady=(0,10))
         ttk.Button(self, text='Close', command=self.destroy).pack(fill=tk.BOTH)
 
 

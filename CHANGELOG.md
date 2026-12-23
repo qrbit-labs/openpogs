@@ -53,7 +53,8 @@ link to the pull request.
 
 ### Changed
 
-- The window can be resized, and fits on small screens. The camera image grows and shrinks with it. ([#32])
+- The window can be resized, and fits on small screens. The camera image and the graph grow and shrink with it. On
+  high-resolution screens the image, its markers and the selection buttons are as large as the text. ([#32])
 - The GUI shows the mode, position, error and time left; all other values are under *Details*. Tracking modes and
   controller properties are under *Advanced settings*. Opening one closes the other. ([#31])
 - Buttons can be read when a device is ready, not ready, or under the mouse. *Start Tracking* and *Stop Tracking* are

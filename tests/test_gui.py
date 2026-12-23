@@ -15,7 +15,7 @@ import numpy as np
 from astropy.time import Time
 
 import openpogs
-from openpogs import gui
+from openpogs import error_graph, gui
 from openpogs.error_graph import get_lines, get_scale
 from openpogs.sim.clock import clock
 from openpogs.status import StatusWatcher, format_duration, get_status, highest_altitude
@@ -318,6 +318,24 @@ class TestWindow(WindowTestCase):
         for goal in goals:
             self.assertAlmostEqual(goal, 50 * scale, delta=scale)
         self.assertTrue(window.left_frame.is_scrolling == window.left_frame.scrollbar.winfo_ismapped())
+
+    def test_large_text(self):
+        """On a high-resolution screen text has more pixels. The rest has to grow with it."""
+        small = self.open().error_frame
+        with mock.patch.object(error_graph, 'get_text_scale', return_value=2):
+            large = error_graph.ErrorGraphFrame(small.master, self.system, small.logger)
+        self.assertEqual(large.canvas.winfo_reqheight(), 2 * error_graph.ErrorGraphFrame.HEIGHT)
+
+    def test_graph_grows_with_window(self):
+        window = self.open()
+        width, height = window.root.winfo_reqwidth(), window.root.winfo_reqheight()
+        heights = []
+        for extra in (0, 300):
+            window.root.geometry('{}x{}'.format(width, height + extra))
+            self.assertTrue(wait_until(lambda: window.root.update() or window.root.winfo_height() == height + extra))
+            window.root.update()
+            heights.append(window.error_frame.canvas.winfo_height())
+        self.assertGreater(heights[1], heights[0] + 50)
 
 
 class TestErrorGraph(SystemTestCase):
