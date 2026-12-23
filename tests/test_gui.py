@@ -537,6 +537,15 @@ class TestSetup(WindowTestCase):
             self.assertEqual([name for name, field in form.fields.items() if field.grid_info()['row'] > row][0], first)
             self.assertLess(form.fields['max_rate' if role == 'mount' else 'exposure_time'].grid_info()['row'], row)
 
+    def test_plate_scale_says_of_which_pixels(self):
+        def form(**settings):
+            camera = SimpleNamespace(available_properties=tuple(settings), **settings)
+            return settings_form.SettingsForm(self.window.root, camera, self.fail)
+        colour = form(plate_scale=1.0, binning=1, bayer_bin=False)
+        self.assertEqual(colour.labels['plate_scale']['text'], 'Plate scale at binning 1 (\u2033/pixel)')
+        colour.fields['bayer_bin'].set(True)
+        self.assertEqual(colour.labels['plate_scale']['text'], 'Plate scale at binning 1, combined (\u2033/pixel)')
+
     def test_equatorial_mount(self):
         class EquatorialMount:  # As IndiMount
             available_properties = ('home_alt_az', 'max_rate', 'alt_limit', 'azi_limit', 'equatorial')

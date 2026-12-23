@@ -74,8 +74,8 @@ link to the pull request.
 - *Details* is a table with names and units, such as "Search radius (″)" instead of `ct_search_rad`. ([#32])
 - Settings of devices, the control loop and the trackers have names and units, such as "Exposure time (ms)", with a field
   for each number, checkboxes, and lists for fixed choices. An empty field is `None`. The plate scale is shown without
-  binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. Numbers are
-  centred in their fields. ([#32])
+  binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. Its name says of
+  which pixels it is. Numbers are centred in their fields. ([#32], [#31])
 - For an equatorial mount over INDI, the settings say *Declination limits* and *Hour angle limits*. Switching
   `IndiMount.equatorial` off restores the altitude limits, and setting it again no longer resets the declination limits.
   ([#31])

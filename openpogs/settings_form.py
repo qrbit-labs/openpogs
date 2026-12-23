@@ -28,8 +28,8 @@ SETTING_NAMES = {
     'flip_x': 'Flip left-right',
     'flip_y': 'Flip up-down',
     'rotate_90': 'Quarter turns of the image',
-    'plate_scale': 'Plate scale without binning (\u2033/pixel)',
-    'rotation': 'Rotation to the horizon (\u00b0)',
+    'plate_scale': 'Plate scale (\u2033/pixel)',
+    'rotation': 'Rotation to the mount\'s axes (\u00b0)',
     'exposure_time': 'Exposure time (ms)',
     'exposure_time_auto': 'Automatic exposure time',
     'frame_rate': 'Images per second',
@@ -303,17 +303,33 @@ class SettingsForm(ttk.Frame):
                 self.fields[name].grid(row=row + i//2, column=column+1, sticky=tk.W, pady=1)
                 i += 1
             row += (i + 1) // 2
-        if 'equatorial' in self.fields:
-            self.fields['equatorial'].variables[0].trace_add('write', self._name_axes)
-            self._name_axes()
+        for name, func in (('equatorial', self._name_axes), ('bayer_bin', self._name_plate_scale)):
+            if name in self.fields:
+                self.fields[name].variables[0].trace_add('write', func)
+        self._name_axes()
+        self._name_plate_scale()
 
     def _name_axes(self, *_):
         """PRIVATE: Call the axes what they are with what is filled in. Makes the event <<Renamed>>, as the form can get
         wider."""
-        for name, field in self.fields.items():
-            field.set_equatorial(self.fields['equatorial'].get())
-            self.labels[name]['text'] = field.title
-        self.event_generate('<<Renamed>>')
+        if 'equatorial' in self.fields:
+            for name, field in self.fields.items():
+                field.set_equatorial(self.fields['equatorial'].get())
+                self.labels[name]['text'] = field.title
+            self.event_generate('<<Renamed>>')
+
+    def _name_plate_scale(self, *_):
+        """PRIVATE: Say of which pixels the plate scale is: binning is taken into account later, but combining the pixels of
+        a colour camera is not. Makes the event <<Renamed>>."""
+        if 'plate_scale' in self.fields:
+            title = 'Plate scale'
+            if 'binning' in self.fields:
+                title += ' at binning 1'
+            if 'bayer_bin' in self.fields and self.fields['bayer_bin'].get():
+                title += ', combined'
+            title += ' (\u2033/pixel)'
+            self.fields['plate_scale'].title = self.labels['plate_scale']['text'] = title
+            self.event_generate('<<Renamed>>')
 
     def _read(self, name):
         """PRIVATE: The value as it has to be set."""

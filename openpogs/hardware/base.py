@@ -712,7 +712,8 @@ class Camera(_Device):
         """float: Get or set the plate scale of the Camera in arcsec per pixel.
 
         This will not affect anything in this class but is used elsewhere. Set this to the physical pixel plate scale
-        *before* any binning. When getting the plate scale it will be scaled by the binning factor.
+        *before* any binning. When getting the plate scale it will be scaled by the binning factor. A driver's bayer_bin
+        is not binning in this sense: with it, set the plate scale of the combined pixels.
         """
         return self._plate_scale * self.binning
     @plate_scale.setter
@@ -722,7 +723,8 @@ class Camera(_Device):
 
     @property
     def rotation(self):
-        """float: Get or set the camera rotation relative to the horizon in degrees.
+        """float: Get or set the camera rotation relative to the mount's axes in degrees. For a level alt-az mount that
+        is relative to the horizon.
 
         This does not affect the received images, but is used elsewhere. Use rotate_90 first to keep this rotation
         small.
