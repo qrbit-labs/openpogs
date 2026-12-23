@@ -15,7 +15,7 @@ import numpy as np
 from astropy.time import Time
 
 import openpogs
-from openpogs import error_graph, gui
+from openpogs import error_graph, gui, settings_form
 from openpogs.error_graph import get_lines, get_scale
 from openpogs.sim.clock import clock
 from openpogs.gui import format_azimuth
@@ -472,20 +472,17 @@ class TestSetup(WindowTestCase):
 
     def test_settings(self):
         self.setup.select('mount')
-        entry = {name: entry for name, entry, _ in self.setup.property_entries}['max_rate']
-        self.setup._set_entry(entry, '(1, 2)')
+        self.setup.settings_form.fields['max_rate'].set('1', '2')
+        self.setup.settings_form.fields['alt_limit'].set('', '80')
         self.setup.set_properties('mount')
         self.assertEqual(self.system.mount.max_rate, (1, 2))
-
-    def test_all_settings_have_a_name(self):
-        def drivers(base):
-            return [base] + [driver for child in base.__subclasses__() for driver in drivers(child)]
-        names = {name for base in (openpogs.hardware.Mount, openpogs.hardware.Camera) for driver in drivers(base)
-                 for name in driver._common_properties + driver._driver_properties
-                 if driver.__module__.startswith('openpogs.')}
-        self.assertIn('plate_scale', names)
-        self.assertEqual(names - set(gui.SETTING_NAMES), set())
-        self.assertEqual(gui.setting_name('new_setting'), 'New setting')
+        self.assertEqual(self.system.mount.alt_limit, (None, 80))
+        self.errors.assert_not_called()
+        for values, message in ((('1', 'x'), "'x' is not a number"), (('1', ''), "can't be empty")):
+            self.setup.settings_form.fields['max_rate'].set(*values)
+            self.setup.set_properties('mount')
+            self.assertIn(message, str(self.errors.call_args))
+        self.assertEqual(self.system.mount.max_rate, (1, 2))
 
     def test_camera_settings(self):
         self.connect('coarse_camera', 'coarse')
@@ -494,14 +491,61 @@ class TestSetup(WindowTestCase):
         with mock.patch.object(type(camera), 'binning', 2):
             self.assertEqual(camera.plate_scale, 14)
             self.setup.select('coarse_camera')
-            entries = {name: entry for name, entry, _ in self.setup.property_entries}
-            self.assertEqual(float(entries['plate_scale'].get()), 7)  # As it has to be typed
-            self.setup._set_entry(entries['plate_scale'], '8')
-            entries['flip_x'].set(True)
+            fields = self.setup.settings_form.fields
+            self.assertEqual(fields['plate_scale'].get(), 7)  # As it has to be typed
+            fields['plate_scale'].set('8')
+            fields['flip_x'].set(True)
             self.setup.set_properties('coarse_camera')
             self.assertEqual(camera.plate_scale, 16)
         self.assertIs(camera.flip_x, True)
         self.assertIs(camera.flip_y, False)
+
+    def test_all_settings_have_a_name(self):
+        def drivers(base):
+            return [base] + [driver for child in base.__subclasses__() for driver in drivers(child)]
+        self.connect('coarse_camera', 'coarse')
+        names = {name for base in (openpogs.hardware.Mount, openpogs.hardware.Camera) for driver in drivers(base)
+                 for name in driver._common_properties + driver._driver_properties
+                 if driver.__module__.startswith('openpogs.')}
+        names |= set(self.system.control_loop_thread.available_properties)
+        names |= set(self.system.coarse_track_thread.spot_tracker.available_properties)
+        self.assertEqual(names - set(settings_form.SETTING_NAMES), set())
+        self.assertEqual(settings_form.setting_name('new_setting'), 'New setting')
+
+    def test_control_settings(self):
+        frame = self.window.control_prop_frame
+        frame.coarse_callback()
+        self.assertIn('Connect the coarse camera', str(self.errors.call_args))
+        self.errors.reset_mock()
+        self.connect('coarse_camera', 'coarse')
+        loop, tracker = self.system.control_loop_thread, self.system.coarse_track_thread.spot_tracker
+        frame.controller_callback()
+        frame.coarse_callback()
+        fields = frame.controller_popup.settings_form.fields
+        self.assertEqual(set(fields),
+                         set(loop.available_properties) - {'CCL_enable', 'FCL_enable', 'CTFSP_enable'})
+        fields['reset_integral_if_saturated'].set(not loop.reset_integral_if_saturated)
+        expected = not loop.reset_integral_if_saturated
+        fields['CCL_P'].set('0.7')
+        fields['max_frequency'].set('')
+        frame.controller_popup.set_properties()
+        self.assertEqual((loop.reset_integral_if_saturated, loop.CCL_P, loop.max_frequency), (expected, 0.7, None))
+        popup = frame.coarse_popup
+        self.assertEqual(set(popup.settings_form.fields), set(tracker.available_properties))
+        for name, choices in settings_form.SETTING_CHOICES.items():
+            for value, text in choices.items():
+                popup.settings_form.fields[name].set(text)
+                popup.set_properties()
+                self.assertEqual(getattr(tracker, name), value)
+        for texts, crop in ((('100', '80', '', ''), (100, 80)), (('100', '80', '5', ''), (100, 80, 5, 0)),
+                            (('', '', '', ''), None)):
+            popup.settings_form.fields['crop'].set(*texts)
+            popup.set_properties()
+            self.assertEqual(tracker.crop, crop)
+        self.errors.assert_not_called()
+        self.connect('coarse_camera', 'coarse')  # A new camera has a new tracker
+        frame.coarse_callback()
+        self.assertIs(popup.settings_form.item, self.system.coarse_track_thread.spot_tracker)
 
     def test_star_camera_is_coarse_camera(self):
         self.setup.linked_variable.set(True)

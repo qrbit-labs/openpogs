@@ -18,6 +18,7 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 | `openpogs/status.py` | `get_status`: what the system is doing and what to do next, in plain words. The GUI shows it |
 | `openpogs/kstars.py` | `KStarsServer`: takes satellites to track from KStars, see [KStars](#kstars) |
 | `openpogs/kstars_frame.py` | The GUI's bar with *Open KStars* |
+| `openpogs/settings_form.py` | The fields for the settings of devices, the control loop and trackers |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` and `alpaca_GUI.py` (start the GUI with INDI or Alpaca devices) |
 | `tests/` | Unit tests, comparisons with the original pypogs code, and end-to-end scripts in `tests/regression/`, see [Testing](#testing) |
@@ -304,7 +305,8 @@ without hardware* walks through the whole setup.
   what `available_properties` lists for each device, tracker and the control loop, so a new setting is saved if it is
   listed there. `plate_scale` is saved without binning, as its setter takes it. An alignment on the stars is not saved:
   an old one would point the telescope the wrong way.
-- **Setting names.** A new device setting needs a name with its unit in `SETTING_NAMES` (`gui.py`); a test checks it.
+- **Setting names.** `settings_form.py` shows the settings of devices, the control loop and trackers. A new one needs a name
+  with its unit in `SETTING_NAMES`, and if it is a tuple what each number is in `SETTING_PARTS`; a test checks the names.
 - **Camera tools.** Hiding them also switches them off, or the next click on the image would do something unseen.
 - **Colours** are set in `GUI._set_styles`, for each widget also under the mouse and disabled. Buttons are flat, so leave
   a gap of 2 pixels between them. Section titles have the style `title.TLabel`.

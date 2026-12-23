@@ -29,7 +29,6 @@ import tkinter.ttk as ttk
 from astropy.time import Time as apy_time
 from astropy.coordinates import SkyCoord
 from skyfield.sgp4lib import EarthSatellite
-from ast import literal_eval as parse_expression
 from PIL import Image, ImageTk
 import numpy as np
 from pathlib import Path
@@ -42,6 +41,7 @@ from .error_graph import ErrorGraphFrame, get_text_scale
 from .hardware import Camera, Mount
 from .kstars_frame import KStarsFrame, format_location
 from .profiles import DEVICES, Profiles, apply_profile, apply_settings, get_profile
+from .settings_form import CONTROL_GROUPS, TRACKER_GROUPS, SettingsForm
 from .status import MODE_NAMES, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
     tracking_error
 
@@ -408,133 +408,58 @@ class ControlPropertiesFrame(ttk.Frame):
         self.fine_popup = None
 
     def controller_callback(self):
-        try:
-            if self.controller_popup is None:
-                self.controller_popup = self.ControlPopup(self, device=self.sys.control_loop_thread,\
-                                                          title='Feedback Properties')
-            else:
-                self.controller_popup.update()
-                self.controller_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Could not open feedback popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
+        self._open('controller_popup', 'Control loop settings', lambda: self.sys.control_loop_thread, CONTROL_GROUPS)
 
     def coarse_callback(self):
-        try:
-            assert self.sys.coarse_track_thread is not None, 'No coarse tracker'
-            if self.coarse_popup is None:
-                self.coarse_popup = self.ControlPopup(self, device=self.sys.coarse_track_thread.spot_tracker,\
-                                                      title='Coarse Tracker')
-            else:
-                self.coarse_popup.update()
-                self.coarse_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Failed to popup coarse control popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
+        self._open('coarse_popup', 'Coarse tracker settings', lambda: self._get_tracker('coarse'), TRACKER_GROUPS)
 
     def fine_callback(self):
-        try:
-            assert self.sys.fine_track_thread is not None, 'No fine tracker'
-            if self.fine_popup is None:
-                self.fine_popup = self.ControlPopup(self, device=self.sys.fine_track_thread.spot_tracker,\
-                                                      title='Fine Tracker')
-            else:
-                self.fine_popup.update()
-                self.fine_popup.deiconify()
-        except Exception as err:
-            self.logger.debug('Failed to popup fine control popup', exc_info=True)
-            ErrorPopup(self, err, self.logger)
+        self._open('fine_popup', 'Fine tracker settings', lambda: self._get_tracker('fine'), TRACKER_GROUPS)
 
+    def _get_tracker(self, name):
+        thread = getattr(self.sys, name + '_track_thread')
+        assert thread is not None, 'Connect the {} camera first'.format(name)
+        return thread.spot_tracker
+
+    def _open(self, attribute, title, get_item, groups):
+        """PRIVATE: Show the popup with the settings as they are now."""
+        try:
+            item = get_item()
+            if getattr(self, attribute) is None:
+                setattr(self, attribute, self.ControlPopup(self, title, groups))
+            popup = getattr(self, attribute)
+            popup.show(item)
+            popup.deiconify()
+        except Exception as err:
+            self.logger.debug('Could not open ' + title, exc_info=True)
+            ErrorPopup(self, err, self.logger)
 
     class ControlPopup(tk.Toplevel):
         """Extends tk.Toplevel for controller settings"""
-        def __init__(self, master, device, title='Control'):
+        def __init__(self, master, title, groups):
             super().__init__(master, padx=10, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
             self.logger = master.logger
-            self.device = device
+            self.groups = groups
             self.title(title)
             self.resizable(False, False)
-
-            self.properties_frame = ttk.Frame(self)
-            self.properties_frame.pack(fill=tk.BOTH, expand=True)
-            self.property_entries = []
-            ttk.Button(self, text='Set', command=self.set_properties).pack(fill=tk.BOTH, expand=True)
+            self.settings_form = None
+            ttk.Button(self, text='Set', command=self.set_properties).pack(side=tk.BOTTOM, fill=tk.X, pady=(10,0))
+            ttk.Label(self, text='An empty field means no limit, or not used.', style='small.TLabel') \
+                .pack(side=tk.BOTTOM, anchor=tk.W, pady=(10,0))
             self.protocol('WM_DELETE_WINDOW', self.withdraw)
-            self.update()
 
-        def update(self):
-            self.logger.debug('ControlPopup got update request')
-            #if self.properties_frame is not None: self.properties_frame.destroy()
-            try:
-                property_list = self.device.available_properties
-            except (AssertionError, AttributeError):
-                property_list = None
-                self.logger.debug('Got no properties to list', exc_info=True)
-            i = 0
-            if property_list is not None:
-                # Keep track of position
-                row = 0
-                column = 0
-                maxrows = 10
-                for prop in property_list:
-                    if prop in ('CCL_enable', 'FCL_enable', 'CTFSP_enable'):
-                        continue #These have dedicated checkbuttons
-                    if row >= maxrows:
-                        row = 0
-                        column += 2
-                    try:
-                        (old_name, entry, old_value, label) =  self.property_entries[i]
-                        entry.delete(0, 'end')
-                        label['text'] = ''
-                    except IndexError:
-                        entry = ttk.Entry(self.properties_frame, width=20)
-                        label = ttk.Label(self.properties_frame, text='')
-                    entry.grid(row=row, column=column+1)
-                    label.grid(row=row, column=column, sticky=tk.E)
-                    try:
-                        name = prop
-                        value = str(getattr(self.device, name))
-                        entry.insert(0, value)
-                        label['text'] = name
-                    except AttributeError as err:
-                        ErrorPopup(self, err, self.logger)
-
-                    try:
-                        self.property_entries[i] = (name, entry, value, label)
-                    except IndexError:
-                        self.property_entries.append((name, entry, value, label))
-
-                    row += 1
-                    i += 1
-            # Hide any widgets no longer in use
-            while i < len(self.property_entries):
-                (old_name, entry, old_value, label) =  self.property_entries[i]
-                entry.grid_forget()
-                label.grid_forget()
-                i += 1
+        def show(self, item):
+            """Show the settings of the control loop or a tracker."""
+            if self.settings_form is not None:
+                self.settings_form.destroy()
+            self.settings_form = SettingsForm(self, item, on_error=lambda err: ErrorPopup(self, err, self.logger),
+                                              groups=self.groups,
+                                              skip=('CCL_enable', 'FCL_enable', 'CTFSP_enable'))  # Have checkbuttons
+            self.settings_form.pack(fill=tk.BOTH, expand=True)
 
         def set_properties(self):
-            self.logger.debug('Got set properties. Here are the entries:')
-            for name, entry, old_value, label in self.property_entries:
-                new_value = entry.get()
-                if not new_value == old_value:
-                    if name in ('sigma_mode', 'bg_subtract_mode'):
-                        parsed = new_value
-                    else:
-                        try:
-                            parsed = parse_expression(new_value)
-                        except Exception as err:
-                            parsed = None
-                            ErrorPopup(self, err, self.logger)
-#                    if parsed is not None:
-                    try:
-                        setattr(self.device, name, parsed)
-                        self.logger.debug('Set ' + str(name) + ' to: ' + str(parsed))
-                    except Exception as err:
-                        ErrorPopup(self, err, self.logger)
-                else:
-                    self.logger.debug('Did not change: ' + str(name))
-            self.update()
+            self.settings_form.apply()
+            self.show(self.settings_form.item)
 
 
 class ReadoutFrame(ttk.Frame):
@@ -1424,54 +1349,6 @@ def device_state(device):
     return ('Ready', 'ready.TButton') if device.is_init else ('Not ready', 'failed.TButton')
 
 
-# What the settings of the devices are called in the window
-SETTING_NAMES = {
-    # Mounts
-    'home_alt_az': 'Home position: altitude, azimuth (\u00b0)',
-    'max_rate': 'Highest speed: altitude, azimuth (\u00b0/s)',
-    'alt_limit': 'Altitude limits: low, high (\u00b0)',
-    'azi_limit': 'Azimuth limits: low, high (\u00b0)',
-    'zero_altitude': 'Altitude when switched on (\u00b0)',
-    'equatorial': 'Equatorial mount',
-    'rate_signs': 'Axis directions: altitude, azimuth (1 or -1)',
-    # Cameras
-    'flip_x': 'Flip left-right',
-    'flip_y': 'Flip up-down',
-    'rotate_90': 'Quarter turns of the image',
-    'plate_scale': 'Plate scale without binning (\u2033/pixel)',
-    'rotation': 'Rotation to the horizon (\u00b0)',
-    'exposure_time': 'Exposure time (ms)',
-    'exposure_time_auto': 'Automatic exposure time',
-    'frame_rate': 'Images per second',
-    'frame_rate_auto': 'As many images as possible',
-    'gain': 'Gain',
-    'gain_auto': 'Automatic gain',
-    'binning': 'Binning (pixels)',
-    'size_readout': 'Image size: width, height (pixels)',
-    'bayer_bin': 'Combine the pixels of a colour camera',
-    # Receiver
-    'sample_rate': 'Samples per second',
-    'measurement_range': 'Measurement range: low, high',
-    'smoothing_parameter': 'Smoothing (samples)',
-    # Simulated mount and cameras
-    'start_alt_az': 'Start position: altitude, azimuth (\u00b0)',
-    'sky_offset': 'Simulated pointing error: altitude, azimuth (\u00b0)',
-    'command_delay': 'Simulated delay of commands (s)',
-    'satellite_magnitude': 'Simulated satellite brightness (magnitude)',
-    'sky_brightness': 'Simulated sky brightness (mag/arcsec\u00b2)',
-    'seeing': 'Simulated seeing (\u2033)',
-    'true_pixel_scale': 'Simulated plate scale (\u2033/pixel)',
-    'true_rotation': 'Simulated rotation (\u00b0)',
-    'boresight_offset': 'Simulated offset: altitude, azimuth (\u2033)',
-    'tle_time_offset': 'Simulated TLE time error (s)',
-    'timestamp_error': 'Simulated clock error (s)'}
-
-
-def setting_name(name):
-    """str: What a setting is called in the window. A driver's setting that isn't in SETTING_NAMES shows its own name."""
-    return SETTING_NAMES.get(name, name.replace('_', ' ').capitalize())
-
-
 class SetupWindow(tk.Toplevel):
     """Extends tk.Toplevel for everything that is set before tracking: the location, the alignment, and the devices with
     their settings. They can be saved together as a profile. Hidden until open() is called."""
@@ -1493,8 +1370,7 @@ class SetupWindow(tk.Toplevel):
         self.logger = logger
         self.profiles = profiles
         self.loaded = {'devices': {}}  # The profile that was loaded last
-        self.selected = None  # The device whose settings are shown
-        self.property_entries = []
+        self.settings_form = None  # The settings that are shown
         self._update_after = 1000
         self._update_stop = True
 
@@ -1825,55 +1701,23 @@ class SetupWindow(tk.Toplevel):
         device = getattr(self.sys, role) if role is not None else None
         for child in self.properties_frame.winfo_children():
             child.destroy()
-        self.selected, self.property_entries = None, []
+        self.settings_form = None
         if device is None or not device.is_init:
             self.properties_frame.configure(height=1)  # Else it keeps the height it had
             return
-        self.selected = device
-        ttk.Label(self.properties_frame, text='Settings of the ' + DEVICES[role].lower(),
-                  style='title.TLabel').grid(row=0, column=0, columnspan=4, sticky=tk.W, pady=(10,5))
-        self.properties_frame.columnconfigure((1,3), weight=1)
-        i = 0
-        for name in device.available_properties:
-            try:
-                value = getattr(device, name)
-                if name == 'plate_scale':  # Is set without binning but read with it
-                    value /= device.binning
-            except Exception:
-                self.logger.debug('Could not read ' + name, exc_info=True)
-                continue
-            row, column = 2 + i // 2, 2 * (i % 2)
-            i += 1
-            ttk.Label(self.properties_frame, text=setting_name(name)) \
-                .grid(row=row, column=column, sticky=tk.W, padx=(20 if column else 0, 8))
-            if isinstance(value, bool):
-                entry = tk.BooleanVar(self, value)
-                widget = ttk.Checkbutton(self.properties_frame, variable=entry)
-            else:
-                value = str(value)
-                entry = widget = ttk.Entry(self.properties_frame, width=15)
-                entry.insert(0, value)
-            widget.grid(row=row, column=column+1, pady=1, sticky=tk.W+tk.E)
-            self.property_entries.append((name, entry, value))
+        ttk.Label(self.properties_frame, text='Settings of the ' + DEVICES[role].lower(), style='title.TLabel') \
+            .pack(anchor=tk.W, pady=(10,5))
+        self.settings_form = SettingsForm(self.properties_frame, device,
+                                          on_error=lambda err: ErrorPopup(self, err, self.logger))
+        self.settings_form.pack(fill=tk.X)
+        ttk.Label(self.properties_frame, text='An empty field means no limit, or not used.', style='small.TLabel') \
+            .pack(anchor=tk.W, pady=(5,0))
         ttk.Button(self.properties_frame, text='Set', command=lambda: self.set_properties(role)) \
-            .grid(row=100, column=0, columnspan=4, sticky=tk.W+tk.E, pady=(5,0))
+            .pack(fill=tk.X, pady=(5,0))
 
     def set_properties(self, role):
         """Set those that were changed."""
-        for name, entry, old_value in self.property_entries:
-            value = entry.get()
-            if value == old_value:
-                continue
-            try:
-                if isinstance(value, str):
-                    try:
-                        value = parse_expression(value)
-                    except (ValueError, SyntaxError):
-                        raise ValueError('{}: can\'t read {!r}'.format(setting_name(name), value)) from None
-                setattr(self.selected, name, value)
-                self.logger.debug('Set {} to {}'.format(name, value))
-            except Exception as err:
-                ErrorPopup(self, err, self.logger)
+        self.settings_form.apply()
         self.select(role)
 
 

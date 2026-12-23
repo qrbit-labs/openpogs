@@ -341,7 +341,7 @@ class ControlLoopThread:
     @property
     def max_frequency(self):
         """float or None: Get or set the maximum frequency in hertz."""
-        return 1/self._min_loop_time if self._min_loop_time > 0 else None
+        return 1/self._min_loop_time if self._min_loop_time else None
 
     @max_frequency.setter
     def max_frequency(self, hz):
