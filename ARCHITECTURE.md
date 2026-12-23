@@ -287,6 +287,10 @@ without hardware* walks through the whole setup.
   `get_status` (`openpogs/status.py`). It has no window code, so it is tested without a display. It only reads cached
   state. `StatusWatcher` reads the mount once a second, in a thread, but not while tracking or aligning.
   A failed control loop keeps its exception in `ControlLoopThread.error`.
+- **Star camera.** Without one, `SetupWindow.fill` makes the coarse camera `System.star_camera` too, and its row says so.
+  What is written in that row is always a separate camera. `System` itself doesn't do this, so scripts still call
+  `add_star_camera_from_coarse()`. Clearing a shared star camera disconnects the coarse camera, so `_unshare` connects it
+  again.
 - **The stop button is never disabled**, whatever the status says. It is red only if there is something to stop, or if
   that isn't known.
 - **Camera view.** With *Auto*, the view follows the tracking mode, but only shows cameras that are running already:

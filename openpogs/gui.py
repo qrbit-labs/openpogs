@@ -1316,7 +1316,7 @@ class HardwareFrame(ttk.Frame):
             .grid(row=0, column=2, columnspan=3, sticky=tk.W+tk.E, pady=(0,5))
         self.buttons = {}
         for column, role in enumerate(DEVICES):
-            self.buttons[role] = ttk.Button(self, width=10, command=lambda role=role: setup_window.open(role))
+            self.buttons[role] = ttk.Button(self, width=11, command=lambda role=role: setup_window.open(role))
             self.buttons[role].grid(row=2, column=column, sticky=tk.W+tk.E, padx=(2 if column else 0, 0))
         self._update_stop = True
         self._update_after = 1000
@@ -1329,7 +1329,7 @@ class HardwareFrame(ttk.Frame):
         self.logger.debug('HardwareFrame got update request')
         for role, button in self.buttons.items():
             text, style = {'connected': ('Connected', 'ready.TButton'), 'failed': ('Failed', 'failed.TButton'),
-                           'off': ('Offline', 'TButton')}[self.setup_window.get_state(role)]
+                           'shared': ('Uses coarse', 'TButton'), 'off': ('Offline', 'TButton')}[self.setup_window.get_state(role)]
             button.configure(text='{}\n{}'.format(DEVICES[role].replace('camera', 'cam'), text), style=style)
         self.logger.debug('Updated all button statuses.')
         if not self._update_stop:
@@ -1421,12 +1421,11 @@ class SetupWindow(tk.Toplevel):
         ttk.Label(frame, text='Which one').grid(row=0, column=2, sticky=tk.W)
         self.rows = {}
         models = {'mount': Mount.supported_models(), 'receiver': ('ni_daq',)}
-        self.linked_variable = tk.BooleanVar()
         for row, (role, title) in enumerate(DEVICES.items(), 1):
             model = ttk.Combobox(frame, width=12, values=models.get(role, Camera.supported_models()))
             identity = ttk.Combobox(frame, width=34, postcommand=lambda role=role: self._find_devices(role))
             settings = ttk.Button(frame, text='Settings', command=lambda role=role: self.select(role))
-            state = ttk.Label(frame, width=16, anchor=tk.W)
+            state = ttk.Label(frame, width=18, anchor=tk.W)
             connect = ttk.Button(frame, width=10, command=lambda role=role: self.toggle_callback(role))
             ttk.Label(frame, text=title).grid(row=row, column=0, sticky=tk.W, padx=(0,10))
             model.grid(row=row, column=1, padx=(0,5), pady=1)
@@ -1439,8 +1438,6 @@ class SetupWindow(tk.Toplevel):
             model.bind('<<ComboboxSelected>>', lambda event, role=role: self._model_callback(role))
             for widget in (model, identity):
                 widget.bind('<FocusIn>', self._show_hint)
-        ttk.Checkbutton(frame, text='The star camera is the coarse camera', variable=self.linked_variable,
-                        command=self._link_callback).grid(row=6, column=1, columnspan=2, sticky=tk.W)
         self.hint_label = ttk.Label(frame, foreground='gray75', anchor=tk.W)
         self.hint_label.grid(row=7, column=1, columnspan=5, sticky=tk.W+tk.E)
 
@@ -1460,7 +1457,7 @@ class SetupWindow(tk.Toplevel):
         """Show the window, with the settings of a device if its attribute of System is given, e.g. 'mount'."""
         self.logger.debug('Opening setup window for {}'.format(role))
         self.fill()
-        self.select(role)
+        self.select('coarse_camera' if role == 'star_camera' and self._is_shared else role)
         self.deiconify()
         self.lift()
 
@@ -1576,8 +1573,16 @@ class SetupWindow(tk.Toplevel):
     def _list_profiles(self):
         self.profile_box['values'] = self.profiles.names()
 
+    @property
+    def _is_shared(self):
+        """PRIVATE: bool: If the coarse camera is also used as the star camera."""
+        return self.sys.star_camera is not None and self.sys.star_camera is self.sys.coarse_camera
+
     def fill(self):
-        """Show the present setup in all entries. A device that is not connected keeps what was written."""
+        """Show the present setup in all entries. A device that is not connected keeps what was written. Without a star
+        camera the coarse camera is used as one."""
+        if self.sys.star_camera is None and self.sys.coarse_camera is not None and self.sys.coarse_camera.is_init:
+            self.sys.add_star_camera_from_coarse()
         try:
             for entry, value in zip(self.location_entries, self.sys.alignment.get_location_lat_lon_height()):
                 self._set_entry(entry, round(value, 6))
@@ -1585,11 +1590,9 @@ class SetupWindow(tk.Toplevel):
             pass  # No location yet
         for role, row in self.rows.items():
             device = getattr(self.sys, role)
-            if device is not None:
+            if device is not None and not (role == 'star_camera' and self._is_shared):
                 self._set_entry(row.model, device.model or '')
                 self._set_entry(row.identity, '' if device.identity is None else device.identity)
-        if self.sys.star_camera is not None:
-            self.linked_variable.set(self.sys.star_camera is self.sys.coarse_camera)
         self._list_profiles()
         self.update()
 
@@ -1602,8 +1605,10 @@ class SetupWindow(tk.Toplevel):
         if is_locked: entry.state(['disabled'])
 
     def get_state(self, role):
-        """str: 'connected', 'failed' (could not be connected) or 'off'."""
+        """str: 'connected', 'failed' (could not be connected), 'shared' (is the coarse camera) or 'off'."""
         device = getattr(self.sys, role)
+        if role == 'star_camera' and self._is_shared:
+            return 'failed' if role in self.failed else 'shared'
         if device is not None:
             return 'connected' if device.is_init else 'failed'
         return 'failed' if role in self.failed else 'off'
@@ -1615,8 +1620,9 @@ class SetupWindow(tk.Toplevel):
         for role, row in self.rows.items():
             state = self.get_state(role)
             is_connected = state == 'connected'
-            row.state.configure(text={'connected': 'Connected', 'failed': 'Connection failed', 'off': 'Not connected'}[state],
-                                foreground={'connected': '#6fcf73', 'failed': '#ff9a8f', 'off': 'gray70'}[state])
+            text, colour = {'connected': ('Connected', '#6fcf73'), 'failed': ('Connection failed', '#ff9a8f'),
+                            'shared': ('Uses coarse camera', 'gray70'), 'off': ('Not connected', 'gray70')}[state]
+            row.state.configure(text=text, foreground=colour)
             row.connect['text'] = 'Disconnect' if is_connected else 'Connect'
             row.settings.state(['!disabled' if is_connected else 'disabled'])
             for widget in (row.model, row.identity):  # They say what is connected
@@ -1660,27 +1666,10 @@ class SetupWindow(tk.Toplevel):
             ErrorPopup(self, err, self.logger)
         self.fill()
 
-    def _link_callback(self):
-        """PRIVATE: Use the coarse camera as the star camera too, or no longer."""
-        is_linked = self.linked_variable.get()
-        try:
-            self._check_idle()
-            if is_linked and self.sys.coarse_camera is not None:
-                if self.sys.star_camera is not self.sys.coarse_camera:
-                    self.sys.add_star_camera_from_coarse()
-            elif not is_linked and self.sys.star_camera is not None \
-                    and self.sys.star_camera is self.sys.coarse_camera:
-                self._unlink()
-        except Exception as err:
-            ErrorPopup(self, err, self.logger)
-        self.fill()
-
-    def _unlink(self):
+    def _unshare(self):
         """PRIVATE: Remove the star camera but keep the coarse camera, which is the same one. Removing a camera
         disconnects it, so it is connected again, with its settings."""
-        profile = get_profile(self.sys)
-        del profile['devices']['star_camera']
-        wanted = profile['devices']['coarse_camera']
+        wanted = get_profile(self.sys)['devices']['coarse_camera']
         self.sys.clear_star_camera()
         coarse = self.sys.coarse_camera
         coarse.initialize()
@@ -1694,24 +1683,29 @@ class SetupWindow(tk.Toplevel):
 
     def connect_callback(self, role):
         self.logger.debug('Setup connect clicked for ' + role)
-        if role == 'star_camera' and self.linked_variable.get() and self.sys.coarse_camera is None:
-            role = 'coarse_camera'  # Is the same one
         problems = []
         try:
             self._check_idle()
             row, old = self.rows[role], getattr(self.sys, role)
             model, identity = row.model.get().strip(), row.identity.get().strip()
             assert model and identity, 'Fill in the type and which one it is'
+            if role == 'star_camera' and self._is_shared:
+                coarse = self.sys.coarse_camera
+                assert (model, identity) != (coarse.model, str(coarse.identity)), \
+                    'This is the coarse camera. It is used for the stars already'
             self._busy('Connecting...')
             self.failed.add(role)  # Until it is connected
+            if role == 'star_camera' and self._is_shared:
+                self._unshare()
+                old = None
             if old is not None and old.model == model and str(old.identity) == identity:
                 if not old.is_init: old.initialize()
             else:
-                is_linked = role == 'coarse_camera' and self.linked_variable.get()
+                if role == 'coarse_camera' and self._is_shared:
+                    self.sys.clear_star_camera()  # Is the old one
                 device = getattr(self.sys, 'add_' + role)(model=model, identity=identity,
                                                           name=DEVICES[role].replace(' c', 'C'))
                 self.failed.discard(role)
-                if is_linked: self.sys.add_star_camera_from_coarse()
                 if self._is_loaded(role, model, identity):  # It had settings before
                     problems = apply_settings(device, self.loaded['devices'][role]['settings'])
             self.failed.discard(role)
@@ -1733,18 +1727,13 @@ class SetupWindow(tk.Toplevel):
         self.logger.debug('Setup disconnect clicked for ' + role)
         try:
             self._check_idle()
-            is_linked = self.sys.star_camera is not None and self.sys.star_camera is self.sys.coarse_camera
-            if role == 'star_camera' and is_linked:
-                self._unlink()
-                self.linked_variable.set(False)
-                for entry in (self.rows[role].model, self.rows[role].identity):  # Are those of the coarse camera
-                    self._set_entry(entry, '')
-            else:
-                devices = get_profile(self.sys)['devices']
-                self.loaded = {**self.loaded, 'devices': {**self.loaded['devices'], role: devices[role]}}
-                if role == 'coarse_camera' and is_linked: self.sys.clear_star_camera()
-                getattr(self.sys, 'clear_' + role)()
-            self._show_message('{} disconnected.'.format(DEVICES[role]))
+            devices = get_profile(self.sys)['devices']
+            self.loaded = {**self.loaded, 'devices': {**self.loaded['devices'], role: devices[role]}}
+            if role == 'coarse_camera' and self._is_shared: self.sys.clear_star_camera()
+            getattr(self.sys, 'clear_' + role)()
+            is_replaced = role == 'star_camera' and self.sys.coarse_camera is not None
+            self._show_message('{} disconnected.{}'.format(
+                DEVICES[role], ' The coarse camera is used for the stars.' if is_replaced else ''))
         except Exception as err:
             ErrorPopup(self, err, self.logger)
         self.fill()
@@ -1772,10 +1761,9 @@ class SetupWindow(tk.Toplevel):
         for role, row in self.rows.items():  # Also those that did not connect, to try again
             wanted = profile['devices'].get(role, {'model': '', 'identity': ''})
             if wanted == 'coarse_camera':
-                wanted = profile['devices'].get('coarse_camera', {'model': '', 'identity': ''})
+                wanted = {'model': '', 'identity': ''}
             self._set_entry(row.model, wanted['model'])
             self._set_entry(row.identity, wanted['identity'])
-        self.linked_variable.set(profile['devices'].get('star_camera') == 'coarse_camera')
         self.failed = {role for role in profile['devices'] if getattr(self.sys, role) is None}
         self.fill()
         self.select(None)
@@ -1792,14 +1780,15 @@ class SetupWindow(tk.Toplevel):
         profile, loaded = get_profile(self.sys), self.loaded['devices']
         for role, row in self.rows.items():
             model, identity = row.model.get().strip(), row.identity.get().strip()
-            if role in profile['devices'] or not model or not identity:
+            is_replaced = role == 'star_camera' and self._is_shared  # By the coarse camera, while it is not connected
+            if not model or not identity or role in profile['devices'] and not is_replaced:
                 continue
-            if role == 'star_camera' and self.linked_variable.get():
-                profile['devices'][role] = 'coarse_camera'
-            elif self._is_loaded(role, model, identity):
+            if self._is_loaded(role, model, identity):
                 profile['devices'][role] = loaded[role]
             else:
                 profile['devices'][role] = {'model': model, 'identity': identity, 'name': role, 'settings': {}}
+        if 'coarse_camera' in profile['devices']:
+            profile['devices'].setdefault('star_camera', 'coarse_camera')
         return profile
 
     def save_callback(self):
@@ -1834,7 +1823,7 @@ class SetupWindow(tk.Toplevel):
     def select(self, role):
         """Show the settings of a device, or none."""
         device = getattr(self.sys, role) if role is not None else None
-        if device is None or not device.is_init:
+        if device is None or not device.is_init or role == 'star_camera' and self._is_shared:
             self._clear_settings()
             ttk.Label(self.properties_frame, text='Click Settings next to a device to see and change its settings.',
                       style='small.TLabel').pack(anchor=tk.W, pady=(10,0))
