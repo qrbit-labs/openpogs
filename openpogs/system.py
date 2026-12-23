@@ -43,6 +43,7 @@ from tifffile import imwrite as tiff_write
 
 # Internal imports:
 from tetra3 import Tetra3
+from .calibration import Calibration
 from .hardware import Camera, Mount, Receiver
 from .tracking import TrackingThread, ControlLoopThread
 
@@ -234,6 +235,7 @@ class System:
         # Variable to stop system thread
         self._stop_loop = True
         self._thread = None
+        self._calibration = None
         import atexit
         import weakref
         atexit.register(weakref.ref(self.__del__))
@@ -309,6 +311,9 @@ class System:
     def deinitialize(self):
         """Deinitialise camera, mount, and receiver if they are initialised."""
         self._logger.debug('Deinitialise called')
+        if self.is_calibrating:  # It stops the mount
+            self._calibration.stop()
+            self._thread.join()
         if self.star_camera is not None:
             self._logger.debug('Has star cam')
             if self.star_camera.is_init:
@@ -380,8 +385,13 @@ class System:
 
     @property
     def is_aligning(self):
-        """bool: Returns True while the auto star alignment or the alignment test runs."""
+        """bool: Returns True while the auto star alignment, the alignment test or the calibration of the cameras runs."""
         return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def is_calibrating(self):
+        """bool: Returns True while calibrate_cameras() is measuring."""
+        return self._calibration is not None and self._calibration.is_running
 
     @property
     def is_busy(self):
@@ -873,6 +883,22 @@ class System:
         self._stop_loop = False
         self._thread.start()
 
+    def calibrate_cameras(self):
+        """Measure the rotation and plate scale of the cameras, and where the target has to be in the coarse camera to be
+        seen in the fine camera, with small moves around a star. The star must be the target and be in view.
+
+        Returns immediately. System.stop() stops it.
+
+        Returns:
+            openpogs.calibration.Calibration: Has the results when it is finished, see its wait(). They are only used
+            after its apply() is called.
+        """
+        calibration = Calibration(self)  # Checks that it can start
+        self._logger.info('Calibrating the cameras')
+        self._calibration, self._thread = calibration, calibration.thread
+        self._thread.start()
+        return calibration
+
     def get_alt_az_of_target(self, times=None, time_step=.1):
         """Get the corrected altitude and azimuth angles and rates of the target from the current
         alignment.
@@ -985,6 +1011,8 @@ class System:
             self._logger.warning('Failed to stop control loop thread.', exc_info=True)
         if self._thread is not None and self._thread.is_alive:
             self._stop_loop = True
+            if self._calibration is not None:
+                self._calibration.stop()
             try:
                 self._thread.join()
             except BaseException:

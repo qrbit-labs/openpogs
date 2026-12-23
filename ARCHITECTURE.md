@@ -15,6 +15,8 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 | `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
 | `openpogs/error_graph.py` | The GUI's graph of the tracking error |
 | `openpogs/profiles.py` | Saving a setup under a name and loading it (`Profiles`, `get_profile`, `apply_profile`) |
+| `openpogs/calibration.py` | `Calibration`: measures the rotation and plate scale of the cameras, see [Calibrating the cameras](#calibrating-the-cameras) |
+| `openpogs/calibration_window.py` | The GUI's window for that |
 | `openpogs/status.py` | `get_status`: what the system is doing and what to do next, in plain words. The GUI shows it |
 | `openpogs/kstars.py` | `KStarsServer`: takes satellites to track from KStars, see [KStars](#kstars) |
 | `openpogs/kstars_frame.py` | The GUI's bar with *Open KStars* |
@@ -279,6 +281,24 @@ without hardware* walks through the whole setup.
     export INDI_SATTRACK_SIM=$PWD/build/indi_sattrack_simulator
     python -m unittest tests.test_indi.TestSatTrackSimulator     # in openpogs
     python tests/regression/closed_loop_sim.py --mount indi-server [--acceleration 2 --rate-delay 50]
+
+
+## Calibrating the cameras
+
+`System.calibrate_cameras()` (`openpogs/calibration.py`) measures `Camera.rotation`, `Camera.plate_scale`, whether the
+image is mirrored, and `goal_x_y` of the coarse camera for a target that is at the goal of the fine camera.
+
+- The target is a star. The mount follows it by rate and stops at five places in an L shape around it. At each, the
+  difference between where the star is and where the mount points is compared with where the spot is in the images; a
+  least-squares fit of the two gives a 2×2 matrix and an offset for each camera. An alignment error is part of the offset.
+- Each axis only moves in the direction in which the star moves, so the gears stay on one side. The way to the first place
+  takes up the backlash, up to half the span.
+- The first moves span 130″, whatever plate scale is set, as that may be wrong. If the star moved less than 60 pixels in a
+  camera, it is measured again with larger moves.
+- The angles are those of the mount's axes, so an equatorial mount works the same way.
+- Nothing is changed before `Calibration.apply()`. A camera is refused if the star is lost or near the edge, or if it
+  didn't move as the mount did. The brightest spot is taken to be the target; that isn't checked.
+- Profiles save the rotation and plate scale but not the goal, like all goals.
 
 
 ## GUI

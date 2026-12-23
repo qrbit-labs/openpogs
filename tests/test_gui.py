@@ -465,6 +465,51 @@ class TestSetup(WindowTestCase):
         self.setup._set_entry(row.identity, identity)
         self.setup.connect_callback(role)
 
+    def test_calibrate_cameras(self):
+        for role in ('coarse', 'fine'):
+            self.connect(role + '_camera', role)
+        coarse, fine = self.system.coarse_camera, self.system.fine_camera
+        self.setup.select('coarse_camera')
+        self.setup.calibrate_callback()
+        window = self.setup.calibration_window
+        window.toggle_callback()
+        self.assertIn('Set the star', window.message_label['text'])
+        self.assertTrue(window.use_button.instate(['disabled']))
+
+        def get_texts():
+            return [label['text'] for label in window.table.winfo_children()]
+        result = mock.Mock(rotation=9.44, plate_scale=4.81, is_mirrored=True)
+        calibration = mock.Mock(is_running=True, progress='Measuring', error=None, coarse_goal=(28.2, 130.4),
+                                cameras={'coarse_camera': result}, problems={'fine_camera': 'no star in the image'})
+        with mock.patch.object(self.system, 'calibrate_cameras', return_value=calibration):
+            window.toggle_callback()
+        self.assertEqual((window.start_button['text'], window.message_label['text']), ('Stop', 'Measuring...'))
+        window.toggle_callback()
+        calibration.stop.assert_called_once_with()
+        calibration.is_running = False
+        window.update_progress()
+        self.assertEqual(window.start_button['text'], 'Start')
+        for text in ('9.4', '4.810', 'Mirrored, will be flipped', '28, 130', '0, 0'):
+            self.assertIn(text, get_texts())
+        self.assertIn('Fine camera not calibrated: no star in the image.', window.message_label['text'])
+        self.assertEqual((coarse.rotation, fine.rotation), (0, 0))
+
+        calibration.apply.side_effect = AssertionError('Calibrate again')
+        window.use_callback()
+        self.assertEqual(window.message_label['text'], 'Calibrate again')
+        calibration.apply.side_effect = lambda: setattr(coarse, 'rotation', 9.44)
+        window.use_callback()
+        self.assertIn('used now', window.message_label['text'])
+        self.assertEqual(get_texts(), [])
+        self.assertEqual(self.setup.settings_form.fields['rotation']._get_shown(), ['9.44'])  # Else Set would undo it
+
+        calibration.error = AssertionError('The star was lost')
+        window.calibration = calibration
+        window.update_progress()
+        self.assertEqual(window.message_label['text'], 'The star was lost')
+        self.assertTrue(window.use_button.instate(['disabled']))
+        self.errors.assert_not_called()
+
     def test_location_keeps_alignment_right(self):
         self.setup._set_entry(self.setup.location_entries[0], '10')
         self.setup.location_callback()

@@ -134,6 +134,8 @@ def get_status(system, kstars=None, is_moving=False, mount_error=None):
     target, loop = system.target, system.control_loop_thread
     if loop.is_running:
         return _tracking_status(system, target_name(target))
+    if system.is_calibrating:
+        return Status('Calibrating the cameras. The telescope makes small moves', 'busy', False)
     if system.is_aligning:
         return Status('Aligning on the stars. The telescope moves across the sky', 'busy', False)
     if mount_error is not None:

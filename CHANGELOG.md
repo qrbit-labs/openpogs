@@ -52,6 +52,10 @@ link to the pull request.
   INDI server and of Alpaca servers on the network, serial ports, and simulated devices. If only one is left, it is
   filled in. A name can still be typed. `find_devices()` of a driver does the same in a script, e.g.
   `Mount.get_driver('indi').find_devices()`. ([#31])
+- **Calibrate the cameras** in *Setup and profiles*: with a star in view, OpenPOGS makes small moves and measures the
+  rotation and plate scale of each camera, whether its image is mirrored, and where the target has to be in the coarse
+  camera to be seen in the fine camera. The values are shown next to the old ones and only used after a click.
+  `System.calibrate_cameras()` does the same in a script. Not tested with a real telescope yet. ([#34])
 - **The error and the time left in large numbers** above *Start Tracking*, always in view. The error is green while a
   camera confirms it. ([#32])
 - **Graph of the tracking error** over the last minute, in altitude and azimuth. Point at it to read the values.
@@ -243,3 +247,4 @@ Check your scripts for these differences:
 [#30]: https://github.com/qrbit-labs/openpogs/pull/30
 [#31]: https://github.com/qrbit-labs/openpogs/pull/31
 [#32]: https://github.com/qrbit-labs/openpogs/pull/32
+[#34]: https://github.com/qrbit-labs/openpogs/pull/34

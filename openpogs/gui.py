@@ -38,6 +38,7 @@ from types import SimpleNamespace
 import logging
 
 # Internal imports:
+from .calibration_window import CalibrationWindow
 from .error_graph import ErrorGraphFrame, get_text_scale
 from .hardware import Camera, Mount
 from .kstars_frame import KStarsFrame, format_location
@@ -1369,6 +1370,7 @@ class SetupWindow(tk.Toplevel):
         self.loaded = {'devices': {}}  # The profile that was loaded last, with the devices disconnected since
         self.failed = set()  # Devices that could not be connected
         self.settings_form = None  # The settings that are shown
+        self.calibration_window = None
         self._search = None  # The latest search for devices
         self._update_after = 1000
         self._update_stop = True
@@ -1441,6 +1443,8 @@ class SetupWindow(tk.Toplevel):
                 widget.bind('<FocusIn>', self._show_hint)
         ttk.Checkbutton(frame, text='The star camera is the coarse camera', variable=self.linked_variable,
                         command=self._link_callback).grid(row=6, column=1, columnspan=2, sticky=tk.W)
+        ttk.Button(frame, text='Calibrate cameras', command=self.calibrate_callback) \
+            .grid(row=6, column=4, columnspan=2, sticky=tk.W+tk.E, pady=(1,0))
         self.hint_label = ttk.Label(frame, foreground='gray75', anchor=tk.W)
         self.hint_label.grid(row=7, column=1, columnspan=5, sticky=tk.W+tk.E)
 
@@ -1611,7 +1615,8 @@ class SetupWindow(tk.Toplevel):
     def update(self):
         """Update what can change by itself: the alignment and the state of the devices."""
         alignment = self.sys.alignment
-        self.alignment_label['text'] = 'Aligning...' if self.sys.is_aligning else self.ALIGNMENTS[alignment.method]
+        self.alignment_label['text'] = 'Aligning...' if self.sys.is_aligning and not self.sys.is_calibrating \
+            else self.ALIGNMENTS[alignment.method]
         for role, row in self.rows.items():
             state = self.get_state(role)
             is_connected = state == 'connected'
@@ -1659,6 +1664,18 @@ class SetupWindow(tk.Toplevel):
         except Exception as err:
             ErrorPopup(self, err, self.logger)
         self.fill()
+
+    def calibrate_callback(self):
+        if self.calibration_window is None:
+            self.calibration_window = CalibrationWindow(self, self.sys, self.logger, on_apply=self._reload_settings)
+        self.calibration_window.open()
+
+    def _reload_settings(self):
+        """PRIVATE: The settings of the cameras were changed elsewhere."""
+        role = next((role for role in DEVICES if self.settings_form is not None
+                     and getattr(self.sys, role) is self.settings_form.item), None)
+        if role is not None:
+            self.select(role)
 
     def _link_callback(self):
         """PRIVATE: Use the coarse camera as the star camera too, or no longer."""
