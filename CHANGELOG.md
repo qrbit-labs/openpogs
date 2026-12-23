@@ -38,6 +38,9 @@ link to the pull request.
   mount's position back; KStars' *Abort* stops OpenPOGS. Tracking is started in OpenPOGS, or by KStars with
   `auto_start`. Off until *Open KStars* is clicked or a script is run with `--kstars`. Tested with KStars 3.8.6 and
   simulated mounts. ([#30])
+- **Stars from KStars**: right-click a star and pick *Goto* to make it OpenPOGS' target. KStars only sends the position, so
+  OpenPOGS follows a fixed position in the sky; use *Track satellite* for satellites. Positions near the Sun or below the
+  horizon are refused. Tested with KStars 3.8.6 and a simulated mount. ([#30])
 - **Open KStars**: one click in the GUI opens KStars and connects it (on Linux). OpenPOGS takes the location from KStars
   if it has none, asks which one to use if they differ, and warns if KStars' clock is wrong. ([#30])
 
