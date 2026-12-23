@@ -537,6 +537,36 @@ class TestSetup(WindowTestCase):
             self.assertEqual([name for name, field in form.fields.items() if field.grid_info()['row'] > row][0], first)
             self.assertLess(form.fields['max_rate' if role == 'mount' else 'exposure_time'].grid_info()['row'], row)
 
+    def test_equatorial_mount(self):
+        class EquatorialMount:  # As IndiMount
+            available_properties = ('home_alt_az', 'max_rate', 'alt_limit', 'azi_limit', 'equatorial')
+            home_alt_az, max_rate, alt_limit, azi_limit = (0, 0), (4, 4), (-5, 95), (None, None)
+            _equatorial = False
+            @property
+            def equatorial(self):
+                return self._equatorial
+            @equatorial.setter
+            def equatorial(self, value):
+                self._equatorial, self.alt_limit = value, (-90, 90)
+
+        mount, errors = EquatorialMount(), []
+        form = settings_form.SettingsForm(self.window.root, mount, errors.append)
+        def shown():
+            return [form.labels['alt_limit']['text'], form.labels['azi_limit']['text']] \
+                + [label['text'] for label in form.fields['max_rate'].part_labels]
+        horizontal = ['Altitude limits (\u00b0)', 'Azimuth limits (\u00b0)', 'altitude', 'azimuth']
+        self.assertEqual(shown(), horizontal)
+        form.fields['equatorial'].set(True)
+        self.assertEqual(shown(), ['Declination limits (\u00b0 north)', 'Hour angle limits (\u00b0 west)', 'declination',
+                                   'hour angle'])
+        form.fields['alt_limit'].set('-20', '70')  # Together with the checkbox
+        form.fields['azi_limit'].set('x', '75')
+        self.assertFalse(form.apply())
+        self.assertIn('Hour angle limits', str(errors[0]))
+        self.assertEqual((mount.equatorial, mount.alt_limit), (True, (-20, 70)))
+        form.fields['equatorial'].set(False)
+        self.assertEqual(shown(), horizontal)
+
     def test_all_settings_have_a_name(self):
         def drivers(base):
             return [base] + [driver for child in base.__subclasses__() for driver in drivers(child)]

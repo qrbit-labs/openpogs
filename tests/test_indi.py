@@ -22,6 +22,7 @@ import numpy as np
 import openpogs
 from openpogs.hardware import indi
 from openpogs.hardware.indi import IndiCamera, IndiMount, parse_identity, equatorial_to_horizontal, hour_angle
+from openpogs.profiles import apply_settings
 from openpogs.sim.sky import skyfield_time
 from openpogs.hardware.indi_client import IndiClient, IndiError, parse_number
 from .fake_indi import FakeIndiServer, FakeCamera, FakeMount, FakeDevice, Prop
@@ -554,6 +555,22 @@ class TestIndiMount(unittest.TestCase):
             self._advance_and_compare(mount)
         self.assertEqual(mount.reversals, 0)
         self.assertNotIn(('TELESCOPE_TRACK_STATE', {'TRACK_OFF': 'On'}), self.fake.received)
+
+    def test_equatorial_limits(self):
+        mount = self.make(position='hadec')
+        mount.alt_limit, mount.azi_limit = (0, 80), (-60, 60)
+        mount.equatorial = True
+        self.assertEqual((mount.alt_limit, mount.azi_limit), ((-90, 90), (-60, 60)))
+        mount.alt_limit = (-20, 70)
+        mount.equatorial = True  # Is it already
+        self.assertEqual(mount.alt_limit, (-20, 70))
+        mount.equatorial = False
+        self.assertEqual(mount.alt_limit, (0, 80))
+        # From a profile, where alt_limit is first
+        self.assertEqual(apply_settings(mount, {'alt_limit': [-30, 60], 'azi_limit': [-70, 70], 'equatorial': True}), [])
+        self.assertEqual((mount.alt_limit, mount.azi_limit), ((-30, 60), (-70, 70)))
+        mount.equatorial = False
+        self.assertEqual(mount.alt_limit, (0, 80))
 
     def test_equatorial_position_while_following_a_star(self):
         """INDI sends no new RA/Dec while they don't change. The hour angle must keep up with the sky, also after more

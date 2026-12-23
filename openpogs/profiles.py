@@ -108,7 +108,7 @@ def apply_settings(item, settings):
     """list of str: Set those that differ, and return what went wrong."""
     for _ in range(2):  # Setting one can change another, e.g. binning and size_readout
         problems = []
-        for name, value in settings.items():
+        for name, value in sorted(settings.items(), key=lambda setting: setting[0] != 'equatorial'):  # Changes alt_limit
             if name not in item.available_properties:
                 problems.append('there is no setting ' + name)
                 continue

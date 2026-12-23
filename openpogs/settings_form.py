@@ -121,6 +121,10 @@ SETTING_PARTS = {
     'boresight_offset': _ALT_AZ, 'alt_limit': _LOW_HIGH, 'azi_limit': _LOW_HIGH, 'measurement_range': _LOW_HIGH,
     'size_readout': _WIDTH_HEIGHT, 'crop': _WIDTH_HEIGHT + ('right', 'down')}
 
+# The same for an equatorial mount, where the axes are others
+EQUATORIAL_NAMES = {'alt_limit': 'Declination limits (\u00b0 north)', 'azi_limit': 'Hour angle limits (\u00b0 west)'}
+EQUATORIAL_PARTS = {'altitude': 'declination', 'azimuth': 'hour angle'}
+
 # The values a setting can have, and what they are called
 SETTING_CHOICES = {
     'sigma_mode': {'global_median_abs': 'Median, whole image', 'local_median_abs': 'Median, around each pixel',
@@ -152,7 +156,7 @@ def _to_text(value):
     return '{:.10g}'.format(value) if isinstance(value, float) else str(value)
 
 
-def _to_number(text, name):
+def _to_number(text, title):
     """PRIVATE: int, float or None: The number that was typed, or None if empty."""
     text = text.strip()
     if not text:
@@ -162,7 +166,7 @@ def _to_number(text, name):
     except (ValueError, SyntaxError):
         value = None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError('{}: {!r} is not a number'.format(setting_name(name), text))
+        raise ValueError('{}: {!r} is not a number'.format(title, text))
     return value
 
 
@@ -177,6 +181,8 @@ class SettingField(ttk.Frame):
     def __init__(self, master, name, value):
         super().__init__(master)
         self.name = name
+        self.title = setting_name(name)
+        self.part_labels = []
         self.choices = SETTING_CHOICES.get(name)
         self.parts = SETTING_PARTS.get(name)
         if self.parts is None and isinstance(value, (tuple, list)):
@@ -194,8 +200,9 @@ class SettingField(ttk.Frame):
             for i, part in enumerate(self.parts):
                 self._add(tk.StringVar(self, _to_text(values[i] if i < len(values) else None)))
                 row, column = i // 2, 2 * (i % 2)
-                ttk.Label(self, text=part, style='small.TLabel', width=8 if part else 0, anchor=tk.E).grid(row=row, column=column, sticky=tk.E,
-                                                                    padx=(10 if column else 0, 4))
+                label = ttk.Label(self, text=part, style='small.TLabel', width=8 if part else 0, anchor=tk.E)
+                label.grid(row=row, column=column, sticky=tk.E, padx=(10 if column else 0, 4))
+                self.part_labels.append(label)
                 ttk.Entry(self, textvariable=self.variables[-1], width=7, justify=tk.CENTER) \
                     .grid(row=row, column=column+1, pady=1)
         elif isinstance(value, str):
@@ -212,6 +219,13 @@ class SettingField(ttk.Frame):
 
     def _get_shown(self):
         return [variable.get() for variable in self.variables]
+
+    def set_equatorial(self, is_equatorial):
+        """Name the axes as those of an equatorial mount, or as altitude and azimuth."""
+        self.title = EQUATORIAL_NAMES.get(self.name, self.title) if is_equatorial else setting_name(self.name)
+        for label, part in zip(self.part_labels, self.parts or ()):
+            text = EQUATORIAL_PARTS.get(part, part) if is_equatorial else part
+            label.configure(text=text, width=max(8, len(text)) if text else 0)
 
     def set(self, *values):
         """Fill in, as if typed."""
@@ -235,7 +249,7 @@ class SettingField(ttk.Frame):
             return {text: value for value, text in self.choices.items()}.get(shown[0], shown[0])
         if self.is_text:
             return shown[0]
-        numbers = tuple(_to_number(text, self.name) for text in shown)
+        numbers = tuple(_to_number(text, self.title) for text in shown)
         if self.parts is None:
             return numbers[0]
         if self.name == 'crop':  # None, (width, height) or with (right, down) as well
@@ -243,7 +257,7 @@ class SettingField(ttk.Frame):
                 return None
             numbers = numbers[:2] if numbers[2:] == (None, None) else numbers[:2] + tuple(x or 0 for x in numbers[2:])
             if None in numbers:
-                raise ValueError(setting_name(self.name) + ': needs both width and height')
+                raise ValueError(self.title + ': needs both width and height')
         return numbers
 
 
@@ -262,6 +276,7 @@ class SettingsForm(ttk.Frame):
         self.logger = logging.getLogger('openpogs.gui.settings')
         self.item, self.on_error = item, on_error
         self.fields = {}
+        self.labels = {}
         self.columnconfigure((1, 3), weight=1)
         names = [name for name in item.available_properties if name not in skip]
         def match(name, group):  # Length of the beginning
@@ -282,12 +297,23 @@ class SettingsForm(ttk.Frame):
                     self.logger.debug('Could not read ' + name, exc_info=True)
                     continue
                 column = 2 * (i % 2)
-                ttk.Label(self, text=setting_name(name)).grid(row=row + i//2, column=column, sticky=tk.W,
-                                                              padx=(20 if column else 0, 8))
+                self.labels[name] = ttk.Label(self, text=setting_name(name))
+                self.labels[name].grid(row=row + i//2, column=column, sticky=tk.W, padx=(20 if column else 0, 8))
                 self.fields[name] = SettingField(self, name, value)
                 self.fields[name].grid(row=row + i//2, column=column+1, sticky=tk.W, pady=1)
                 i += 1
             row += (i + 1) // 2
+        if 'equatorial' in self.fields:
+            self.fields['equatorial'].variables[0].trace_add('write', self._name_axes)
+            self._name_axes()
+
+    def _name_axes(self, *_):
+        """PRIVATE: Call the axes what they are with what is filled in. Makes the event <<Renamed>>, as the form can get
+        wider."""
+        for name, field in self.fields.items():
+            field.set_equatorial(self.fields['equatorial'].get())
+            self.labels[name]['text'] = field.title
+        self.event_generate('<<Renamed>>')
 
     def _read(self, name):
         """PRIVATE: The value as it has to be set."""
@@ -299,7 +325,7 @@ class SettingsForm(ttk.Frame):
     def apply(self):
         """bool: Set the settings that were changed. False if one can't be: what was typed is kept, to correct it."""
         is_ok = True
-        for name, field in self.fields.items():
+        for name, field in sorted(self.fields.items(), key=lambda item: item[0] != 'equatorial'):  # Changes alt_limit
             if not field.is_changed():
                 continue
             try:
@@ -308,7 +334,7 @@ class SettingsForm(ttk.Frame):
                     setattr(self.item, name, value)
                 except (TypeError, AssertionError) as err:
                     if value is None or isinstance(value, tuple) and None in value:
-                        raise ValueError(setting_name(name) + ': can\'t be empty') from err
+                        raise ValueError(field.title + ': can\'t be empty') from err
                     raise
                 self.logger.debug('Set {} to {}'.format(name, value))
                 field.set_done()

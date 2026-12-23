@@ -76,6 +76,9 @@ link to the pull request.
   for each number, checkboxes, and lists for fixed choices. An empty field is `None`. The plate scale is shown without
   binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. Numbers are
   centred in their fields. ([#32])
+- For an equatorial mount over INDI, the settings say *Declination limits* and *Hour angle limits*. Switching
+  `IndiMount.equatorial` off restores the altitude limits, and setting it again no longer resets the declination limits.
+  ([#31])
 - The Setup window can be resized, and stays the same size when the settings of a device are shown. ([#32])
 - The settings that only a simulated mount or camera has are in a *Simulation* section. ([#32])
 - Setup has one button for each device, *Connect* or *Disconnect*, and says "Connected", "Not connected" or "Connection

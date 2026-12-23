@@ -1840,12 +1840,16 @@ class SetupWindow(tk.Toplevel):
                       style='small.TLabel').pack(anchor=tk.W, pady=(10,0))
             return
         self._show_settings(device, DEVICES[role].lower(), lambda: self.set_properties(role))
-        needed = self._get_needed_size()[0]
-        if self.winfo_viewable() and needed > self.winfo_width():  # The user made it narrower
-            self.geometry('{}x{}'.format(needed, self.winfo_height()))
+        self._fit_width()
         self.scroll_frame.fit()
         if self.scroll_frame.is_scrolling:
             self.scroll_frame.canvas.yview_moveto(self.properties_frame.winfo_y() / self.body.winfo_reqheight())
+
+    def _fit_width(self, event=None):
+        """PRIVATE: Make the window wider if the settings don't fit, e.g. as the user made it narrower."""
+        needed = self._get_needed_size()[0]
+        if self.winfo_viewable() and needed > self.winfo_width():
+            self.geometry('{}x{}'.format(needed, self.winfo_height()))
 
     def _clear_settings(self):
         for child in self.properties_frame.winfo_children():
@@ -1859,6 +1863,7 @@ class SetupWindow(tk.Toplevel):
             .pack(anchor=tk.W, pady=(10,5))
         self.settings_form = SettingsForm(self.properties_frame, device,
                                           on_error=lambda err: ErrorPopup(self, err, self.logger))
+        self.settings_form.bind('<<Renamed>>', self._fit_width)
         self.settings_form.pack(fill=tk.X)
         ttk.Label(self.properties_frame, text='An empty field means no limit, or not used.', style='small.TLabel') \
             .pack(anchor=tk.W, pady=(5,0))

@@ -580,6 +580,7 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
         self._position_source = None
         self._rate_history = [(0.0, 0.0, 0.0)]  # (time, alt rate, az rate) of recent rate commands, deg/s
         self._equatorial = False
+        self._altitude_limit = None  # alt_limit from before equatorial was set
         self._lock = Lock()
         self.reversals = 0  # Number of times tracking was switched off and on to reverse a rate
         super().__init__(*args, **kwargs)
@@ -648,8 +649,9 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     @property
     def equatorial(self):
         """bool: Get or set if the axes are hour angle ("azimuth") and declination ("altitude"), for a driver of an
-        equatorial mount that takes hour angle and declination rates. Default False. Setting it to True also sets
-        alt_limit to (-90, 90), as declinations are often negative."""
+        equatorial mount that takes hour angle and declination rates. Default False. The limits are then of these
+        axes too. Changing it to True sets alt_limit to (-90, 90), as declinations are often negative, and changing it
+        back restores the altitude limits. azi_limit stays the same, so set the hour angles that are safe."""
         return self._equatorial
     @equatorial.setter
     def equatorial(self, equatorial):
@@ -658,7 +660,11 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
             assert self.is_init, 'Must be initialised'
             for name in ('EQUATORIAL_EOD_COORD', 'GEOGRAPHIC_COORD'):
                 self._indi_wait(name)
-            self.alt_limit = (-90, 90)
+            if not self._equatorial:
+                self._altitude_limit = self.alt_limit
+                self.alt_limit = (-90, 90)
+        elif self._equatorial:
+            self.alt_limit = self._altitude_limit
         self._equatorial = equatorial
         self._log_debug('Set equatorial to: ' + str(equatorial))
 
