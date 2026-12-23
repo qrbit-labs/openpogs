@@ -11,12 +11,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
 from astropy.time import Time
 
 import openpogs
-from openpogs import gui
+from openpogs import error_graph, gui, settings_form
+from openpogs.error_graph import get_lines, get_scale
 from openpogs.sim.clock import clock
-from openpogs.status import StatusWatcher, format_duration, get_status, highest_altitude
+from openpogs.gui import format_azimuth
+from openpogs.status import Status, StatusWatcher, format_duration, get_status, highest_altitude
 
 logging.disable(logging.WARNING)  # Keep test output readable
 
@@ -204,7 +207,7 @@ class TestFailedTracking(SystemTestCase):
             self.system.stop()
 
 
-class TestWindow(SystemTestCase):
+class WindowTestCase(SystemTestCase):
     def setUp(self):
         super().setUp()
         try:
@@ -214,24 +217,109 @@ class TestWindow(SystemTestCase):
 
     def open(self, kstars=None):
         with mock.patch.object(tk.Tk, 'mainloop'):
-            window = openpogs.GUI(self.system, 50, debug_folder=self.folder, kstars=kstars)
+            window = openpogs.GUI(self.system, 50, debug_folder=self.folder, kstars=kstars,
+                                  profile_folder=self.folder / 'profiles')
         self.addCleanup(window.__del__)
         window.root.update()
         return window
 
+
+class TestWindow(WindowTestCase):
     def test_start_button_follows_status(self):
         window = self.open()
         button, message = window.tracking_control_frame.start_button, window.message_frame.message_label
         self.assertTrue(button.instate(['disabled']))
         self.assertIn('No mount', message['text'])
-        self.assertEqual(window.hardware_frame.mount_button['text'], 'Mount\n(None)')
+        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\nOffline')
         self.make_ready()
         self.set_target(250, 400)
         self.assertTrue(wait_until(lambda: window.root.update() or (button.instate(['!disabled'])
                                                                     and 'ISS arrives in' in message['text'])))
-        self.assertEqual(window.hardware_frame.mount_button['text'], 'Mount\n(Ready)')
-        self.assertIn('Arrives in', window.target_frame.status_label['text'])
+        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\nConnected')
+        self.assertEqual(window.readout_frame.names[1]['text'], 'Arrives in')
         self.assertIn('Highest', window.target_frame.status_label['text'])
+
+    def test_stop_button_is_red_only_if_something_moves(self):
+        window = self.open()
+        frame = window.tracking_control_frame
+        loop = type(self.system.control_loop_thread)
+
+        def shown(level, is_running=False, text=''):
+            status = Status(text, level, False)
+            with mock.patch.object(window.watcher, 'get_status', return_value=status), \
+                    mock.patch.object(loop, 'is_running', is_running):
+                frame._show()
+            self.assertTrue(frame.stop_button.instate(['!disabled']))
+            return frame.stop_button['text'], str(frame.stop_button['style'])
+        idle, stop = 'idle.TButton', 'stop.TButton'
+        self.assertEqual(shown('todo'), ('Stop', idle))
+        self.assertEqual(shown('ready'), ('Stop', idle))
+        self.assertEqual(shown('busy'), ('Stop', stop))  # Moving to a position, or aligning
+        self.assertEqual(shown('locked', is_running=True), ('Stop Tracking', stop))
+        with mock.patch.object(loop, 'error', AssertionError('No camera')):
+            self.assertEqual(shown('error', text=get_status(self.system).text), ('Stop', idle))
+        self.assertEqual(shown('error', text=get_status(self.system, mount_error='No reply').text), ('Stop', stop))
+        with mock.patch.object(window.watcher, 'get_status', side_effect=RuntimeError):
+            frame._show()
+        self.assertEqual(str(frame.stop_button['style']), stop)
+
+    def test_readout(self):
+        self.make_ready()
+        self.set_target(250, 400)
+        window = self.open()
+        frame = window.readout_frame
+        frame.update()
+        self.assertEqual([label['text'] for label in frame.names], ['Error', 'Arrives in'])
+        self.assertRegex(frame.values[1]['text'], r'^4:\d\d$')
+        loop, state = self.system.control_loop_thread, {'mode': 'FCL'}
+        self.set_target(-10, 100)
+        with mock.patch.object(type(loop), 'is_running', True), mock.patch('openpogs.gui.tracking_error') as error, \
+                mock.patch.object(type(loop), 'state_cache', state):
+            error.return_value = 2.34
+            frame.update()
+            self.assertEqual((frame.names[1]['text'], frame.values[0]['text']), ('Time left', '2.3\u2033'))
+            green = str(frame.values[0]['foreground'])
+            state['mode'] = 'OL'  # On the predicted path: the camera doesn't confirm the error
+            frame.update()
+            self.assertNotEqual(str(frame.values[0]['foreground']), green)
+            error.return_value = 7200
+            frame.update()
+            self.assertEqual(frame.values[0]['text'], '2.0\N{DEGREE SIGN}')
+
+    def test_details_have_all_values(self):
+        self.make_ready()
+        frame = self.open().status_frame
+        loop = self.system.control_loop_thread
+        self.assertEqual(set(loop.state_cache) - {'mode'} | {'alt_rate', 'azi_rate'}, set(frame.detail_labels))
+        self.assertEqual(frame.detail_labels['ct_has_track']['text'], '\u2013')
+        state = dict(loop.state_cache, ct_has_track=False, ft_has_track=True, ft_track_azi=-2.345, ft_search_x=-3,
+                     ft_search_y=1, freq=np.float64(9.96))
+        with mock.patch.object(type(loop), 'state_cache', state):
+            frame.update()
+        self.assertEqual([frame.detail_labels[key]['text'] for key in ('ct_has_track', 'ft_has_track', 'ft_track_azi',
+                                                                      'freq', 'alt_rate')],
+                         ['No', 'Yes', '-2.3', '10.0', '0.000'])
+        columns = [frame.detail_labels[key].grid_info()['column'] for key in ('ft_track_alt', 'ft_search_y',
+                                                                            'ft_track_azi', 'ft_search_x')]
+        self.assertEqual(columns, [1, 1, 2, 2])  # Up and right in the image
+
+    def test_azimuth_is_shown_as_in_kstars(self):
+        self.assertEqual([format_azimuth(a) for a in (-106, 0, 359.97, -.01)],
+                         [a + '\N{DEGREE SIGN}' for a in ('254.0', '0.0', '0.0', '0.0')])
+
+    def test_camera_tools(self):
+        window = self.open()
+        live = window.live_frame
+        window.root.update()
+        self.assertFalse(live.bottom_frame2.winfo_ismapped())
+        live.tools_button.invoke()
+        window.root.update()
+        self.assertTrue(live.bottom_frame2.winfo_ismapped())
+        live.add_offset_variable.set(True)
+        live.tools_button.invoke()  # Hidden tools must not wait for a click
+        window.root.update()
+        self.assertFalse(live.bottom_frame2.winfo_ismapped())
+        self.assertFalse(live.add_offset_variable.get())
 
     def test_kstars_connection(self):
         kstars = SimpleNamespace(is_connected=False, kstars_location=None, location_distance=None, clock_error=None)
@@ -243,7 +331,7 @@ class TestWindow(SystemTestCase):
 
     def test_details_and_advanced_are_hidden_until_opened(self):
         window = self.open()
-        for frame, content in ((window.status_frame.details_frame, window.status_frame.status_label),
+        for frame, content in ((window.status_frame.details_frame, window.status_frame.detail_labels['freq']),
                                (window.advanced_frame, window.control_prop_frame)):
             self.assertFalse(content.winfo_ismapped())
             frame.button.invoke()
@@ -255,7 +343,7 @@ class TestWindow(SystemTestCase):
         window.status_frame.details_frame.button.invoke()
         window.advanced_frame.button.invoke()  # Closes the other one
         window.root.update()
-        self.assertFalse(window.status_frame.status_label.winfo_ismapped())
+        self.assertFalse(window.status_frame.detail_labels['freq'].winfo_ismapped())
         self.assertTrue(window.control_prop_frame.winfo_ismapped())
 
     def test_auto_camera(self):
@@ -282,6 +370,302 @@ class TestWindow(SystemTestCase):
         live.camera_variable.set(gui.FINE_FCL)
         live.update()
         self.assertEqual(live.shown_camera, gui.FINE_FCL)
+
+    def test_resize(self):
+        self.make_ready()
+        self.system.add_coarse_camera(model='sim', identity='coarse')
+        window = self.open()
+        live = window.live_frame
+        live.stop()
+        live.camera_variable.set(gui.COARSE_CCL)
+        image = np.zeros((100, 200), dtype='uint16')
+        goals = []
+        with mock.patch.object(type(self.system.coarse_camera), 'get_latest_image', return_value=image), \
+                mock.patch.object(type(self.system.coarse_camera), 'is_running', True):
+            smallest = window.root.minsize()
+            for size in ('{}x{}'.format(smallest[0] + 150, smallest[1] + 300), '{}x{}'.format(*smallest)):
+                window.root.geometry(size)
+                self.assertTrue(wait_until(lambda: window.root.update() or '{}x{}'.format(
+                    window.root.winfo_width(), window.root.winfo_height()) == size))
+                live.update()
+                width, height = live.canvas_size
+                self.assertEqual(live.canvas_size, (live.canvas.winfo_width(), live.canvas.winfo_height()))
+                self.assertAlmostEqual(live.image_scale, min(width / 200, height / 100))
+                # The same place in the image, 50 pixels right of the middle, whatever the size
+                live.set_goal_variable.set(True)
+                live.click_canvas_callback(SimpleNamespace(x=width/2 + 50*live.image_scale, y=height/2))
+                goals.append(self.system.coarse_track_thread.goal_x_y[0])
+                self.assertLess(window.tracking_control_frame.winfo_y()
+                                + window.tracking_control_frame.winfo_height(), window.root.winfo_height())
+        scale = self.system.coarse_camera.plate_scale
+        for goal in goals:
+            self.assertAlmostEqual(goal, 50 * scale, delta=scale)
+        self.assertTrue(window.left_frame.is_scrolling == window.left_frame.scrollbar.winfo_ismapped())
+
+    def test_large_text(self):
+        """On a high-resolution screen text has more pixels. The rest has to grow with it."""
+        small = self.open().error_frame
+        with mock.patch.object(error_graph, 'get_text_scale', return_value=2):
+            large = error_graph.ErrorGraphFrame(small.master, self.system, small.logger)
+        self.assertEqual(large.canvas.winfo_reqheight(), 2 * error_graph.ErrorGraphFrame.HEIGHT)
+
+    def test_graph_grows_with_window(self):
+        window = self.open()
+        width, height = window.root.winfo_reqwidth(), window.root.winfo_reqheight()
+        heights = []
+        for extra in (0, 300):
+            window.root.geometry('{}x{}'.format(width, height + extra))
+            self.assertTrue(wait_until(lambda: window.root.update() or window.root.winfo_height() == height + extra))
+            window.root.update()
+            heights.append(window.error_frame.canvas.winfo_height())
+        self.assertGreater(heights[1], heights[0] + 50)
+
+
+class TestErrorGraph(SystemTestCase):
+    def test_scale(self):
+        history = [(0, 'OL', 4000, 0), (41, 'CCL', -90, None), (45, 'CCL', 5, 7), (50, 'CCL', None, None)]
+        self.assertEqual(get_scale(history, 50), 100)  # Not the error before the mode changed
+        self.assertEqual(get_scale(history, 62), 10)  # Nor from before the last 20 s
+
+    def test_lines_have_gaps(self):
+        history = [(0, 'OL', 1, 1), (1, 'OL', 2, 1), (2, 'CCL', 3, 1), (3, 'CCL', 4, 1), (4, 'CCL', None, None),
+                   (5, 'CCL', 5, 1), (6, 'CCL', 6, 1)]
+        self.assertEqual(get_lines(history, 2), [[(0, 1), (1, 2)], [(2, 3), (3, 4)], [(5, 5), (6, 6)]])
+
+    def test_history_of_control_loop(self):
+        self.make_ready()
+        self.set_target()
+        self.system.mount.set_position(*self.system.get_alt_az_of_target()[0])
+        loop = self.system.control_loop_thread
+        self.system.start_tracking()
+        self.addCleanup(self.system.stop)
+        self.assertTrue(wait_until(lambda: len(loop.error_history) > 3))
+        state = loop.state_cache
+        t, mode, alt, azi = loop.error_history[-1]
+        self.assertEqual(mode, 'OL')
+        self.assertLess(abs(azi), abs(state['err_azi']) + 1)
+        self.system.stop()
+        self.assertGreater(len(loop.error_history), 3)  # To look at afterwards
+
+
+class TestSetup(WindowTestCase):
+    """The Setup window, and profiles through it."""
+    def setUp(self):
+        super().setUp()
+        self.make_ready()
+        self.window = self.open()
+        self.setup = self.window.setup_window
+        patch = mock.patch.object(gui, 'ErrorPopup')
+        self.errors = patch.start()
+        self.addCleanup(patch.stop)
+
+    def connect(self, role, identity, model='sim'):
+        row = self.setup.rows[role]
+        self.setup._set_entry(row.model, model)
+        self.setup._set_entry(row.identity, identity)
+        self.setup.connect_callback(role)
+
+    def test_location_keeps_alignment_right(self):
+        self.setup._set_entry(self.setup.location_entries[0], '10')
+        self.setup.location_callback()
+        alt = self.system.alignment.get_com_altaz_from_enu_altaz((50, 20))[0]
+        self.assertAlmostEqual(alt, 50, places=3)
+        self.setup._set_entry(self.setup.location_entries[0], '100')
+        self.setup.location_callback()
+        self.assertIn('latitude', str(self.errors.call_args))
+
+    def test_settings(self):
+        self.setup.select('mount')
+        self.setup.settings_form.fields['max_rate'].set('1', '2')
+        self.setup.settings_form.fields['alt_limit'].set('', '80')
+        self.setup.set_properties('mount')
+        self.assertEqual(self.system.mount.max_rate, (1, 2))
+        self.assertEqual(self.system.mount.alt_limit, (None, 80))
+        self.errors.assert_not_called()
+        for values, message in ((('1', 'x'), "'x' is not a number"), (('1', ''), "can't be empty")):
+            self.setup.settings_form.fields['max_rate'].set(*values)
+            self.setup.set_properties('mount')
+            self.assertIn(message, str(self.errors.call_args))
+            self.assertEqual(self.setup.settings_form.fields['max_rate']._get_shown(), list(values))  # To correct it
+        self.assertEqual(self.system.mount.max_rate, (1, 2))
+
+    def test_window_stays_the_same_size(self):
+        self.connect('coarse_camera', 'coarse')
+        root, setup, canvas = self.window.root, self.setup, self.setup.scroll_frame.canvas
+        setup.open()
+        root.update()
+        size = setup.winfo_width(), setup.winfo_height()
+        for role in ('mount', 'coarse_camera', None):
+            setup.select(role)
+            root.update()
+            self.assertEqual((setup.winfo_width(), setup.winfo_height()), size)
+            self.assertGreaterEqual(canvas.winfo_width(), setup.body.winfo_reqwidth())
+        self.assertEqual(setup.resizable(), (True, True))
+        setup.geometry('{}x{}'.format(*setup.minsize()))  # As the user can
+        root.update()
+        setup.select('mount')
+        root.update()
+        self.assertGreaterEqual(canvas.winfo_width(), setup.body.winfo_reqwidth())
+        self.assertTrue(setup.scroll_frame.scrollbar.winfo_ismapped())
+        self.assertGreater(canvas.canvasy(0), 0)  # At the settings
+
+    def test_camera_settings(self):
+        self.connect('coarse_camera', 'coarse')
+        camera = self.system.coarse_camera
+        camera.plate_scale = 7
+        with mock.patch.object(type(camera), 'binning', 2):
+            self.assertEqual(camera.plate_scale, 14)
+            self.setup.select('coarse_camera')
+            fields = self.setup.settings_form.fields
+            self.assertEqual(fields['plate_scale'].get(), 7)  # As it has to be typed
+            fields['plate_scale'].set('8')
+            fields['flip_x'].set(True)
+            self.setup.set_properties('coarse_camera')
+            self.assertEqual(camera.plate_scale, 16)
+        self.assertIs(camera.flip_x, True)
+        self.assertIs(camera.flip_y, False)
+
+    def test_simulated_settings_are_a_section(self):
+        self.connect('coarse_camera', 'coarse')
+        for role, first in (('mount', 'start_alt_az'), ('coarse_camera', 'satellite_magnitude')):
+            self.setup.select(role)
+            form = self.setup.settings_form
+            self.assertEqual(set(form.fields), set(getattr(self.system, role).available_properties))
+            title, = [child for child in form.winfo_children()
+                      if isinstance(child, gui.ttk.Label) and child['text'] == 'Simulation']
+            row = title.grid_info()['row']
+            self.assertEqual([name for name, field in form.fields.items() if field.grid_info()['row'] > row][0], first)
+            self.assertLess(form.fields['max_rate' if role == 'mount' else 'exposure_time'].grid_info()['row'], row)
+
+    def test_all_settings_have_a_name(self):
+        def drivers(base):
+            return [base] + [driver for child in base.__subclasses__() for driver in drivers(child)]
+        self.connect('coarse_camera', 'coarse')
+        names = {name for base in (openpogs.hardware.Mount, openpogs.hardware.Camera) for driver in drivers(base)
+                 for name in driver._common_properties + driver._driver_properties
+                 if driver.__module__.startswith('openpogs.')}
+        names |= set(self.system.control_loop_thread.available_properties)
+        names |= set(self.system.coarse_track_thread.spot_tracker.available_properties)
+        self.assertEqual(names - set(settings_form.SETTING_NAMES), set())
+        self.assertEqual(settings_form.setting_name('new_setting'), 'New setting')
+
+    def test_control_settings(self):
+        frame = self.window.control_prop_frame
+        frame.coarse_callback()
+        self.assertIn('Connect the coarse camera', str(self.errors.call_args))
+        self.errors.reset_mock()
+        self.connect('coarse_camera', 'coarse')
+        loop, tracker = self.system.control_loop_thread, self.system.coarse_track_thread.spot_tracker
+        frame.controller_callback()
+        frame.coarse_callback()
+        fields = frame.controller_popup.settings_form.fields
+        self.assertEqual(set(fields),
+                         set(loop.available_properties) - {'CCL_enable', 'FCL_enable', 'CTFSP_enable'})
+        fields['reset_integral_if_saturated'].set(not loop.reset_integral_if_saturated)
+        expected = not loop.reset_integral_if_saturated
+        fields['CCL_P'].set('0.7')
+        fields['max_frequency'].set('')
+        frame.controller_popup.set_properties()
+        self.assertEqual((loop.reset_integral_if_saturated, loop.CCL_P, loop.max_frequency), (expected, 0.7, None))
+        popup = frame.coarse_popup
+        self.assertEqual(set(popup.settings_form.fields), set(tracker.available_properties))
+        for name, choices in settings_form.SETTING_CHOICES.items():
+            for value, text in choices.items():
+                popup.settings_form.fields[name].set(text)
+                popup.set_properties()
+                self.assertEqual(getattr(tracker, name), value)
+        for texts, crop in ((('100', '80', '', ''), (100, 80)), (('100', '80', '5', ''), (100, 80, 5, 0)),
+                            (('', '', '', ''), None)):
+            popup.settings_form.fields['crop'].set(*texts)
+            popup.set_properties()
+            self.assertEqual(tracker.crop, crop)
+        self.errors.assert_not_called()
+        self.connect('coarse_camera', 'coarse')  # A new camera has a new tracker
+        frame.coarse_callback()
+        self.assertIs(popup.settings_form.item, self.system.coarse_track_thread.spot_tracker)
+
+    def test_star_camera_is_coarse_camera(self):
+        self.setup.linked_variable.set(True)
+        self.connect('coarse_camera', 'coarse')
+        self.assertIs(self.system.star_camera, self.system.coarse_camera)
+        self.system.coarse_camera.plate_scale = 7
+        self.setup.disconnect_callback('star_camera')
+        self.assertIsNone(self.system.star_camera)
+        self.assertTrue(self.system.coarse_camera.is_init)
+        self.assertEqual(self.system.coarse_camera.plate_scale, 7)
+        self.errors.assert_not_called()
+
+    def test_connect_and_disconnect(self):
+        row, button = self.setup.rows['fine_camera'], self.window.hardware_frame.buttons['fine_camera']
+        def shown():
+            self.window.hardware_frame.update()
+            return row.state['text'], row.connect['text'], button['text'].split('\n')[1], row.identity.instate(['disabled'])
+        self.assertEqual(shown(), ('Not connected', 'Connect', 'Offline', False))
+        self.setup._set_entry(row.model, 'sim')
+        self.setup._set_entry(row.identity, 'wrong')
+        row.connect.invoke()
+        self.errors.assert_called_once()
+        self.assertEqual(shown(), ('Connection failed', 'Connect', 'Failed', False))
+        self.setup._set_entry(row.identity, 'fine')
+        row.connect.invoke()
+        self.assertEqual(shown(), ('Connected', 'Disconnect', 'Connected', True))
+        self.system.fine_camera.plate_scale = 7
+        row.connect.invoke()
+        self.assertIsNone(self.system.fine_camera)
+        self.assertEqual(shown(), ('Not connected', 'Connect', 'Offline', False))
+        self.assertEqual((row.model.get(), row.identity.get()), ('sim', 'fine'))
+        self.assertEqual(self.setup.get_profile()['devices']['fine_camera']['settings']['plate_scale'], 7)
+        row.connect.invoke()
+        self.assertEqual(self.system.fine_camera.plate_scale, 7)  # As it was
+        self.errors.assert_called_once()
+
+    def test_disconnect_linked_camera(self):
+        self.setup.linked_variable.set(True)
+        self.connect('coarse_camera', 'coarse')
+        self.setup.disconnect_callback('coarse_camera')
+        self.assertIsNone(self.system.star_camera)
+        self.assertIsNone(self.system.coarse_camera)
+        self.setup.rows['star_camera'].connect.invoke()
+        self.assertIsNotNone(self.system.coarse_camera)
+        self.assertIs(self.system.star_camera, self.system.coarse_camera)
+        self.errors.assert_not_called()
+
+    def test_not_while_tracking(self):
+        with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
+            self.setup.disconnect_callback('mount')
+            self.setup.location_callback()
+        self.assertEqual(self.errors.call_count, 2)
+        self.assertIsNotNone(self.system.mount)
+
+    def test_save_and_load(self):
+        self.connect('coarse_camera', 'coarse')
+        self.system.coarse_camera.plate_scale = 7
+        self.setup.profile_box.set('Τηλεσκόπιο 1')
+        self.setup.save_callback()
+        self.setup.disconnect_callback('coarse_camera')
+        self.setup.load_callback()
+        self.assertEqual(self.system.coarse_camera.plate_scale, 7)
+        self.assertIn('Loaded', self.setup.message_label['text'])
+        # Not over an old one without asking
+        with mock.patch.object(gui.messagebox, 'askyesno', return_value=False) as ask:
+            self.system.coarse_camera.plate_scale = 8
+            self.setup.save_callback()
+        ask.assert_called_once()
+        self.assertEqual(self.setup.profiles.load('Τηλεσκόπιο 1')['devices']['coarse_camera']['settings']['plate_scale'],
+                         7)
+        self.errors.assert_not_called()
+
+    def test_saving_keeps_unplugged_camera(self):
+        self.connect('fine_camera', 'fine')
+        self.system.fine_camera.plate_scale = 7
+        self.setup.profile_box.set('x')
+        self.setup.save_callback()
+        self.system.clear_fine_camera()
+        with mock.patch.object(self.system, 'add_fine_camera', side_effect=AssertionError('unplugged')):
+            self.setup.load_callback()
+        self.assertIn('Fine camera: unplugged', self.setup.message_label['text'])
+        self.assertEqual(self.setup.rows['fine_camera'].identity.get(), 'fine')
+        self.assertEqual(self.setup.get_profile()['devices']['fine_camera']['settings']['plate_scale'], 7)
 
 
 if __name__ == '__main__':

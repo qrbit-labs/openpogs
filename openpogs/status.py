@@ -78,16 +78,16 @@ def _altitude_now(system):
 def _problem(system):
     """str or None: What has to be set up before a target can be tracked."""
     if system.mount is None:
-        return 'No mount. Click Mount to add one'
+        return 'No mount. Click Setup to load a profile or connect one'
     for device, name in ((system.mount, 'mount'), (system.star_camera, 'star camera'),
                          (system.coarse_camera, 'coarse camera'), (system.fine_camera, 'fine camera'),
                          (system.receiver, 'receiver')):
         if device is not None and not device.is_init:
-            return 'The {} is not ready. Check it, then click Initialize All'.format(name)
+            return 'The {} is not ready. Check it, then connect it in Setup'.format(name)
     if not system.alignment.is_located:
-        return 'No location. Click Set Location'
+        return 'No location. Click Setup to set it'
     if not system.alignment.is_aligned:
-        return 'The telescope is not aligned. Click Set Alignment'
+        return 'The telescope is not aligned. Click Setup to align it'
     return None
 
 
@@ -147,7 +147,7 @@ def get_status(system, kstars=None, is_moving=False, mount_error=None):
     if problem is not None:
         return Status(problem, 'todo', False)
     if not target.has_target:
-        text = 'Ready. Choose a target: click Set Manual'
+        text = 'Ready. Choose a target: click Set Target'
         if kstars is not None:
             text += ', or right-click a satellite in KStars and pick Track satellite'
         return Status(text, 'todo', False)

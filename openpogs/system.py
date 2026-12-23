@@ -1265,6 +1265,14 @@ class Alignment:
         """Align with set_alignment_enu() (method 'enu') or set_alignment_equatorial() ('equatorial')."""
         {'enu': self.set_alignment_enu, 'equatorial': self.set_alignment_equatorial}[method]()
 
+    def clear_alignment(self):
+        """Forget the alignment. The telescope must be aligned again before tracking."""
+        self._MX_itrf2mnt = None
+        self._MX_mnt2itrf = None
+        self._Alt0 = 0.0
+        self._Cvd = 0.0
+        self._Cnp = 0.0
+
     @property
     def is_located(self):
         """bool: Returns True if telescope has location."""
