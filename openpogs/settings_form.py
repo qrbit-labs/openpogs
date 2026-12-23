@@ -188,7 +188,7 @@ class SettingField(ttk.Frame):
         elif self.choices is not None:
             self._add(tk.StringVar(self, self.choices.get(value, value)))
             ttk.Combobox(self, textvariable=self.variables[0], values=list(self.choices.values()), state='readonly',
-                         width=max(map(len, self.choices.values()))).grid(sticky=tk.W)
+                         justify=tk.CENTER, width=max(map(len, self.choices.values()))).grid(sticky=tk.W)
         elif self.parts is not None:
             values = tuple(value or ())
             for i, part in enumerate(self.parts):
@@ -196,13 +196,14 @@ class SettingField(ttk.Frame):
                 row, column = i // 2, 2 * (i % 2)
                 ttk.Label(self, text=part, style='small.TLabel', width=8 if part else 0, anchor=tk.E).grid(row=row, column=column, sticky=tk.E,
                                                                     padx=(10 if column else 0, 4))
-                ttk.Entry(self, textvariable=self.variables[-1], width=7).grid(row=row, column=column+1, pady=1)
+                ttk.Entry(self, textvariable=self.variables[-1], width=7, justify=tk.CENTER) \
+                    .grid(row=row, column=column+1, pady=1)
         elif isinstance(value, str):
             self._add(tk.StringVar(self, value))
-            ttk.Entry(self, textvariable=self.variables[0], width=15).grid(sticky=tk.W)
+            ttk.Entry(self, textvariable=self.variables[0], width=15, justify=tk.CENTER).grid(sticky=tk.W)
         else:
             self._add(tk.StringVar(self, _to_text(value)))
-            ttk.Entry(self, textvariable=self.variables[0], width=10).grid(sticky=tk.W)
+            ttk.Entry(self, textvariable=self.variables[0], width=10, justify=tk.CENTER).grid(sticky=tk.W)
         self.is_text = isinstance(value, str)
         self._shown = self._get_shown()
 

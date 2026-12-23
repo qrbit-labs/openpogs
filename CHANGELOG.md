@@ -74,7 +74,8 @@ link to the pull request.
 - *Details* is a table with names and units, such as "Search radius (″)" instead of `ct_search_rad`. ([#32])
 - Settings of devices, the control loop and the trackers have names and units, such as "Exposure time (ms)", with a field
   for each number, checkboxes, and lists for fixed choices. An empty field is `None`. The plate scale is shown without
-  binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. ([#32])
+  binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. Numbers are
+  centred in their fields. ([#32])
 - The Setup window can be resized, and stays the same size when the settings of a device are shown. ([#32])
 - The settings that only a simulated mount or camera has are in a *Simulation* section. ([#32])
 - Setup has one button for each device, *Connect* or *Disconnect*, and says "Connected", "Not connected" or "Connection

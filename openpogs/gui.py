@@ -772,7 +772,7 @@ class LiveViewFrame(ttk.Frame):
                 .grid(row=0, column=5, padx=(5,0))
         self.logger.debug('Creating entry and checkbox for image max value control')
         ttk.Label(self.top_frame, text='Brightness max:').grid(row=0, column=6, padx=(50,0))
-        self.max_entry = ttk.Entry(self.top_frame, width=10)
+        self.max_entry = ttk.Entry(self.top_frame, width=10, justify=tk.CENTER)
         self.max_entry.grid(row=0, column=7, padx=(5,0))
         self.auto_max_variable = tk.BooleanVar()
         self.auto_max_variable.set(True)
@@ -1398,7 +1398,7 @@ class SetupWindow(tk.Toplevel):
         self.location_entries = []
         for row, text in enumerate(('Latitude (\u00b0 north)', 'Longitude (\u00b0 east)', 'Height (m)')):
             ttk.Label(frame, text=text).grid(row=row, column=0, sticky=tk.W, padx=(0,10))
-            self.location_entries.append(ttk.Entry(frame, width=14))
+            self.location_entries.append(ttk.Entry(frame, width=14, justify=tk.CENTER))
             self.location_entries[-1].grid(row=row, column=1, pady=1)
         ttk.Button(frame, text='Set', command=self.location_callback).grid(row=0, rowspan=3, column=2, padx=10,
                                                                           sticky=tk.N+tk.S)
@@ -2236,12 +2236,12 @@ class MountControlFrame(ttk.Frame):
         # Create widgets and layout
         self.columnconfigure((0,1), weight=1)
         ttk.Label(self, text='Altitude (\u00b0)').grid(row=2, column=0)
-        self.alt_spinbox = ttk.Spinbox(self, from_=0, to=90, width=10)
+        self.alt_spinbox = ttk.Spinbox(self, from_=0, to=90, width=10, justify=tk.CENTER)
         self.alt_spinbox.grid(row=3, column=0)
         self.alt_spinbox.delete(0, 'end')
         self.alt_spinbox.insert(0, '0.0') #Set default zero
         ttk.Label(self, text='Azimuth (\u00b0)').grid(row=4, column=0)
-        self.azi_spinbox = ttk.Spinbox(self, from_=-180, to=360, width=10)
+        self.azi_spinbox = ttk.Spinbox(self, from_=-180, to=360, width=10, justify=tk.CENTER)
         self.azi_spinbox.delete(0, 'end')
         self.azi_spinbox.insert(0, '0.0') #Set default zero
         self.azi_spinbox.grid(row=5, column=0)
