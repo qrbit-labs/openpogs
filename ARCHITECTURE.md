@@ -231,9 +231,10 @@ INDI's base class refuses to reverse a rate while tracking; pypogs' controller r
 driver does, or, for equatorial mounts, rates in hour angle and declination (see below).
 [docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
 
-- **Reversals.** When the driver refuses a reversal, tracking is switched off, the rate set, tracking switched on and
-  the rate sent again. The mount stops meanwhile (about 0.3 s on a CPC 800), and the position extrapolation knows
-  this.
+- **Reversals** are sent through zero (only for the axis that reverses), which INDI's base class accepts while
+  tracking, so the other axis keeps moving. At the top of a pass the altitude reverses while the azimuth is at its
+  fastest. If the driver refuses, tracking is switched off, the rate set, tracking switched on and the rate sent
+  again. Both axes stop meanwhile (about 0.3 s on a CPC 800), and the position extrapolation knows this.
 - **Positions** come from `MOUNT_AXES`, `HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD` (converted with the driver's
   location), and are extrapolated with the commanded rates between the driver's updates, which may come only once
   a second.
@@ -242,8 +243,7 @@ driver does, or, for equatorial mounts, rates in hour angle and declination (see
   the axes of the tilted gimbal, so the rates pass unchanged and the position is hour angle (from RA and sidereal time)
   and declination. The mount's firmware or driver handles the pier side and the meridian; the camera image turns by
   180° on the other side. INDI sends no new RA/Dec while they don't change, so between updates the hour angle grows at
-  the sidereal rate and only the commanded motion relative to the stars is added. Reversals are sent through zero,
-  which INDI's base class accepts while tracking; if the driver refuses, tracking is switched off and on as above.
+  the sidereal rate and only the commanded motion relative to the stars is added.
   Nothing here depends on the mount model: set `max_rate` to what the mount can do. What is known about each driver is
   in [docs/hardware.rst](docs/hardware.rst).
 - **Rate limit** from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).

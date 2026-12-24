@@ -35,6 +35,9 @@ link to the pull request.
 
 ### Fixed
 
+- `IndiMount` reverses the rates of alt-az mounts through zero too, instead of switching tracking off and on. That also
+  stopped the axis that didn't reverse: at the top of a satellite pass, where the altitude reverses, the azimuth of a
+  CPC 800 fell about 350″ behind. ([#PR])
 - `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
 - `IndiMount` sets the rates to zero before it switches tracking off. A mount can keep the last ones and use
   them when tracking is next switched on. ([#29])
