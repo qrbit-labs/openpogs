@@ -13,8 +13,12 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 | `openpogs/hardware/` | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
 | `openpogs/sim/` | Sky and camera simulation, see [Simulator](#simulator) |
 | `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
+| `openpogs/error_graph.py` | The GUI's graph of the tracking error |
+| `openpogs/profiles.py` | Saving a setup under a name and loading it (`Profiles`, `get_profile`, `apply_profile`) |
+| `openpogs/status.py` | `get_status`: what the system is doing and what to do next, in plain words. The GUI shows it |
 | `openpogs/kstars.py` | `KStarsServer`: takes satellites to track from KStars, see [KStars](#kstars) |
 | `openpogs/kstars_frame.py` | The GUI's bar with *Open KStars* |
+| `openpogs/settings_form.py` | The fields for the settings of devices, the control loop and trackers |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` and `alpaca_GUI.py` (start the GUI with INDI or Alpaca devices) |
 | `tests/` | Unit tests, comparisons with the original pypogs code, and end-to-end scripts in `tests/regression/`, see [Testing](#testing) |
@@ -276,6 +280,46 @@ without hardware* walks through the whole setup.
     python -m unittest tests.test_indi.TestSatTrackSimulator     # in openpogs
     python tests/regression/closed_loop_sim.py --mount indi-server [--acceleration 2 --rate-delay 50]
 
+
+## GUI
+
+- **Status line.** The line at the top of the window and whether *Start Tracking* is enabled both come from
+  `get_status` (`openpogs/status.py`). It has no window code, so it is tested without a display. It only reads cached
+  state. `StatusWatcher` reads the mount once a second, in a thread, but not while tracking or aligning.
+  A failed control loop keeps its exception in `ControlLoopThread.error`.
+- **Star camera.** Without one, `SetupWindow.fill` makes the coarse camera `System.star_camera` too, and its row says so.
+  What is written in that row is always a separate camera. `System` itself doesn't do this, so scripts still call
+  `add_star_camera_from_coarse()`. Clearing a shared star camera disconnects the coarse camera, so `_unshare` connects it
+  again.
+- **The stop button is never disabled**, whatever the status says. It is red only if there is something to stop, or if
+  that isn't known.
+- **Camera view.** With *Auto*, the view follows the tracking mode, but only shows cameras that are running already:
+  showing a camera that is off starts it. It doesn't change while the next click on the image has a meaning
+  (*Manual Acquire*, *Add Offset*, *Align Cameras*), and goes back from the fine camera only after 3 s without its track.
+- **Window size.** The camera image takes the room that is left. The controls on the left scroll if the window is too low
+  (`ScrollableFrame`), but the large numbers (`ReadoutFrame`), *Start Tracking* and *Stop* are outside the scrolling
+  part. The corner of the image is always (0, 0) in canvas coordinates; clicks are converted with `canvasx`/`canvasy`, `image_size` and `image_scale`.
+- **High-resolution screens.** Tkinter makes only text larger there. Multiply sizes in pixels by `get_text_scale()`.
+- **Error graph.** `ControlLoopThread.error_history` has the signed error of every loop, as the window updates too
+  slowly to show a swing. The azimuth error is multiplied by the cosine of the altitude. The scale fits the last 20 s in
+  the present mode; larger errors leave the plot.
+- **Alignment buttons.** *Use the mount's own alignment* is `set_alignment_enu()` (alt-az) or
+  `set_alignment_equatorial()`: the mount's angles are taken as they are. None is chosen by default.
+- **Setup window.** `SetupWindow` replaces a window for each device, the location and the alignment. Changes there are
+  refused while tracking, except for device settings.
+- **Finding devices.** `find_devices()` of a driver returns identities for the list in *Which one*. It must only ask for
+  names: no connecting, and no opening of serial ports, as that restarts some mounts. INDI devices are chosen by the
+  type in their `DRIVER_INFO`. The search takes up to seconds, so it runs in a thread that doesn't use Tkinter; the
+  window checks for its result.
+- **Profiles** are JSON files in `~/.openpogs/profiles`, outside the repository as they contain the location. They have
+  what `available_properties` lists for each device, tracker and the control loop, so a new setting is saved if it is
+  listed there. `plate_scale` is saved without binning, as its setter takes it. An alignment on the stars is not saved:
+  an old one would point the telescope the wrong way.
+- **Setting names.** `settings_form.py` shows the settings of devices, the control loop and trackers. A new one needs a name
+  with its unit in `SETTING_NAMES`, and if it is a tuple what each number is in `SETTING_PARTS`; a test checks the names.
+- **Camera tools.** Hiding them also switches them off, or the next click on the image would do something unseen.
+- **Colours** are set in `GUI._set_styles`, for each widget also under the mouse and disabled. Buttons are flat, so leave
+  a gap of 2 pixels between them. Section titles have the style `title.TLabel`.
 
 ## KStars
 

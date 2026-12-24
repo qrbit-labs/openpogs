@@ -21,6 +21,9 @@ Installation and use of the GUI are described in the other pages of this documen
 .. autoclass:: openpogs.SpotTracker
    :members:
 
+.. automodule:: openpogs.profiles
+   :members:
+
 .. automodule:: openpogs.kstars
 .. autoclass:: openpogs.kstars.KStarsServer
    :members:

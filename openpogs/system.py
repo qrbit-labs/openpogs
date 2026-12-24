@@ -379,6 +379,11 @@ class System:
         return init
 
     @property
+    def is_aligning(self):
+        """bool: Returns True while the auto star alignment or the alignment test runs."""
+        return self._thread is not None and self._thread.is_alive()
+
+    @property
     def is_busy(self):
         """bool: Returns True if system is doing some control task."""
         if self._thread is not None and self._thread.is_alive():
@@ -1260,6 +1265,14 @@ class Alignment:
         """Align with set_alignment_enu() (method 'enu') or set_alignment_equatorial() ('equatorial')."""
         {'enu': self.set_alignment_enu, 'equatorial': self.set_alignment_equatorial}[method]()
 
+    def clear_alignment(self):
+        """Forget the alignment. The telescope must be aligned again before tracking."""
+        self._MX_itrf2mnt = None
+        self._MX_mnt2itrf = None
+        self._Alt0 = 0.0
+        self._Cvd = 0.0
+        self._Cnp = 0.0
+
     @property
     def is_located(self):
         """bool: Returns True if telescope has location."""
@@ -1814,6 +1827,7 @@ class Target:
     def __init__(self):
         """Create Alignment instance. See class documentation."""
         self._target = None
+        self._name = None
         self._rise_time = None
         self._set_time = None
 
@@ -1834,12 +1848,20 @@ class Target:
 
     @target_object.setter
     def target_object(self, target):
-        if target is None:
-            self._target = None
-        else:
+        if target is not None:
             assert isinstance(target, self._allowed_types), \
                 'Must be None or of type ' + str(self._allowed_types)
-            self._target = target
+        self._name = None  # Of the previous target
+        self._target = target
+
+    @property
+    def name(self):
+        """str or None: Get or set the name of the target, for display. Setting another target clears it."""
+        return self._name
+
+    @name.setter
+    def name(self, name):
+        self._name = str(name) if name else None
 
     def set_target_from_ra_dec(self, ra, dec, start_time=None, end_time=None):
         """Create an Astropy *SkyCoord* and set as the target.

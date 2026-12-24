@@ -27,8 +27,8 @@ import numpy as np
 
 # Internal imports:
 from .base import Mount, Camera
-from .alpaca_client import (AlpacaClient, AlpacaError, parse_identity, find_device, NOT_IMPLEMENTED,
-                            ACTION_NOT_IMPLEMENTED)
+from .alpaca_client import (AlpacaClient, AlpacaError, parse_identity, discover, find_device,
+                            management, DEFAULT_PORT, NOT_IMPLEMENTED, ACTION_NOT_IMPLEMENTED)
 
 ALIGNMENT_MODES = {0: 'altaz', 1: 'polar', 2: 'germanpolar'}
 
@@ -39,6 +39,38 @@ class _AlpacaDevice:
     request_timeout = 5.0  # Seconds
     interface_version = None
     """int: The device's Alpaca interface version (read when connecting)."""
+
+    @classmethod
+    def find_devices(cls, server=''):
+        """Find the devices of this type on an Alpaca server, by default on all servers of this computer and the local
+        network. See :meth:`openpogs.Mount.find_devices`."""
+        if server:
+            servers = [parse_identity('@' + server)[1:]]
+        else:
+            try:
+                servers = discover()
+            except OSError:  # No network
+                servers = []
+            servers.append(('localhost', DEFAULT_PORT))  # Can have discovery switched off
+        found, seen, answered = [], set(), False
+        for host, port in servers:
+            try:
+                devices = management(host, port, timeout=2.0) or []
+            except AlpacaError:
+                continue
+            answered = True
+            devices = [d for d in devices if str(d.get('DeviceType')).lower() == cls._device_type]
+            names = [d.get('DeviceName') for d in devices]
+            for device, name in zip(devices, names):
+                unique = (device.get('UniqueID') or (host, port), name, device.get('DeviceNumber'))
+                if unique in seen:  # The same server under another address
+                    continue
+                seen.add(unique)
+                if not name or names.count(name) > 1 or name.isdigit():
+                    name = device.get('DeviceNumber')
+                found.append('{}@{}:{}'.format(name, host, port))
+        assert answered, 'No Alpaca server found' + (' on ' + server if server else ' on this computer or its network')
+        return found
 
     def _alpaca_check_identity(self, identity):
         device, host, port = parse_identity(identity)

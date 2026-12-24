@@ -31,12 +31,14 @@ class KStarsFrame(ttk.Frame):
         logger (logging.Logger): For debug messages.
         server (openpogs.kstars.KStarsServer, optional): The server for KStars. If None, a click on the button creates
             and starts one, which stop() stops.
+        watcher (openpogs.status.StatusWatcher, optional): Is told of a server that is created here.
     """
-    def __init__(self, master, pypogs_system, logger, server=None):
+    def __init__(self, master, pypogs_system, logger, server=None, watcher=None):
         super().__init__(master)
         self.sys = pypogs_system
         self.logger = logger
         self.server = server
+        self.watcher = watcher
         self._own_server = None
         self._work = None  # Thread: KStars can take a while to answer
         self._error = None
@@ -76,6 +78,8 @@ class KStarsFrame(ttk.Frame):
                 server = KStarsServer(self.sys)
                 server.start()
                 self.server = self._own_server = server
+                if self.watcher is not None:
+                    self.watcher.kstars = server
         except OSError as err:
             self._error = 'Another program uses the port for KStars. Is OpenPOGS open twice? ({})'.format(err)
             self._show()

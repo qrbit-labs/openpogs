@@ -22,6 +22,7 @@ import numpy as np
 import openpogs
 from openpogs.hardware import indi
 from openpogs.hardware.indi import IndiCamera, IndiMount, parse_identity, equatorial_to_horizontal, hour_angle
+from openpogs.profiles import apply_settings
 from openpogs.sim.sky import skyfield_time
 from openpogs.hardware.indi_client import IndiClient, IndiError, parse_number
 from .fake_indi import FakeIndiServer, FakeCamera, FakeMount, FakeDevice, Prop
@@ -171,6 +172,27 @@ class TestClient(unittest.TestCase):
     def test_wait_for_missing_property_times_out(self):
         with self.assertRaisesRegex(IndiError, 'Timed out'):
             self.client.wait_for_property('Gadget', 'MISSING', timeout=0.2)
+
+
+class TestFindDevices(unittest.TestCase):
+    def test_by_type(self):
+        server = FakeIndiServer(*(FakeDevice(name) for name in ('Mount', 'Camera', 'Focuser', 'Unknown')))
+        self.addCleanup(server.close)
+        for device, interface in zip(server.devices.values(), ('5', '6', '8')):  # Mount and camera have a guide port
+            device.add(Prop('Text', 'DRIVER_INFO', {'DRIVER_INTERFACE': interface}, perm='ro'))
+        for device in server.devices.values():
+            device.add(Prop('Switch', 'CONNECTION', {'CONNECT': 'Off', 'DISCONNECT': 'On'}))
+        address = '127.0.0.1:{}'.format(server.port)
+        self.assertEqual(IndiMount.find_devices(address), ['Mount@' + address, 'Unknown@' + address])
+        self.assertEqual(IndiCamera.find_devices(address), ['Camera@' + address, 'Unknown@' + address])
+        self.assertTrue(all(not device.received for device in server.devices.values()))  # Changes nothing
+
+    def test_no_server(self):
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        with self.assertRaisesRegex(AssertionError, 'No INDI server on this computer, port {}'.format(port)):
+            IndiMount.find_devices('localhost:{}'.format(port))
 
 
 class TestIndiCamera(unittest.TestCase):
@@ -534,6 +556,22 @@ class TestIndiMount(unittest.TestCase):
         self.assertEqual(mount.reversals, 0)
         self.assertNotIn(('TELESCOPE_TRACK_STATE', {'TRACK_OFF': 'On'}), self.fake.received)
 
+    def test_equatorial_limits(self):
+        mount = self.make(position='hadec')
+        mount.alt_limit, mount.azi_limit = (0, 80), (-60, 60)
+        mount.equatorial = True
+        self.assertEqual((mount.alt_limit, mount.azi_limit), ((-90, 90), (-60, 60)))
+        mount.alt_limit = (-20, 70)
+        mount.equatorial = True  # Is it already
+        self.assertEqual(mount.alt_limit, (-20, 70))
+        mount.equatorial = False
+        self.assertEqual(mount.alt_limit, (0, 80))
+        # From a profile, where alt_limit is first
+        self.assertEqual(apply_settings(mount, {'alt_limit': [-30, 60], 'azi_limit': [-70, 70], 'equatorial': True}), [])
+        self.assertEqual((mount.alt_limit, mount.azi_limit), ((-30, 60), (-70, 70)))
+        mount.equatorial = False
+        self.assertEqual(mount.alt_limit, (0, 80))
+
     def test_equatorial_position_while_following_a_star(self):
         """INDI sends no new RA/Dec while they don't change. The hour angle must keep up with the sky, also after more
         rate commands than IndiMount remembers."""
@@ -638,6 +676,11 @@ class TestRealIndi(unittest.TestCase):
         cls.server.terminate()
         cls.server.wait(10)
         cls.tmp.cleanup()
+
+    def test_find_devices(self):
+        address = '127.0.0.1:{}'.format(self.port)
+        self.assertEqual(IndiMount.find_devices(address), ['Telescope Simulator@' + address])
+        self.assertEqual(IndiCamera.find_devices(address), ['CCD Simulator@' + address])
 
     def test_ccd_simulator_fast_frames(self):
         camera = openpogs.Camera(model='indi', identity='CCD Simulator@127.0.0.1:{}'.format(self.port))

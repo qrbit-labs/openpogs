@@ -107,6 +107,7 @@ with clock.patch_astropy():  # pypogs uses the simulation clock too
         system.alignment.set_location_lat_lon(*LOCATION)
         system.alignment.set_alignment_enu()
         system.target.set_target_from_tle(tle)
+        system.target.name = name
         system.target.start_time = start
         system.target.end_time = start + timedelta(seconds=DURATION)
 

@@ -79,6 +79,12 @@ class CelestronMount(Mount, model='celestron'):
         port_list = ports.comports()
         return [(x.device, x.description) for x in port_list] if len(port_list) > 0 else []
 
+    @classmethod
+    def find_devices(cls, server=''):
+        """list of str: The serial ports of this computer. They are not opened, so any device can be behind them. Linux
+        also lists built-in ports that don't exist, without a description: those are left out."""
+        return sorted(port for port, description in cls.list_available_ports() if description != 'n/a')
+
     def _check_identity(self, identity):
         assert isinstance(identity, (str, int)), 'Identity must be a string or an int'
         if isinstance(identity, int):

@@ -52,6 +52,35 @@ SIDEREAL_RATE = 360 / 86164.0905  # deg/s: how fast the hour angle of a star gro
 class _IndiDevice:
     """PRIVATE: Connection handling shared by the INDI camera and mount."""
     connect_timeout = 10.0
+    _interface = 0  # What DRIVER_INTERFACE has for this type of device (basedevice.h in INDI)
+
+    @classmethod
+    def find_devices(cls, server=''):
+        """Find the devices of this type on an INDI server, by default the one on this computer. See
+        :meth:`openpogs.Mount.find_devices`."""
+        _, host, port = parse_identity('any@' + server)
+        client = IndiClient(host, port, timeout=3.0)
+        try:
+            client.connect()
+            end = system_time() + client.timeout
+            while not client.devices() and system_time() < end:
+                sleep(0.05)
+            client.wait_for_definitions()
+            found = [device for device in client.devices() if cls._is_this_type(client.get(device, 'DRIVER_INFO'))]
+        except IndiError:
+            raise AssertionError('No INDI server on {}, port {}. Start it first.'.format(
+                'this computer' if host == 'localhost' else host, port)) from None
+        finally:
+            client.close()
+        return ['{}@{}:{}'.format(device, host, port) for device in found]
+
+    @classmethod
+    def _is_this_type(cls, info):
+        """PRIVATE: bool: If a device can be of this type, from its DRIVER_INFO. True if it doesn't say."""
+        try:
+            return bool(int(info['DRIVER_INTERFACE']) & cls._interface)
+        except (TypeError, KeyError, ValueError):
+            return True
 
     def _indi_check_identity(self, identity):
         device, host, port = parse_identity(identity)
@@ -130,6 +159,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         On connect, the camera selects the 16-bit capture format the driver offers (e.g. ZWO's ASI_IMG_RAW16): ZWO
         drivers keep the format between runs, and the spot trackers' thresholds are set for 16-bit images.
     """
+    _interface = 2  # CCD_INTERFACE
     _driver_properties = ('exposure_time', 'frame_rate', 'gain', 'binning', 'size_readout', 'bayer_bin')
     fast_count = 100000  # Frames per fast-exposure run; renewed when it runs out
     settle_time = 0.3  # Seconds without updates before a frame or binning change counts as done
@@ -536,17 +566,21 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     Rate limit:
         From the TELESCOPE_TRACK_RATE limits (often 16384 arcsec/s, about 4.55 deg/s).
     """
+    _interface = 1  # TELESCOPE_INTERFACE
     answer_timeout = 2.0  # Seconds to wait for the driver to react to a rate command
     # A rate command returns as soon as the driver answers, but the driver then passes it on to the mount (for a
     # Celestron, over a 9600 baud serial line). Without a period a 5 degree slew sent thousands of commands a second.
     # 5 Hz, as the tracking loop.
     slew_update_period = 0.2
+    _driver_properties = ('equatorial',)
+
     def __init__(self, *args, **kwargs):
         self._client = None
         self._device = None
         self._position_source = None
         self._rate_history = [(0.0, 0.0, 0.0)]  # (time, alt rate, az rate) of recent rate commands, deg/s
         self._equatorial = False
+        self._altitude_limit = None  # alt_limit from before equatorial was set
         self._lock = Lock()
         self.reversals = 0  # Number of times tracking was switched off and on to reverse a rate
         super().__init__(*args, **kwargs)
@@ -615,8 +649,9 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     @property
     def equatorial(self):
         """bool: Get or set if the axes are hour angle ("azimuth") and declination ("altitude"), for a driver of an
-        equatorial mount that takes hour angle and declination rates. Default False. Setting it to True also sets
-        alt_limit to (-90, 90), as declinations are often negative."""
+        equatorial mount that takes hour angle and declination rates. Default False. The limits are then of these
+        axes too. Changing it to True sets alt_limit to (-90, 90), as declinations are often negative, and changing it
+        back restores the altitude limits. azi_limit stays the same, so set the hour angles that are safe."""
         return self._equatorial
     @equatorial.setter
     def equatorial(self, equatorial):
@@ -625,7 +660,11 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
             assert self.is_init, 'Must be initialised'
             for name in ('EQUATORIAL_EOD_COORD', 'GEOGRAPHIC_COORD'):
                 self._indi_wait(name)
-            self.alt_limit = (-90, 90)
+            if not self._equatorial:
+                self._altitude_limit = self.alt_limit
+                self.alt_limit = (-90, 90)
+        elif self._equatorial:
+            self.alt_limit = self._altitude_limit
         self._equatorial = equatorial
         self._log_debug('Set equatorial to: ' + str(equatorial))
 
