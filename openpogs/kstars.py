@@ -349,6 +349,8 @@ class KStarsServer:
         alignment.set_location_lat_lon(*location)
         if method in ('enu', 'equatorial'):
             alignment.set_alignment(method)
+        elif method is None and self.system.mount is not None:
+            self.system.use_mount_angles()
         self._logger.info('Location from KStars: {:.4f} N, {:.4f} E, {:.0f} m'.format(*location))
 
     def correct_kstars_clock(self):

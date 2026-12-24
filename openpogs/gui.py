@@ -41,9 +41,10 @@ import logging
 from .error_graph import ErrorGraphFrame, get_text_scale
 from .hardware import Camera, Mount
 from .kstars_frame import KStarsFrame, format_location
+from .pointing_window import PointingWindow
 from .profiles import DEVICES, Profiles, apply_profile, apply_settings, get_profile
 from .settings_form import CONTROL_GROUPS, TRACKER_GROUPS, SettingsForm
-from .status import MODE_NAMES, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
+from .status import MODE_NAMES, describe_alignment, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
     tracking_error
 
 COMMAND = 0
@@ -1349,8 +1350,6 @@ class HardwareFrame(ttk.Frame):
 class SetupWindow(tk.Toplevel):
     """Extends tk.Toplevel for everything that is set before tracking: the location, the alignment, and the devices with
     their settings. They can be saved together as a profile. Hidden until open() is called."""
-    ALIGNMENTS = {None: 'Not aligned', 'enu': "Uses the mount's own alignment (alt-az)",
-                  'equatorial': "Uses the mount's own alignment (equatorial)", 'observations': 'Aligned on the stars'}
     HINT = {'indi': 'Choose a device. For an INDI server on another computer, type @ and its address, then open the list',
             'celestron': 'Choose the serial port, e.g. /dev/ttyUSB0 or COM3',
             'alpaca': 'Choose a device, or type device@host:port, e.g. 0@192.168.1.20:11111',
@@ -1369,6 +1368,7 @@ class SetupWindow(tk.Toplevel):
         self.loaded = {'devices': {}}  # The profile that was loaded last, with the devices disconnected since
         self.failed = set()  # Devices that could not be connected
         self.settings_form = None  # The settings that are shown
+        self.pointing_window = None
         self._search = None  # The latest search for devices
         self._update_after = 1000
         self._update_stop = True
@@ -1407,9 +1407,9 @@ class SetupWindow(tk.Toplevel):
         frame.columnconfigure(0, weight=1)
         self.alignment_label = ttk.Label(frame, anchor=tk.W)
         self.alignment_label.grid(row=0, column=0, sticky=tk.W)
+        ttk.Button(frame, text='Check alignment', command=self.check_callback).grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
         for text, func in (('Align on the stars (moves the telescope)', self.sys.do_auto_star_alignment),
-                           ("Use the mount's own alignment (alt-az)", lambda: self.sys.alignment.set_alignment('enu')),
-                           ("Use the mount's own alignment (equatorial)", lambda: self.sys.alignment.set_alignment('equatorial'))):
+                           ("Use the mount's angles", self.sys.use_mount_angles)):
             ttk.Button(frame, text=text, command=lambda func=func: self._align(func)) \
                 .grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
 
@@ -1583,6 +1583,7 @@ class SetupWindow(tk.Toplevel):
         camera the coarse camera is used as one."""
         if self.sys.star_camera is None and self.sys.coarse_camera is not None and self.sys.coarse_camera.is_init:
             self.sys.add_star_camera_from_coarse()
+        self._use_default_alignment()
         try:
             for entry, value in zip(self.location_entries, self.sys.alignment.get_location_lat_lon_height()):
                 self._set_entry(entry, round(value, 6))
@@ -1615,8 +1616,7 @@ class SetupWindow(tk.Toplevel):
 
     def update(self):
         """Update what can change by itself: the alignment and the state of the devices."""
-        alignment = self.sys.alignment
-        self.alignment_label['text'] = 'Aligning...' if self.sys.is_aligning else self.ALIGNMENTS[alignment.method]
+        self.update_alignment()
         for role, row in self.rows.items():
             state = self.get_state(role)
             is_connected = state == 'connected'
@@ -1657,6 +1657,24 @@ class SetupWindow(tk.Toplevel):
         except Exception as err:
             ErrorPopup(self, err, self.logger)
         self.fill()
+
+    def _use_default_alignment(self):
+        """PRIVATE: Without an alignment, take the mount's angles as they are."""
+        if not self.sys.alignment.is_aligned and self.sys.alignment.is_located and self.sys.mount is not None \
+                and not self.sys.is_aligning:
+            self.sys.use_mount_angles()
+
+    def check_callback(self):
+        """Open the window that checks the alignment with a star or planet."""
+        if self.pointing_window is None:
+            # Belongs to the main window, to stay open next to the camera when Setup is closed
+            self.pointing_window = PointingWindow(self.master, self.sys, self.logger, on_change=self.update_alignment)
+        self.pointing_window.open()
+
+    def update_alignment(self):
+        """Show how the telescope is aligned."""
+        alignment = self.sys.alignment
+        self.alignment_label['text'] = 'Aligning...' if self.sys.is_aligning else describe_alignment(alignment)
 
     def _align(self, func):
         try:
@@ -1703,6 +1721,8 @@ class SetupWindow(tk.Toplevel):
             else:
                 if role == 'coarse_camera' and self._is_shared:
                     self.sys.clear_star_camera()  # Is the old one
+                if role == 'mount' and self.loaded['devices'].get('mount') and not self._is_loaded(role, model, identity):
+                    self.sys.alignment.clear_alignment()  # Was that of another mount
                 device = getattr(self.sys, 'add_' + role)(model=model, identity=identity,
                                                           name=DEVICES[role].replace(' c', 'C'))
                 self.failed.discard(role)
@@ -1772,7 +1792,7 @@ class SetupWindow(tk.Toplevel):
         elif not self.sys.alignment.is_aligned:
             self._show_message('Loaded {}. Align the telescope next.'.format(name))
         else:
-            self._show_message('Loaded {}. {}.'.format(name, self.ALIGNMENTS[self.sys.alignment.method]))
+            self._show_message('Loaded {}. {}.'.format(name, describe_alignment(self.sys.alignment)))
 
     def get_profile(self):
         """dict: The present setup. A device that is written here but not connected is in it too, with the settings from
@@ -1806,7 +1826,7 @@ class SetupWindow(tk.Toplevel):
         self.loaded = profile
         self._list_profiles()
         self._show_message('Saved {}.{}'.format(name, ' The alignment on the stars is not saved: align again next time.'
-                                                if self.sys.alignment.method == 'observations' else ''))
+                                                if self.sys.alignment.method in ('observations', 'objects') else ''))
 
     def delete_callback(self):
         name = self.profile_box.get().strip()
@@ -1860,8 +1880,12 @@ class SetupWindow(tk.Toplevel):
 
     def set_properties(self, role):
         """Set those that were changed."""
+        was_equatorial = self.sys.is_mount_equatorial
         if self.settings_form.apply():
             self.select(role)
+        if self.sys.is_mount_equatorial != was_equatorial and self.sys.alignment.is_located:
+            self.sys.use_mount_angles()  # Its angles mean something else now
+            self.update_alignment()
 
 
 class TargetFrame(ttk.Frame):
@@ -2087,7 +2111,7 @@ class AlignmentFrame(ttk.Frame):
             loc_string = 'Location: ' + format_location(self.sys.alignment.get_location_lat_lon_height())
         except AssertionError:
             loc_string = 'No location'
-        align_string = SetupWindow.ALIGNMENTS[self.sys.alignment.method]
+        align_string = describe_alignment(self.sys.alignment)
         self.status_label['text'] = loc_string + '\n' + align_string
 
         if not self._update_stop:

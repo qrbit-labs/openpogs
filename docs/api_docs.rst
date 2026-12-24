@@ -24,6 +24,9 @@ Installation and use of the GUI are described in the other pages of this documen
 .. automodule:: openpogs.profiles
    :members:
 
+.. automodule:: openpogs.pointing
+   :members: observe, get_error, get_visible_objects, get_enu_altaz, Observation, Error
+
 .. automodule:: openpogs.kstars
 .. autoclass:: openpogs.kstars.KStarsServer
    :members:

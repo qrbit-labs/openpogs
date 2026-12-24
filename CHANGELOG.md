@@ -51,8 +51,14 @@ link to the pull request.
 - **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
   *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
-- Alignment buttons say what they do: *Align on the stars*, or *Use the mount's own alignment* (alt-az or equatorial), which
-  trusts the angles that the mount reports. ([#31])
+- **Check alignment**, in *Setup and profiles*: centre a star or planet in the camera and click *Check* to see how far off
+  the mount is, and if that is inside the view of the coarse camera. *Correct* removes the error: one object corrects
+  mostly the azimuth, two or more also the tilt. It needs no plate solving, so it works with a small coarse field.
+  `openpogs.pointing` and `Alignment.set_alignment_from_objects` do the same in a script. With observations from three
+  nights with a CPC 800, up to 1.7 arcminutes was left after the correction. Not yet used on the sky. ([#PR])
+- **Aligned by default**: with a mount and a location, the GUI takes the mount's angles as they are (alt-az, or equatorial
+  if the mount has that set) and says *Alignment not checked* until that is done. `System.use_mount_angles` does this in a
+  script; without it, or another alignment, `System` still refuses to track. ([#PR])
 - **Without a star camera, the GUI uses the coarse camera** to align on the stars. Connect a star camera only if it is a
   separate one. ([#31])
 - **The devices that can be connected are listed** in *Which one*, in *Setup and profiles*: the mounts or cameras of the
@@ -250,3 +256,4 @@ Check your scripts for these differences:
 [#30]: https://github.com/qrbit-labs/openpogs/pull/30
 [#31]: https://github.com/qrbit-labs/openpogs/pull/31
 [#32]: https://github.com/qrbit-labs/openpogs/pull/32
+[#PR]: https://github.com/qrbit-labs/openpogs/pull/PR
