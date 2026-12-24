@@ -16,8 +16,8 @@ Mounts: INDI's standard mount interface can't do what pypogs needs (continuous, 
 custom track rates are rates in RA and Dec, and the INDI base class refuses to reverse a rate while tracking. This
 driver is therefore for INDI mount drivers whose TELESCOPE_TRACK_RATE sets *axis* rates, in arcseconds per second:
 TRACK_RATE_RA for the azimuth (primary) axis and TRACK_RATE_DE for the altitude (secondary) axis, such as the
-modified Celestron driver (see docs/hardware.rst). When the driver refuses to reverse a rate, tracking is switched off
-and on around the change. Equatorial mounts whose driver takes rates in hour angle and declination are
+modified Celestron driver (see docs/hardware.rst). Rates are reversed through zero, which INDI accepts; if a driver
+refuses that too, tracking is switched off and on around the change. Equatorial mounts whose driver takes rates in hour angle and declination are
 supported experimentally with IndiMount.equatorial. See IndiMount.
 """
 
@@ -516,8 +516,9 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     Rates:
         set_rate_alt_az(alt, azi) sends TRACK_RATE_DE = alt and TRACK_RATE_RA = azi, in arcseconds per second, with
         custom tracking on. This is how the modified Celestron driver works; most INDI drivers with custom
-        rates use RA/Dec sky rates instead, which only suit equatorial mounts (see below). If the driver answers that
-        it can't reverse a rate while tracking, tracking is switched off, the rate set, and tracking switched on again.
+        rates use RA/Dec sky rates instead, which only suit equatorial mounts (see below). INDI refuses to reverse a
+        rate while tracking, so a rate is reversed through zero. If the driver refuses that too, tracking is switched
+        off, the rate set, and tracking switched on again.
 
     Position:
         From MOUNT_AXES (PRIMARY = azimuth, SECONDARY = altitude) if the driver has it, otherwise HORIZONTAL_COORD,
@@ -646,14 +647,13 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     def _set_rate_alt_az(self, alt, azi):
         with self._lock:
             history = []
-            if self._equatorial:
-                # INDI refuses to go from one direction to the other while tracking, but not to go through zero. So the
-                # mount keeps tracking; the firmware reverses the motor.
-                _, last_alt, last_azi = self._rate_history[-1]
-                if alt * last_alt < 0 or azi * last_azi < 0:
-                    via = (0.0 if alt * last_alt < 0 else alt, 0.0 if azi * last_azi < 0 else azi)
-                    if self._send_rates(*via)[0]:
-                        history.append((self._sent, *via))
+            # INDI refuses to go from one direction to the other while tracking, but not to go through zero. So the mount
+            # keeps tracking, and an axis that doesn't reverse keeps moving; the firmware reverses the motor.
+            _, last_alt, last_azi = self._rate_history[-1]
+            if alt * last_alt < 0 or azi * last_azi < 0:
+                via = (0.0 if alt * last_alt < 0 else alt, 0.0 if azi * last_azi < 0 else azi)
+                if self._send_rates(*via)[0]:
+                    history.append((self._sent, *via))
             accepted, messages = self._send_rates(alt, azi)
             if not accepted:
                 # Usually "Cannot reverse tracking while tracking is engaged": switch tracking off and on around it.

@@ -453,14 +453,31 @@ class TestIndiMount(unittest.TestCase):
         np.testing.assert_allclose(moved, (0.5, -1.25), atol=0.01)
         np.testing.assert_allclose(self.fake.axes, mount.get_alt_az(), atol=0.02)
 
-    def test_reversal_switches_tracking_off_and_on(self):
+    def test_reversal_goes_through_zero(self):
+        """Tracking stays on, and the axis that doesn't reverse keeps moving."""
         mount = self.make()
         mount.set_rate_alt_az(0.1, 0.2)
         self.fake.received.clear()
+        mount.set_rate_alt_az(-0.1, 0.3)
+        self.assertEqual(self.fake.received, [
+            ('TELESCOPE_TRACK_RATE', {'TRACK_RATE_RA': 1080.0, 'TRACK_RATE_DE': 0.0}),
+            ('TELESCOPE_TRACK_RATE', {'TRACK_RATE_RA': 1080.0, 'TRACK_RATE_DE': -360.0})])
+        mount.set_rate_alt_az(0.1, -0.3)  # Both
+        self.assertEqual(self.fake.received[2:], [
+            ('TELESCOPE_TRACK_RATE', {'TRACK_RATE_RA': 0.0, 'TRACK_RATE_DE': 0.0}),
+            ('TELESCOPE_TRACK_RATE', {'TRACK_RATE_RA': -1080.0, 'TRACK_RATE_DE': 360.0})])
+        self.assertEqual(mount.reversals, 0)
+        self.assertTrue(self.fake.tracking)
+
+    def test_refused_reversal_switches_tracking_off_and_on(self):
+        mount = self.make()
+        mount.set_rate_alt_az(0.1, 0.2)
+        self.fake.refuse_zero = True
+        self.fake.received.clear()
         mount.set_rate_alt_az(-0.1, 0.2)
         names = [r[0] for r in self.fake.received]
-        self.assertEqual(names, ['TELESCOPE_TRACK_RATE', 'TELESCOPE_TRACK_STATE', 'TELESCOPE_TRACK_RATE',
-                                 'TELESCOPE_TRACK_STATE', 'TELESCOPE_TRACK_RATE'])
+        self.assertEqual(names, ['TELESCOPE_TRACK_RATE', 'TELESCOPE_TRACK_RATE', 'TELESCOPE_TRACK_STATE',
+                                 'TELESCOPE_TRACK_RATE', 'TELESCOPE_TRACK_STATE', 'TELESCOPE_TRACK_RATE'])
         self.assertEqual(mount.reversals, 1)
         self.assertTrue(self.fake.tracking)
         np.testing.assert_allclose(self.fake.rates, (-360, 720))
@@ -672,7 +689,7 @@ class TestRealIndi(unittest.TestCase):
                 time.sleep(1.0)
                 moved = (np.array(mount.get_alt_az()) - start) / (time.time() - t0)
                 np.testing.assert_allclose(moved, (alt, az), atol=0.003)
-            self.assertEqual(mount.reversals, 2)
+            self.assertEqual(mount.reversals, 0)
             mount.stop()
         finally:
             mount.deinitialize()
@@ -720,7 +737,7 @@ class TestSatTrackSimulator(unittest.TestCase):
             self.assertIsNotNone(segment, 'the simulator did not get the rates')
             time.sleep(0.5)
             np.testing.assert_allclose(self.error(), 0, atol=3)  # 1 ms at 0.6 deg/s is 2 arcsec
-        self.assertEqual(self.mount.reversals, 1)  # INDI refuses to reverse while tracking
+        self.assertEqual(self.mount.reversals, 0)  # INDI refuses to reverse while tracking, but not through zero
 
     def test_command_round_trip(self):
         """indiserver answers in several small writes; without quick acknowledgements each took 40 ms more."""
