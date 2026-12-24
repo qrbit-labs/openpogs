@@ -1349,8 +1349,8 @@ class HardwareFrame(ttk.Frame):
 class SetupWindow(tk.Toplevel):
     """Extends tk.Toplevel for everything that is set before tracking: the location, the alignment, and the devices with
     their settings. They can be saved together as a profile. Hidden until open() is called."""
-    ALIGNMENTS = {None: 'Not aligned', 'enu': 'Aligned: level, facing north', 'equatorial': 'Aligned: polar',
-                  'observations': 'Aligned on the stars'}
+    ALIGNMENTS = {None: 'Not aligned', 'enu': "Uses the mount's own alignment (alt-az)",
+                  'equatorial': "Uses the mount's own alignment (equatorial)", 'observations': 'Aligned on the stars'}
     HINT = {'indi': 'Choose a device. For an INDI server on another computer, type @ and its address, then open the list',
             'celestron': 'Choose the serial port, e.g. /dev/ttyUSB0 or COM3',
             'alpaca': 'Choose a device, or type device@host:port, e.g. 0@192.168.1.20:11111',
@@ -1408,8 +1408,8 @@ class SetupWindow(tk.Toplevel):
         self.alignment_label = ttk.Label(frame, anchor=tk.W)
         self.alignment_label.grid(row=0, column=0, sticky=tk.W)
         for text, func in (('Align on the stars (moves the telescope)', self.sys.do_auto_star_alignment),
-                           ('Mount is level and faces north', lambda: self.sys.alignment.set_alignment('enu')),
-                           ('Mount is polar aligned', lambda: self.sys.alignment.set_alignment('equatorial'))):
+                           ("Use the mount's own alignment (alt-az)", lambda: self.sys.alignment.set_alignment('enu')),
+                           ("Use the mount's own alignment (equatorial)", lambda: self.sys.alignment.set_alignment('equatorial'))):
             ttk.Button(frame, text=text, command=lambda func=func: self._align(func)) \
                 .grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
 

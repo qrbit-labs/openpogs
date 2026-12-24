@@ -303,6 +303,8 @@ without hardware* walks through the whole setup.
 - **Error graph.** `ControlLoopThread.error_history` has the signed error of every loop, as the window updates too
   slowly to show a swing. The azimuth error is multiplied by the cosine of the altitude. The scale fits the last 20 s in
   the present mode; larger errors leave the plot.
+- **Alignment buttons.** *Use the mount's own alignment* is `set_alignment_enu()` (alt-az) or
+  `set_alignment_equatorial()`: the mount's angles are taken as they are. None is chosen by default.
 - **Setup window.** `SetupWindow` replaces a window for each device, the location and the alignment. Changes there are
   refused while tracking, except for device settings.
 - **Finding devices.** `find_devices()` of a driver returns identities for the list in *Which one*. It must only ask for

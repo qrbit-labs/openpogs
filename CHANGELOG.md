@@ -51,6 +51,8 @@ link to the pull request.
 - **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
   *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
+- Alignment buttons say what they do: *Align on the stars*, or *Use the mount's own alignment* (alt-az or equatorial), which
+  trusts the angles that the mount reports. ([#31])
 - **Without a star camera, the GUI uses the coarse camera** to align on the stars. Connect a star camera only if it is a
   separate one. ([#31])
 - **The devices that can be connected are listed** in *Which one*, in *Setup and profiles*: the mounts or cameras of the
