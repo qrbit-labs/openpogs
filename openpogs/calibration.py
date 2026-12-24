@@ -154,6 +154,7 @@ class Calibration:
         self._latest = {}  # role: (image, posix time)
         self._goals = {}  # role: goal in pixels, before the calibration
         self._check()
+        self._star = system.target.target_object
         self._devices = {role: camera for role, camera in ((role, getattr(system, role)) for role in CAMERAS)
                          if camera is not None and not (role == 'star_camera' and camera is system.coarse_camera)}
         self._settings = {role: self._get_settings(camera) for role, camera in self._devices.items()}
@@ -426,6 +427,7 @@ class Calibration:
     def _check_stop(self):
         if self._stop.is_set():
             raise _Stopped('Stopped')
+        assert self._system.target.target_object is self._star, 'The target was changed'  # Would be far away
 
     def _sleep(self, seconds):
         """PRIVATE: Wait, unless stop() is called."""

@@ -206,6 +206,18 @@ class TestCalibration(SystemTestCase):
             self.assertEqual((str(result.error), result.is_running), ('Stopped', False))
             self.assertStill()
 
+    def test_target_is_changed(self):
+        self.add_devices(fine=False)
+        self.point_at_star()
+        result = self.system.calibrate_cameras()
+        self.assertTrue(wait_until(lambda: 'place' in result.progress, 20))
+        before = np.array(self.system.mount.get_alt_az())
+        self.system.target.set_target_from_ra_dec(0, 0)
+        with self.assertRaisesRegex(AssertionError, 'target was changed'):
+            result.wait()
+        self.assertStill()
+        np.testing.assert_allclose(self.system.mount.get_alt_az(), before, atol=.2)
+
     def test_mount_fails(self):
         self.add_devices(fine=False)
         self.point_at_star()
