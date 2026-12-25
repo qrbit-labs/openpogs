@@ -149,8 +149,8 @@ class TestApply(ProfileTestCase):
         self.assertIs(system.alignment._MX_itrf2mnt, matrix)
         profile['location'][0] += 1
         apply_profile(system, profile)
-        self.assertFalse(system.alignment.is_aligned)
-        self.assertIsNone(system.alignment.method)
+        self.assertEqual(system.alignment.method, 'enu')  # The mount's angles, not checked
+        self.assertIsNone(system.alignment.check)
 
     def test_does_not_move_mount_or_load_while_tracking(self):
         system = self.set_up()

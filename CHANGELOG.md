@@ -51,8 +51,25 @@ link to the pull request.
 - **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
   *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
-- Alignment buttons say what they do: *Align on the stars*, or *Use the mount's own alignment* (alt-az or equatorial), which
-  trusts the angles that the mount reports. ([#31])
+- *Setup and profiles* is clearer: it says what is missing before the telescope can be aligned, messages are at the bottom
+  of the window, a button is blue while something that was typed is not used yet, the *Settings* button of the device
+  that is shown is lighter, and types have names (*Simulated*). A typed location is no longer lost when a device is
+  connected. ([#36])
+- **Get from KStars**, next to the location in *Setup and profiles*, takes the location that is set in KStars. KStars has to
+  be open, but on Linux not connected. `openpogs.kstars.read_kstars_location` does the same in a script. ([#36])
+- **Check alignment**, in *Setup and profiles*: centre a star or planet in the camera and click *Check* to see how far off
+  the mount is, and if that is inside the view of the coarse camera. *Correct* removes the error: one object corrects
+  mostly the azimuth, two or more also the tilt. *Start again* undoes it.
+  The alignment is green once a star that wasn't used for the correction is close enough, and red if targets may be
+  outside the view.
+  It needs no plate solving, so it works with a small coarse field.
+  `openpogs.pointing` and `Alignment.set_alignment_from_objects` do the same in a script. With observations from three
+  nights with a CPC 800, up to 1.7 arcminutes was left after the correction. Not yet used on the sky. ([#36])
+- *Align on the stars* says what the telescope will do before it moves, and if the star camera's view is too small for it.
+  ([#36])
+- **Aligned by default**: with a mount and a location, the GUI takes the mount's angles as they are (alt-az, or equatorial
+  if the mount has that set) and says *Alignment not checked* until that is done. `System.use_mount_angles` does this in a
+  script; without it, or another alignment, `System` still refuses to track. ([#36])
 - **Without a star camera, the GUI uses the coarse camera** to align on the stars. Connect a star camera only if it is a
   separate one. ([#31])
 - **The devices that can be connected are listed** in *Which one*, in *Setup and profiles*: the mounts or cameras of the
@@ -98,6 +115,8 @@ link to the pull request.
 
 ### Fixed
 
+- Stopping while the telescope aligns on the stars stops it at once, also with *Abort* in KStars. Before, it first finished
+  the move to the next place, and the GUI froze until then. ([#36])
 - If tracking fails, the GUI shows why. The error that ended it is no longer replaced by "cannot join current thread",
   and the mount gets its second stop command. ([#31])
 - Stopping while the mount slews to the start of a pass, or waits for the satellite to rise, takes effect at once.
@@ -250,3 +269,4 @@ Check your scripts for these differences:
 [#30]: https://github.com/qrbit-labs/openpogs/pull/30
 [#31]: https://github.com/qrbit-labs/openpogs/pull/31
 [#32]: https://github.com/qrbit-labs/openpogs/pull/32
+[#36]: https://github.com/qrbit-labs/openpogs/pull/36

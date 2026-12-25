@@ -27,7 +27,7 @@ SETTING_NAMES = {
     # Cameras
     'flip_x': 'Flip left-right',
     'flip_y': 'Flip up-down',
-    'rotate_90': 'Quarter turns of the image',
+    'rotate_90': 'Turn the image',
     'plate_scale': 'Plate scale (\u2033/pixel)',
     'rotation': 'Rotation to the mount\'s axes (\u00b0)',
     'exposure_time': 'Exposure time (ms)',
@@ -127,6 +127,7 @@ EQUATORIAL_PARTS = {'altitude': 'declination', 'azimuth': 'hour angle'}
 
 # The values a setting can have, and what they are called
 SETTING_CHOICES = {
+    'rotate_90': {0: 'No', 1: '90\u00b0 left', 2: '180\u00b0', 3: '90\u00b0 right'},
     'sigma_mode': {'global_median_abs': 'Median, whole image', 'local_median_abs': 'Median, around each pixel',
                    'global_root_square': 'RMS, whole image', 'local_root_square': 'RMS, around each pixel'},
     'bg_subtract_mode': {'global_median': 'Median, whole image', 'local_median': 'Median, around each pixel',
@@ -213,6 +214,8 @@ class SettingField(ttk.Frame):
             ttk.Entry(self, textvariable=self.variables[0], width=10, justify=tk.CENTER).grid(sticky=tk.W)
         self.is_text = isinstance(value, str)
         self._shown = self._get_shown()
+        for variable in self.variables:
+            variable.trace_add('write', lambda *_: self.event_generate('<<Edited>>'))
 
     def _add(self, variable):
         self.variables.append(variable)
@@ -303,6 +306,8 @@ class SettingsForm(ttk.Frame):
                 self.fields[name].grid(row=row + i//2, column=column+1, sticky=tk.W, pady=1)
                 i += 1
             row += (i + 1) // 2
+        for field in self.fields.values():
+            field.bind('<<Edited>>', lambda event: self.event_generate('<<Edited>>'))
         for name, func in (('equatorial', self._name_axes), ('bayer_bin', self._name_plate_scale)):
             if name in self.fields:
                 self.fields[name].variables[0].trace_add('write', func)
@@ -336,7 +341,13 @@ class SettingsForm(ttk.Frame):
         value = getattr(self.item, name)
         if name == 'plate_scale':  # Is set without binning but read with it
             value /= self.item.binning
+        elif name == 'rotate_90' and value is not None:
+            value %= 4  # Can be any number of turns
         return value
+
+    def is_changed(self):
+        """bool: If something was filled in that is not set yet. The event <<Edited>> is made when this can change."""
+        return any(field.is_changed() for field in self.fields.values())
 
     def apply(self):
         """bool: Set the settings that were changed. False if one can't be: what was typed is kept, to correct it."""

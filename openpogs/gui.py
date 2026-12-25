@@ -40,10 +40,13 @@ import logging
 # Internal imports:
 from .error_graph import ErrorGraphFrame, get_text_scale
 from .hardware import Camera, Mount
+from .kstars import read_kstars_location
 from .kstars_frame import KStarsFrame, format_location
+from .pointing import can_recognise_stars, get_view_size
+from .pointing_window import PointingWindow
 from .profiles import DEVICES, Profiles, apply_profile, apply_settings, get_profile
 from .settings_form import CONTROL_GROUPS, TRACKER_GROUPS, SettingsForm
-from .status import MODE_NAMES, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
+from .status import MODE_NAMES, get_alignment_state, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
     tracking_error
 
 COMMAND = 0
@@ -168,6 +171,7 @@ class GUI:
 
         self.logger.debug('Loading KStarsFrame')
         self.kstars_frame = KStarsFrame(self.root, self.sys, self.logger, kstars, self.watcher)
+        self.setup_window.get_kstars_server = lambda: self.kstars_frame.server
         self.kstars_frame.grid(row=4, column=0, columnspan=2, padx=10, pady=(0,10), sticky=tk.E+tk.W)
 
         self._updated_frames = (self.message_frame, self.hardware_frame, self.live_frame, self.error_frame,
@@ -212,6 +216,7 @@ class GUI:
             # The name of this option depends on the version of Tk
             style.configure(name, indicatorsize=round(10*scale), indicatordiameter=round(10*scale),
                             indicatormargin=(1, 1, round(5*scale), 1))
+        style.configure('TCheckbutton', indicatorsize=round(14*scale), indicatordiameter=round(14*scale))
         for event in ('<MouseWheel>', '<Button-4>', '<Button-5>'):  # Scrolling must not choose another device
             self.root.unbind_class('TCombobox', event)
         for name in ('TCombobox', 'TSpinbox', 'TScrollbar'):
@@ -237,7 +242,8 @@ class GUI:
             style.configure(name, background='gray25', foreground='white', indicatorcolor='gray15')
             style.map(name, background=[('active', 'gray35')], foreground=[('disabled', 'gray55')],
                       indicatorcolor=[('selected', '#4aa3ff')])
-        for name, colour, active in (('ready', '#2e7d32', '#388e3c'), ('failed', '#b3261e', '#c5362e')):
+        for name, colour, active in (('ready', '#2e7d32', '#388e3c'), ('failed', '#b3261e', '#c5362e'),
+                                     ('changed', '#1f6fb5', '#2b80ca'), ('selected', 'gray50', 'gray55')):
             style.configure(name + '.TButton', background=colour, foreground='white')
             style.map(name + '.TButton', background=[('active', active)])
         self.bold_font = tk_font.nametofont('TkDefaultFont').copy()
@@ -445,7 +451,7 @@ class ControlPropertiesFrame(ttk.Frame):
             self.title(title)
             self.resizable(False, False)
             self.settings_form = None
-            ttk.Button(self, text='Set', command=self.set_properties).pack(side=tk.BOTTOM, fill=tk.X, pady=(10,0))
+            ttk.Button(self, text='Apply settings', command=self.set_properties).pack(side=tk.BOTTOM, fill=tk.X, pady=(10,0))
             ttk.Label(self, text='An empty field means no limit, or not used.', style='small.TLabel') \
                 .pack(side=tk.BOTTOM, anchor=tk.W, pady=(10,0))
             self.protocol('WM_DELETE_WINDOW', self.withdraw)
@@ -1346,11 +1352,36 @@ class HardwareFrame(ttk.Frame):
         self._update_stop = True
 
 
+ALIGNMENT_COLOURS = {'none': 'gray70', 'unsure': '#ffb74d', 'good': '#6fcf73', 'bad': '#ff9a8f'}
+STAR_ALIGNMENT_HELP = (
+    'The telescope turns to 8 places all around the sky, 40\u00b0 and 60\u00b0 up, and takes a picture at each. OpenPOGS '
+    'recognises the stars and works out how the mount stands.\n\n'
+    'It needs a clear sky, a star camera with a wide view, and cables that can follow almost a full turn. '
+    'Stop ends it at any time.')
+
+
+class TypeBox(ttk.Combobox):
+    """Extends tkinter.ttk.Combobox for the type of a device: shows its name, but get, set and insert use the model."""
+    NAMES = {'sim': 'Simulated', 'indi': 'INDI', 'alpaca': 'Alpaca', 'celestron': 'Celestron', 'ptgrey': 'FLIR',
+             'ni_daq': 'NI DAQ'}
+
+    def __init__(self, master, models, **kwargs):
+        super().__init__(master, values=[self.NAMES.get(model, model) for model in models], **kwargs)
+
+    def get(self):
+        shown = super().get().strip()
+        return next((model for model, name in self.NAMES.items() if name.lower() == shown.lower()), shown)
+
+    def set(self, value):
+        super().set(self.NAMES.get(value, value))
+
+    def insert(self, index, value):
+        super().insert(index, self.NAMES.get(value, value))
+
+
 class SetupWindow(tk.Toplevel):
     """Extends tk.Toplevel for everything that is set before tracking: the location, the alignment, and the devices with
     their settings. They can be saved together as a profile. Hidden until open() is called."""
-    ALIGNMENTS = {None: 'Not aligned', 'enu': "Uses the mount's own alignment (alt-az)",
-                  'equatorial': "Uses the mount's own alignment (equatorial)", 'observations': 'Aligned on the stars'}
     HINT = {'indi': 'Choose a device. For an INDI server on another computer, type @ and its address, then open the list',
             'celestron': 'Choose the serial port, e.g. /dev/ttyUSB0 or COM3',
             'alpaca': 'Choose a device, or type device@host:port, e.g. 0@192.168.1.20:11111',
@@ -1369,49 +1400,62 @@ class SetupWindow(tk.Toplevel):
         self.loaded = {'devices': {}}  # The profile that was loaded last, with the devices disconnected since
         self.failed = set()  # Devices that could not be connected
         self.settings_form = None  # The settings that are shown
+        self.pointing_window = None
         self._search = None  # The latest search for devices
         self._update_after = 1000
         self._update_stop = True
 
+        self.get_kstars_server = lambda: None  # Set by the GUI
+        self.message_label = ttk.Label(self, wraplength=round(700*get_text_scale()), justify=tk.LEFT, anchor=tk.W,
+                                       background='gray15', padding=round(6*get_text_scale()))
+        self.message_label.pack(side=tk.BOTTOM, fill=tk.X, pady=(10,0))  # Below the part that scrolls: always visible
         self.scroll_frame = ScrollableFrame(self)
         self.scroll_frame.pack(fill=tk.BOTH, expand=True)
         self.body = self.scroll_frame.body
-        self.body.columnconfigure((0,1), weight=1)
+        self.body.columnconfigure((0,1), weight=1, uniform='half')
         self._add_title('Profile', 0)
         frame = ttk.Frame(self.body)
         frame.grid(row=1, column=0, columnspan=2, sticky=tk.W+tk.E)
         frame.columnconfigure(0, weight=1)
-        self.profile_box = ttk.Combobox(frame, postcommand=self._list_profiles)
+        self._profile_name = tk.StringVar(self)
+        self._profile_name.trace_add('write', lambda *_: self._update_profile_buttons())
+        self.profile_box = ttk.Combobox(frame, postcommand=self._list_profiles, textvariable=self._profile_name)
         self.profile_box.grid(row=0, column=0, sticky=tk.W+tk.E, padx=(0,5))
         self.load_button = ttk.Button(frame, text='Load', command=self.load_callback)
         self.load_button.grid(row=0, column=1, padx=(5,0))
         ttk.Button(frame, text='Save', command=self.save_callback).grid(row=0, column=2, padx=(2,0))
-        ttk.Button(frame, text='Delete', command=self.delete_callback).grid(row=0, column=3, padx=(2,0))
-        self.message_label = ttk.Label(self.body, wraplength=round(700*get_text_scale()), justify=tk.LEFT, anchor=tk.W)
-        self.message_label.grid(row=2, column=0, columnspan=2, sticky=tk.W+tk.E, pady=(5,0))
+        self.delete_button = ttk.Button(frame, text='Delete', command=self.delete_callback)
+        self.delete_button.grid(row=0, column=3, padx=(2,0))
         self._show_message('Choose a profile to load, or type a name to save this setup.')
 
         self._add_title('Location', 3, columnspan=1)
         frame = ttk.Frame(self.body)
         frame.grid(row=4, column=0, sticky=tk.W+tk.N)
         self.location_entries = []
+        self._shown_location = ['', '', '']  # As it was filled in, to see if the user typed something else
         for row, text in enumerate(('Latitude (\u00b0 north)', 'Longitude (\u00b0 east)', 'Height (m)')):
             ttk.Label(frame, text=text).grid(row=row, column=0, sticky=tk.W, padx=(0,10))
             self.location_entries.append(ttk.Entry(frame, width=14, justify=tk.CENTER))
+            self.location_entries[-1].bind('<KeyRelease>', lambda event: self._update_location_button())
             self.location_entries[-1].grid(row=row, column=1, pady=1)
-        ttk.Button(frame, text='Set', command=self.location_callback).grid(row=0, rowspan=3, column=2, padx=10,
-                                                                          sticky=tk.N+tk.S)
+        frame.rowconfigure((0,1,2), weight=1)
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=0, rowspan=3, column=2, padx=10, sticky=tk.N+tk.S)
+        buttons.rowconfigure((0,1), weight=1, uniform='button')
+        self.location_button = ttk.Button(buttons, text='Use this location', command=self.location_callback)
+        self.location_button.grid(row=0, sticky=tk.NSEW)
+        self.kstars_button = ttk.Button(buttons, text='Get from KStars', command=self.kstars_location_callback)
+        self.kstars_button.grid(row=1, sticky=tk.NSEW, pady=(2,0))
         self._add_title('Alignment', 3, column=1, columnspan=1)
         frame = ttk.Frame(self.body)
         frame.grid(row=4, column=1, padx=(20,0), sticky=tk.W+tk.E+tk.N)
         frame.columnconfigure(0, weight=1)
         self.alignment_label = ttk.Label(frame, anchor=tk.W)
         self.alignment_label.grid(row=0, column=0, sticky=tk.W)
-        for text, func in (('Align on the stars (moves the telescope)', self.sys.do_auto_star_alignment),
-                           ("Use the mount's own alignment (alt-az)", lambda: self.sys.alignment.set_alignment('enu')),
-                           ("Use the mount's own alignment (equatorial)", lambda: self.sys.alignment.set_alignment('equatorial'))):
-            ttk.Button(frame, text=text, command=lambda func=func: self._align(func)) \
-                .grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
+        self.check_button = ttk.Button(frame, text='Check alignment', command=self.check_callback)
+        self.star_alignment_button = ttk.Button(frame, text='Align on the stars...', command=self.star_alignment_callback)
+        for button in (self.check_button, self.star_alignment_button):
+            button.grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
 
         self._add_title('Devices', 5)
         frame = ttk.Frame(self.body)
@@ -1422,7 +1466,7 @@ class SetupWindow(tk.Toplevel):
         self.rows = {}
         models = {'mount': Mount.supported_models(), 'receiver': ('ni_daq',)}
         for row, (role, title) in enumerate(DEVICES.items(), 1):
-            model = ttk.Combobox(frame, width=12, values=models.get(role, Camera.supported_models()))
+            model = TypeBox(frame, models.get(role, Camera.supported_models()), width=12)
             identity = ttk.Combobox(frame, width=34, postcommand=lambda role=role: self._find_devices(role))
             settings = ttk.Button(frame, text='Settings', command=lambda role=role: self.select(role))
             state = ttk.Label(frame, width=18, anchor=tk.W)
@@ -1572,6 +1616,31 @@ class SetupWindow(tk.Toplevel):
 
     def _list_profiles(self):
         self.profile_box['values'] = self.profiles.names()
+        self._update_profile_buttons()
+
+    def _update_profile_buttons(self):
+        """PRIVATE: Only a profile that exists can be loaded or deleted."""
+        exists = self._profile_name.get().strip() in self.profiles.names()
+        for button in (self.load_button, self.delete_button):
+            button.state(['!disabled' if exists else 'disabled'])
+
+    @property
+    def _is_location_typed(self):
+        """PRIVATE: bool: If the user typed a location that is not used yet."""
+        return [entry.get().strip() for entry in self.location_entries] != self._shown_location
+
+    def _update_location_button(self):
+        self.location_button['style'] = 'changed.TButton' if self._is_location_typed else 'TButton'
+
+    def _show_location(self):
+        """PRIVATE: Fill in the location that is used, over what was typed."""
+        try:
+            location = self.sys.alignment.get_location_lat_lon_height()
+        except AssertionError:  # None yet
+            location = '', '', ''
+        for entry, value in zip(self.location_entries, location):
+            self._set_entry(entry, round(value, 6) if value != '' else '')
+        self._shown_location = [entry.get() for entry in self.location_entries]
 
     @property
     def _is_shared(self):
@@ -1579,15 +1648,13 @@ class SetupWindow(tk.Toplevel):
         return self.sys.star_camera is not None and self.sys.star_camera is self.sys.coarse_camera
 
     def fill(self):
-        """Show the present setup in all entries. A device that is not connected keeps what was written. Without a star
-        camera the coarse camera is used as one."""
+        """Show the present setup in all entries. A device that is not connected keeps what was written, and so does a
+        location that is not used yet. Without a star camera the coarse camera is used as one."""
         if self.sys.star_camera is None and self.sys.coarse_camera is not None and self.sys.coarse_camera.is_init:
             self.sys.add_star_camera_from_coarse()
-        try:
-            for entry, value in zip(self.location_entries, self.sys.alignment.get_location_lat_lon_height()):
-                self._set_entry(entry, round(value, 6))
-        except AssertionError:
-            pass  # No location yet
+        self._use_default_alignment()
+        if not self._is_location_typed:
+            self._show_location()
         for role, row in self.rows.items():
             device = getattr(self.sys, role)
             if device is not None and not (role == 'star_camera' and self._is_shared):
@@ -1615,8 +1682,8 @@ class SetupWindow(tk.Toplevel):
 
     def update(self):
         """Update what can change by itself: the alignment and the state of the devices."""
-        alignment = self.sys.alignment
-        self.alignment_label['text'] = 'Aligning...' if self.sys.is_aligning else self.ALIGNMENTS[alignment.method]
+        self.update_alignment()
+        self._update_location_button()
         for role, row in self.rows.items():
             state = self.get_state(role)
             is_connected = state == 'connected'
@@ -1650,18 +1717,86 @@ class SetupWindow(tk.Toplevel):
             lat, lon, height = (float(entry.get()) for entry in self.location_entries)
             assert -90 <= lat <= 90, 'The latitude must be from -90 to 90'
             assert -360 <= lon <= 360, 'The longitude must be from -360 to 360'
-            alignment = self.sys.alignment
-            alignment.set_location_lat_lon(lat, lon, height)
-            if alignment.method in ('enu', 'equatorial'):  # Depends on the location
-                alignment.set_alignment(alignment.method)
+            self._set_location(lat, lon, height)
+            self._show_message('Location set.')
         except Exception as err:
             ErrorPopup(self, err, self.logger)
         self.fill()
 
-    def _align(self, func):
+    def kstars_location_callback(self):
+        """Take the location that is set in KStars now."""
         try:
             self._check_idle()
-            func()
+            server = self.get_kstars_server()
+            try:
+                *location, name = read_kstars_location()
+                if server is not None:
+                    server.set_kstars_location(location)
+            except AssertionError:  # Closed, or not on Linux. Then it is only known if KStars is connected
+                self.logger.debug('KStars did not give its location', exc_info=True)
+                location, name = server.kstars_location if server is not None else None, ''
+                assert location is not None, 'KStars is not open. Open it, wait until it has started, and try again.'
+            self._set_location(*location)
+            self._show_message('Location from KStars: {}.'.format(name or format_location(location)))
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+        self.fill()
+
+    def _set_location(self, lat, lon, height):
+        alignment = self.sys.alignment
+        alignment.set_location_lat_lon(lat, lon, height)
+        if alignment.method in ('enu', 'equatorial'):  # Depends on the location
+            alignment.set_alignment(alignment.method)
+        self._show_location()
+
+    def _use_default_alignment(self):
+        """PRIVATE: Without an alignment, take the mount's angles as they are."""
+        if not self.sys.alignment.is_aligned and self.sys.alignment.is_located and self.sys.mount is not None \
+                and not self.sys.is_aligning:
+            self.sys.use_mount_angles()
+
+    def check_callback(self):
+        """Open the window that checks the alignment with a star or planet."""
+        if self.pointing_window is None:
+            # Belongs to the main window, to stay open next to the camera when Setup is closed
+            self.pointing_window = PointingWindow(self.master, self.sys, self.logger, on_change=self.update_alignment)
+        self.pointing_window.open()
+
+    def update_alignment(self):
+        """Show how the telescope is aligned."""
+        state = get_alignment_state(self.sys)
+        text, colour = state.text, ALIGNMENT_COLOURS[state.level]
+        missing = [text for text, is_missing in (
+            ('set the location', not self.sys.alignment.is_located),
+            ('connect the mount', self.sys.mount is None or not self.sys.mount.is_init)) if is_missing]
+        if self.sys.is_aligning:
+            text, colour = 'Aligning...', 'white'
+        elif missing:
+            text, colour = ' and '.join(missing).capitalize() + ' first', ALIGNMENT_COLOURS['none']
+        self.alignment_label.configure(text=text, foreground=colour)
+        for button in (self.check_button, self.star_alignment_button):
+            button.state(['disabled' if missing else '!disabled'])
+
+    def star_alignment_callback(self):
+        """Explain what the alignment on the stars does before the telescope moves."""
+        try:
+            self._check_idle()
+            assert self.sys.mount is not None and self.sys.mount.is_init, 'Connect the mount first'
+            assert self.sys.star_camera is not None and self.sys.star_camera.is_init, \
+                'Connect the coarse camera or a star camera first'
+            assert self.sys.alignment.is_located, 'Set the location first'
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+            return
+        warning = '' if can_recognise_stars(self.sys.star_camera) else (
+            'The star camera sees {:.1f}\u00b0 \u00d7 {:.1f}\u00b0. That is probably too little to recognise the stars: about '
+            '8\u00b0 \u00d7 6\u00b0 is needed. Use Check alignment instead.'.format(*get_view_size(self.sys.star_camera)))
+        ConfirmPopup(self, 'Align on the stars', STAR_ALIGNMENT_HELP, 'Start', self._align_on_stars, warning)
+
+    def _align_on_stars(self):
+        try:
+            self._check_idle()
+            self.sys.do_auto_star_alignment()
         except Exception as err:
             ErrorPopup(self, err, self.logger)
         self.fill()
@@ -1703,6 +1838,8 @@ class SetupWindow(tk.Toplevel):
             else:
                 if role == 'coarse_camera' and self._is_shared:
                     self.sys.clear_star_camera()  # Is the old one
+                if role == 'mount' and self.loaded['devices'].get('mount') and not self._is_loaded(role, model, identity):
+                    self.sys.alignment.clear_alignment()  # Was that of another mount
                 device = getattr(self.sys, 'add_' + role)(model=model, identity=identity,
                                                           name=DEVICES[role].replace(' c', 'C'))
                 self.failed.discard(role)
@@ -1765,6 +1902,7 @@ class SetupWindow(tk.Toplevel):
             self._set_entry(row.model, wanted['model'])
             self._set_entry(row.identity, wanted['identity'])
         self.failed = {role for role in profile['devices'] if getattr(self.sys, role) is None}
+        self._show_location()
         self.fill()
         self.select(None)
         if problems:
@@ -1772,7 +1910,7 @@ class SetupWindow(tk.Toplevel):
         elif not self.sys.alignment.is_aligned:
             self._show_message('Loaded {}. Align the telescope next.'.format(name))
         else:
-            self._show_message('Loaded {}. {}.'.format(name, self.ALIGNMENTS[self.sys.alignment.method]))
+            self._show_message('Loaded {}. Alignment: {}.'.format(name, get_alignment_state(self.sys).text.lower()))
 
     def get_profile(self):
         """dict: The present setup. A device that is written here but not connected is in it too, with the settings from
@@ -1806,7 +1944,7 @@ class SetupWindow(tk.Toplevel):
         self.loaded = profile
         self._list_profiles()
         self._show_message('Saved {}.{}'.format(name, ' The alignment on the stars is not saved: align again next time.'
-                                                if self.sys.alignment.method == 'observations' else ''))
+                                                if self.sys.alignment.method in ('observations', 'objects') else ''))
 
     def delete_callback(self):
         name = self.profile_box.get().strip()
@@ -1829,6 +1967,7 @@ class SetupWindow(tk.Toplevel):
                       style='small.TLabel').pack(anchor=tk.W, pady=(10,0))
             return
         self._show_settings(device, DEVICES[role].lower(), lambda: self.set_properties(role))
+        self.rows[role].settings['style'] = 'selected.TButton'
         self._fit_width()
         self.scroll_frame.fit()
         if self.scroll_frame.is_scrolling:
@@ -1844,6 +1983,8 @@ class SetupWindow(tk.Toplevel):
         for child in self.properties_frame.winfo_children():
             child.destroy()
         self.settings_form = None
+        for row in self.rows.values():
+            row.settings['style'] = 'TButton'
 
     def _show_settings(self, device, name, callback=None):
         """PRIVATE: Show the settings of this device, with a button that calls callback."""
@@ -1856,12 +1997,22 @@ class SetupWindow(tk.Toplevel):
         self.settings_form.pack(fill=tk.X)
         ttk.Label(self.properties_frame, text='An empty field means no limit, or not used.', style='small.TLabel') \
             .pack(anchor=tk.W, pady=(5,0))
-        ttk.Button(self.properties_frame, text='Set', command=callback).pack(fill=tk.X, pady=(5,0))
+        self.settings_button = ttk.Button(self.properties_frame, text='Apply settings', command=callback)
+        self.settings_button.pack(fill=tk.X, pady=(5,0))
+        self.settings_form.bind('<<Edited>>', lambda event: self._update_settings_button())
+
+    def _update_settings_button(self):
+        self.settings_button['style'] = 'changed.TButton' if self.settings_form.is_changed() else 'TButton'
 
     def set_properties(self, role):
         """Set those that were changed."""
+        was_equatorial = self.sys.is_mount_equatorial
         if self.settings_form.apply():
             self.select(role)
+            self._show_message('Settings of the {} applied.'.format(DEVICES[role].lower()))
+        if self.sys.is_mount_equatorial != was_equatorial and self.sys.alignment.is_located:
+            self.sys.use_mount_angles()  # Its angles mean something else now
+            self.update_alignment()
 
 
 class TargetFrame(ttk.Frame):
@@ -2078,6 +2229,8 @@ class AlignmentFrame(ttk.Frame):
         # Create widgets and layout
         self.status_label = ttk.Label(self, justify=tk.LEFT)
         self.status_label.pack(anchor=tk.W)
+        self.alignment_label = ttk.Label(self)
+        self.alignment_label.pack(anchor=tk.W)
         self.update() # Sets status
 
     def update(self):
@@ -2087,8 +2240,10 @@ class AlignmentFrame(ttk.Frame):
             loc_string = 'Location: ' + format_location(self.sys.alignment.get_location_lat_lon_height())
         except AssertionError:
             loc_string = 'No location'
-        align_string = SetupWindow.ALIGNMENTS[self.sys.alignment.method]
-        self.status_label['text'] = loc_string + '\n' + align_string
+        self.status_label['text'] = loc_string
+        state = get_alignment_state(self.sys)
+        self.alignment_label.configure(text='Alignment: ' + state.text[0].lower() + state.text[1:],
+                                       foreground=ALIGNMENT_COLOURS[state.level])
 
         if not self._update_stop:
             self.after(self._update_after, self.update)
@@ -2325,5 +2480,41 @@ class ErrorPopup(tk.Toplevel):
         ttk.Button(self, text='Close', command=self.destroy).pack(fill=tk.BOTH)
 
 
+class ConfirmPopup(tk.Toplevel):
+    """Extends tkinter.Toplevel for explaining something before it is done.
 
+    Args:
+        master (tkinter.Widget): The window it belongs to.
+        title (str): Of the window.
+        text (str): What will happen.
+        action (str): Text of the button that does it.
+        callback (callable): Called when that is clicked, after this window is closed.
+        warning (str, optional): Why it may not work, shown in another colour.
+    """
+    def __init__(self, master, title, text, action, callback, warning=''):
+        super().__init__(master, padx=15, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
+        self.title(title)
+        self.resizable(False, False)
+        window = master.winfo_toplevel()
+        if window.winfo_viewable():  # Else this one would be hidden as well
+            self.transient(window)
+        self.callback = callback
+        width = round(480*get_text_scale())
+        ttk.Label(self, text=text, wraplength=width, justify=tk.LEFT).pack(anchor=tk.W)
+        self.warning_label = ttk.Label(self, text=warning, wraplength=width, justify=tk.LEFT, foreground='#ffb74d')
+        if warning:
+            self.warning_label.pack(anchor=tk.W, pady=(10,0))
+        frame = ttk.Frame(self)
+        frame.pack(fill=tk.X, pady=(15,0))
+        frame.columnconfigure((0, 1), weight=1, uniform='button')
+        self.action_button = ttk.Button(frame, text=action, command=self._act)
+        self.action_button.grid(row=0, column=0, sticky=tk.W+tk.E, padx=(0,2))
+        self.cancel_button = ttk.Button(frame, text='Cancel', command=self.destroy)
+        self.cancel_button.grid(row=0, column=1, sticky=tk.W+tk.E, padx=(2,0))
+        self.bind('<Escape>', lambda event: self.destroy())
+        self.cancel_button.focus_set()
+        self.grab_set()
 
+    def _act(self):
+        self.destroy()
+        self.callback()

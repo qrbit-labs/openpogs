@@ -8,6 +8,7 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 
 | Path | What it is |
 |---|---|
+| `openpogs/pointing.py` | Where stars and planets are, and the correction of the alignment with them |
 | `openpogs/system.py` | `System` (the top-level object), `Alignment` (location and mount orientation), `Target` (TLE or RA/Dec target) |
 | `openpogs/tracking.py` | `ControlLoopThread` (the closed-loop controller), `TrackingThread` (one per camera), `SpotTracker` (finds and follows the spot in images) |
 | `openpogs/hardware/` | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
@@ -303,8 +304,17 @@ without hardware* walks through the whole setup.
 - **Error graph.** `ControlLoopThread.error_history` has the signed error of every loop, as the window updates too
   slowly to show a swing. The azimuth error is multiplied by the cosine of the altitude. The scale fits the last 20 s in
   the present mode; larger errors leave the plot.
-- **Alignment buttons.** *Use the mount's own alignment* is `set_alignment_enu()` (alt-az) or
-  `set_alignment_equatorial()`: the mount's angles are taken as they are. None is chosen by default.
+- **Alignment.** Without another one, `SetupWindow.fill`, `apply_profile` and `use_kstars_location` call
+  `System.use_mount_angles()`, which is `set_alignment_enu()` or, if the mount has `equatorial` set,
+  `set_alignment_equatorial()`. The status line says that it isn't checked. `System` itself has no default.
+- **Checking the alignment** (`pointing.py`, `pointing_window.py`). `Alignment.check_object` compares the mount's angles with
+  where a star or planet is, and `set_alignment_from_objects` fits the rotation of the mount's axes to them (Kabsch).
+  Directions have no refraction, like those of the targets. The main axis is also one of the directions, with a weight of
+  1 for one object, else 0.01; with 0.1 it left 1 to 2 arcminutes on a mount that was tilted by 0.5°. While tracking,
+  the angles come from `Mount.state_cache`. With two objects, what is left only shows if their distance is right: a third
+  one tells more. `get_alignment_state` gives its text and colour; checking
+  a star that was used for the correction doesn't make it green. *Start again* goes back to `use_mount_angles()`, also after an alignment on the
+  stars. A correction isn't saved, like an alignment on the stars.
 - **Setup window.** `SetupWindow` replaces a window for each device, the location and the alignment. Changes there are
   refused while tracking, except for device settings.
 - **Finding devices.** `find_devices()` of a driver returns identities for the list in *Which one*. It must only ask for
@@ -342,7 +352,8 @@ public functions, so it works with any mount and no INDI driver has to change. I
   answers on D-Bus a few seconds before `/KStars/INDI` exists, so wait for that.
 - **Location and time.** KStars sends `GEOGRAPHIC_COORD` and `TIME_UTC` when it connects, and `TIME_UTC` again whenever
   its clock is set, but not a location that is changed later, nor that its clock is paused or sped up. The location is
-  used only if OpenPOGS has none or the operator asks for it. The time is only compared: one second is up to a degree
+  used only if OpenPOGS has none or the operator asks for it. *Get from KStars* in Setup asks for the present one
+  over D-Bus (`read_kstars_location`), and falls back to the one that was sent. The time is only compared: one second is up to a degree
   of a satellite's path, and KStars' clock can show any date.
 - **Safety.** Listens on 127.0.0.1 by default; sets the target only, unless `auto_start`; refuses a new target while
   tracking; disconnects a client that doesn't read within 2 s, so that it can't hold up an abort.

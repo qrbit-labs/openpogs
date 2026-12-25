@@ -13,6 +13,8 @@ import numpy as np
 from astropy import units as apy_unit
 from astropy.time import Time as apy_time
 
+from .pointing import get_view_radius
+
 DEG = chr(176)  # Degree (unicode) character
 
 MODE_NAMES = {
@@ -36,6 +38,49 @@ def format_duration(seconds):
     minutes, seconds = divmod(max(0, int(round(seconds))), 60)
     hours, minutes = divmod(minutes, 60)
     return '{}:{:02d}:{:02d}'.format(hours, minutes, seconds) if hours else '{}:{:02d}'.format(minutes, seconds)
+
+
+def format_angle(degrees):
+    """str: Degrees, or arcminutes if it is less than one, e.g. '1.7°' or '3′'."""
+    return '{:.1f}{}'.format(degrees, DEG) if degrees >= .995 else '{:.0f}\u2032'.format(degrees * 60)
+
+
+AlignmentState = namedtuple('AlignmentState', 'text level')
+AlignmentState.__doc__ = """How well the telescope is aligned.
+
+- text (str): In a few words, e.g. 'Checked: 3′ off at Vega'.
+- level (str): 'none' (not aligned), 'unsure' (not checked, or just good enough), 'good' or 'bad' (targets may be outside
+  the coarse camera's view).
+"""
+
+
+def get_alignment_state(system):
+    """AlignmentState: How well the telescope is aligned, as far as is known. Only a star that wasn't used to align it can
+    make it 'good'."""
+    alignment = system.alignment
+    if not alignment.is_aligned:
+        return AlignmentState('Not aligned', 'none')
+    if alignment.check is None:
+        return AlignmentState({'objects': 'Corrected. Check one more star',
+                               'observations': 'Aligned on the stars. Check one'}.get(alignment.method, 'Not checked'),
+                              'unsure')
+    name, error = alignment.check
+    text, radius = '{} off at {}'.format(format_angle(error.total), name), get_view_radius(system) or .5
+    if error.total > radius:
+        return AlignmentState(text, 'bad')
+    if name in alignment.fitted_objects:
+        return AlignmentState('Corrected. Check another star than ' + ' or '.join(alignment.fitted_objects), 'unsure')
+    return AlignmentState('Checked: ' + text, 'good' if error.total < radius / 2 else 'unsure')
+
+
+def alignment_warning(system):
+    """str or None: What to know about the alignment before tracking."""
+    alignment = system.alignment
+    if get_alignment_state(system).level == 'bad':
+        return 'The alignment is {} off: correct it in Setup'.format(format_angle(alignment.check[1].total))
+    if alignment.check is None and alignment.method in ('enu', 'equatorial'):
+        return 'Alignment not checked'
+    return None
 
 
 def target_name(target):
@@ -146,23 +191,26 @@ def get_status(system, kstars=None, is_moving=False, mount_error=None):
                       problem is None and target.has_target)
     if problem is not None:
         return Status(problem, 'todo', False)
+    warning = alignment_warning(system)
+    warning = '' if warning is None else '. ' + warning
     if not target.has_target:
         text = 'Ready. Choose a target: click Set Target'
         if kstars is not None:
             text += ', or right-click a satellite (Track satellite) or star (Goto) in KStars'
-        return Status(text, 'todo', False)
+        return Status(text + warning, 'todo', False)
     name = target_name(target)
     start, end = seconds_until(target.start_time), seconds_until(target.end_time)
     if end is not None and end <= 0:
         return Status('The pass of {} is over. Choose another target'.format(name), 'todo', False)
     if start is not None and start > 0:
-        return Status('{} arrives in {}. Click Start Tracking'.format(name, format_duration(start)), 'ready', True)
+        return Status('{} arrives in {}. Click Start Tracking'.format(name, format_duration(start)) + warning,
+                      'ready', True)
     if end is None and _altitude_now(system) < 0:
         return Status('{} is below the horizon'.format(name), 'ready', True)
     text = '{} is up'.format(name)
     if end is not None:
         text += ' for another {}'.format(format_duration(end))
-    return Status(text + '. Click Start Tracking', 'ready', True)
+    return Status(text + '. Click Start Tracking' + warning, 'ready', True)
 
 
 class StatusWatcher:

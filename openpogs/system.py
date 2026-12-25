@@ -43,6 +43,7 @@ from tifffile import imwrite as tiff_write
 
 # Internal imports:
 from tetra3 import Tetra3
+from . import pointing
 from .hardware import Camera, Mount, Receiver
 from .tracking import TrackingThread, ControlLoopThread
 
@@ -873,6 +874,17 @@ class System:
         self._stop_loop = False
         self._thread.start()
 
+    def use_mount_angles(self):
+        """Take the angles that the mount reports as they are, without correcting them: altitude and azimuth, or
+        declination and hour angle if the mount has `equatorial` set. Needs a mount and a location."""
+        assert self.mount is not None, 'No mount'
+        self.alignment.set_alignment('equatorial' if self.is_mount_equatorial else 'enu')
+
+    @property
+    def is_mount_equatorial(self):
+        """bool: If the mount reports declination and hour angle."""
+        return bool(getattr(self.mount, 'equatorial', False))
+
     def get_alt_az_of_target(self, times=None, time_step=.1):
         """Get the corrected altitude and azimuth angles and rates of the target from the current
         alignment.
@@ -983,12 +995,16 @@ class System:
             self.control_loop_thread.stop()
         except BaseException:
             self._logger.warning('Failed to stop control loop thread.', exc_info=True)
-        if self._thread is not None and self._thread.is_alive:
+        if self._thread is not None and self._thread.is_alive():
             self._stop_loop = True
-            try:
-                self._thread.join()
-            except BaseException:
-                self._logger.warning('Failed to join system worker thread.', exc_info=True)
+            # It waits for the mount to finish a move, so stop the mount first. Again and again, as it may just be about
+            # to start the next move
+            while self._thread.is_alive():
+                try:
+                    self.mount.stop()
+                except BaseException:
+                    self._logger.warning('Failed to stop mount.', exc_info=True)
+                self._thread.join(timeout=.2)
         if self.mount is not None and self.mount.is_init:
             try:
                 self.mount.stop()
@@ -1213,6 +1229,8 @@ class Alignment:
         self._MX_itrf2mnt = None  # Matrix transforming vectors in ITRF-xyz to MNT-xyz
         self._MX_mnt2itrf = None  # Inverse of above
         self._method = None  # How the alignment was made
+        self._check = None  # Latest comparison with a star or planet
+        self._fitted_objects = ()  # Stars and planets it was corrected with
         # Correction factors
         self._Alt0 = 0.0  # Altitude zero offset
         self._Cvd = 0.0  # Vertical deflection coefficient
@@ -1258,8 +1276,36 @@ class Alignment:
 
     @property
     def method(self):
-        """str or None: How the telescope was aligned: 'enu', 'equatorial' or 'observations' (of stars)."""
+        """str or None: How the telescope was aligned: 'enu', 'equatorial', 'observations' (of stars, with the star camera)
+        or 'objects' (stars and planets that were centred by hand)."""
         return self._method if self.is_aligned else None
+
+    @property
+    def check(self):
+        """tuple or None: The latest comparison with a star or planet: its name and how far off the telescope was
+        (openpogs.pointing.Error). None since the telescope was aligned."""
+        return self._check
+
+    @property
+    def fitted_objects(self):
+        """tuple of str: The stars and planets that the alignment was corrected with. Checking one of these again says little
+        about the rest of the sky."""
+        return self._fitted_objects if self.method == 'objects' else ()
+
+    def check_object(self, observation):
+        """Compare the alignment with a star or planet that was centred in the camera, and remember it as `check`.
+
+        Args:
+            observation (openpogs.pointing.Observation): From openpogs.pointing.observe().
+
+        Returns:
+            openpogs.pointing.Error: How far off the telescope is.
+        """
+        error = pointing.get_error(self, observation)
+        self._check = (observation.name, error)
+        self._logger.info('{} is {:.3f} deg off (altitude {:+.3f}, azimuth on the sky {:+.3f}).'.format(
+            observation.name, error.total, error.altitude, error.azimuth))
+        return error
 
     def set_alignment(self, method):
         """Align with set_alignment_enu() (method 'enu') or set_alignment_equatorial() ('equatorial')."""
@@ -1269,6 +1315,7 @@ class Alignment:
         """Forget the alignment. The telescope must be aligned again before tracking."""
         self._MX_itrf2mnt = None
         self._MX_mnt2itrf = None
+        self._check = None
         self._Alt0 = 0.0
         self._Cvd = 0.0
         self._Cnp = 0.0
@@ -1730,6 +1777,7 @@ class Alignment:
         # Set the values
         self._MX_itrf2mnt = np.vstack((Mx, My, Mz))
         self._method = 'observations'
+        self._check = None
         self._MX_mnt2itrf = self._MX_itrf2mnt.transpose()
         self._Alt0 = alt0
         self._Cvd = Cvd
@@ -1769,12 +1817,7 @@ class Alignment:
             automatically to coincide with the new ENU.
         """
         assert self.is_located, 'No location'
-        self._MX_itrf2mnt = self._MX_itrf2enu
-        self._method = 'enu'
-        self._MX_mnt2itrf = self._MX_enu2itrf
-        self._Alt0 = 0
-        self._Cvd = 0
-        self._Cnp = 0
+        self._set_mount_axes(self._MX_itrf2enu, 'enu')
 
     def set_alignment_equatorial(self):
         """Set the MNT frame to that of a polar aligned equatorial mount and zero all correction terms.
@@ -1787,12 +1830,51 @@ class Alignment:
             automatically to the new meridian.
         """
         assert self.is_located, 'No location'
+        self._set_mount_axes(self._get_mx_itrf2equatorial(), 'equatorial')
+
+    def set_alignment_from_objects(self, observations, equatorial=False):
+        """Correct the mount's angles with stars and planets that were centred in the camera, and zero all correction terms.
+
+        One object corrects mostly the azimuth, two or more also the tilt. They should be far apart.
+
+        Args:
+            observations (list of openpogs.pointing.Observation): From openpogs.pointing.observe().
+            equatorial (bool, optional): If the mount reports declination and hour angle, see
+                set_alignment_equatorial(). Default False.
+
+        Returns:
+            list of openpogs.pointing.Error: What is left for each object. With two or more objects a large error means
+            that one of them was wrong.
+        """
+        matrix, errors = self.fit_objects(observations, equatorial)
+        self._set_mount_axes(matrix, 'objects')
+        self._fitted_objects = tuple(item.name for item in observations)
+        self._logger.info('Aligned with ' + ', '.join('{} ({:.3f} deg left)'.format(item.name, error.total)
+                                                      for item, error in zip(observations, errors)) + '.')
+        return errors
+
+    def fit_objects(self, observations, equatorial=False):
+        """What set_alignment_from_objects() would do, without changing anything.
+
+        Returns:
+            tuple: The matrix from ITRF to MNT and a list of openpogs.pointing.Error.
+        """
+        assert self.is_located, 'No location'
+        return pointing.fit_rotation(observations, self._get_mx_itrf2equatorial() if equatorial else self._MX_itrf2enu)
+
+    def _get_mx_itrf2equatorial(self):
+        """PRIVATE: Matrix from ITRF to the axes of a polar aligned mount."""
         lon = np.deg2rad(self.get_location_lat_lon_height()[1])
-        self._method = 'equatorial'
-        self._MX_itrf2mnt = np.array([[np.sin(lon), -np.cos(lon), 0],  # Hour angle +90 deg, on the equator
-                                      [np.cos(lon), np.sin(lon), 0],  # The meridian, on the equator
-                                      [0, 0, 1]])  # The pole
-        self._MX_mnt2itrf = self._MX_itrf2mnt.transpose()
+        return np.array([[np.sin(lon), -np.cos(lon), 0],  # Hour angle +90 deg, on the equator
+                         [np.cos(lon), np.sin(lon), 0],  # The meridian, on the equator
+                         [0, 0, 1]])  # The pole
+
+    def _set_mount_axes(self, mx_itrf2mnt, method):
+        """PRIVATE: Set the MNT frame, without correction terms."""
+        self._MX_itrf2mnt = mx_itrf2mnt
+        self._MX_mnt2itrf = mx_itrf2mnt.transpose()
+        self._method = method
+        self._check = None
         self._Alt0 = 0
         self._Cvd = 0
         self._Cnp = 0

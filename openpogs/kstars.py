@@ -32,6 +32,8 @@ INDI has no passwords: whoever can reach the port can move the telescope. The se
 connections from the same computer unless another ``host`` is given.
 """
 
+import ast
+import json
 import math
 import socket
 import subprocess
@@ -141,6 +143,22 @@ def is_kstars_open():
         return True
     except AssertionError:
         return False
+
+
+def read_kstars_location():
+    """Ask the open KStars for its location. It doesn't have to be connected to OpenPOGS. Only on Linux.
+
+    Returns:
+        tuple: Latitude, longitude (degrees), height (m), and the name of the place (str, may be empty).
+    """
+    answer = _call_kstars('/KStars', 'location')
+    try:
+        place = json.loads(ast.literal_eval(answer)[0])  # A tuple with one string, as gdbus prints it
+        lat, lon, height = (float(place[key]) for key in ('latitude', 'longitude', 'elevation'))
+    except (ValueError, SyntaxError, LookupError, TypeError):
+        raise AssertionError('KStars gave no location: ' + answer) from None
+    assert -90 <= lat <= 90 and -360 <= lon <= 360, 'KStars gave no location: ' + answer
+    return lat, (lon + 180) % 360 - 180, height if math.isfinite(height) else 0., str(place.get('name') or '')
 
 
 def _can_kstars_connect():
@@ -338,6 +356,14 @@ class KStarsServer:
         error = self._clock_error
         return error if self.is_connected and error is not None and abs(error) > _CLOCK_TOLERANCE else None
 
+    def set_kstars_location(self, location):
+        """Correct what is known of KStars' location, as KStars doesn't say when it is changed.
+
+        Args:
+            location (tuple of float): Latitude, longitude (degrees) and height (m).
+        """
+        self._kstars_location = tuple(location)
+
     def use_kstars_location(self):
         """Take the location from KStars. Must not be tracking. If the mount is aligned to the horizon or the pole
         that is done again for the new location."""
@@ -349,6 +375,8 @@ class KStarsServer:
         alignment.set_location_lat_lon(*location)
         if method in ('enu', 'equatorial'):
             alignment.set_alignment(method)
+        elif method is None and self.system.mount is not None:
+            self.system.use_mount_angles()
         self._logger.info('Location from KStars: {:.4f} N, {:.4f} E, {:.0f} m'.format(*location))
 
     def correct_kstars_clock(self):

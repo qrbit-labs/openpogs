@@ -265,6 +265,21 @@ class TestLocationAndClock(TestServer):
                 self.server.use_kstars_location()
         self.assertLocation(*LOCATION[:2])
 
+    def test_read_location(self):
+        answer = '(\'{{"elevation":25,"latitude":{},"longitude":286,"name":"Saint-J\u00e9r\u00f4me","tz":2}}\',)'
+        with mock.patch.object(kstars, '_call_kstars', return_value=answer.format(45.8)) as call:
+            self.assertEqual(kstars.read_kstars_location(), (45.8, -74, 25, 'Saint-J\u00e9r\u00f4me'))
+            for bad in (answer.format(91), "('{}',)", "('',)", '()', ''):
+                call.return_value = bad
+                with self.subTest(bad), self.assertRaisesRegex(AssertionError, 'gave no location'):
+                    kstars.read_kstars_location()
+
+    def test_location_changed_in_kstars(self):
+        self.send_location(LOCATION[0] + 1, LOCATION[1])
+        self.assertIsNotNone(self.server.location_distance)
+        self.server.set_kstars_location(LOCATION)
+        self.assertIsNone(self.server.location_distance)
+
     def test_bad_location_is_refused(self):
         with self.assertRaisesRegex(IndiError, 'Not a location'):
             self.send_location(91, 0)

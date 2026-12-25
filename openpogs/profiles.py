@@ -170,8 +170,8 @@ def apply_profile(system, profile):
     """Set up a System from a profile. Devices that are not in the profile are removed; those that are connected already
     stay connected. Doesn't move the telescope.
 
-    One device that can't be connected doesn't stop the others. The alignment is cleared if the profile has none, but
-    an alignment on the stars stays if the mount and the location are still the same.
+    One device that can't be connected doesn't stop the others. The mount's angles are taken as they are, but an
+    alignment on the stars stays if the mount and the location are still the same.
 
     Args:
         system (openpogs.System): The System. Must not be tracking or moving.
@@ -185,7 +185,7 @@ def apply_profile(system, profile):
     devices, alignment, problems = profile['devices'], system.alignment, []
     is_linked = devices.get('star_camera') == 'coarse_camera'
     is_same_place = _is_same_location(alignment, profile['location'])
-    keep_alignment = is_same_place and alignment.method == 'observations' \
+    keep_alignment = is_same_place and alignment.method in ('observations', 'objects') \
         and _is_same(system.mount, devices.get('mount'))
 
     # First disconnect, as a device may be needed again in another place
@@ -219,7 +219,9 @@ def apply_profile(system, profile):
     if profile['location'] is not None:
         if not is_same_place:
             alignment.set_location_lat_lon(*profile['location'])
-        if profile['alignment'] is not None and not keep_alignment:
+        if not keep_alignment and system.mount is not None:
+            system.use_mount_angles()
+        elif not keep_alignment and profile['alignment'] is not None:
             alignment.set_alignment(profile['alignment'])
     items = _tracking_items(system)
     for name, settings in profile['tracking'].items():
