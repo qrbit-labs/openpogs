@@ -100,7 +100,8 @@ class PointingWindow(tk.Toplevel):
         self.table.destroy()  # An empty frame would keep its size
         self.table = ttk.Frame(self)
         self.correct_button.state(['!disabled' if self.observations else 'disabled'])
-        self.clear_button.state(['!disabled' if self.observations else 'disabled'])
+        is_corrected = self.sys.alignment.method in ('observations', 'objects')
+        self.clear_button.state(['!disabled' if self.observations or is_corrected else 'disabled'])
         if not self.observations:
             self._show_message('Nothing checked yet.')
             return []
@@ -172,6 +173,17 @@ class PointingWindow(tk.Toplevel):
             self.on_change()
 
     def clear_callback(self):
-        """Forget the objects. A correction that was made stays."""
+        """Forget the objects and any correction: use the mount's angles as they are."""
+        try:
+            assert not self.sys.control_loop_thread.is_running and not self.sys.is_aligning, 'Stop tracking first'
+            if self.sys.mount is not None and self.sys.alignment.is_located:
+                self.sys.use_mount_angles()
+        except Exception as err:
+            self.logger.debug('Did not start again', exc_info=True)
+            self._show_message(str(err) or type(err).__name__, RED)
+            return
         self.observations = []
         self._show()
+        self._show_message('Nothing checked yet. The mount\'s angles are used without a correction.')
+        if self.on_change is not None:
+            self.on_change()

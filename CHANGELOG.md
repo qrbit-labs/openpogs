@@ -53,7 +53,8 @@ link to the pull request.
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
 - **Check alignment**, in *Setup and profiles*: centre a star or planet in the camera and click *Check* to see how far off
   the mount is, and if that is inside the view of the coarse camera. *Correct* removes the error: one object corrects
-  mostly the azimuth, two or more also the tilt. It needs no plate solving, so it works with a small coarse field.
+  mostly the azimuth, two or more also the tilt. *Start again* undoes it.
+  It needs no plate solving, so it works with a small coarse field.
   `openpogs.pointing` and `Alignment.set_alignment_from_objects` do the same in a script. With observations from three
   nights with a CPC 800, up to 1.7 arcminutes was left after the correction. Not yet used on the sky. ([#36])
 - **Aligned by default**: with a mount and a location, the GUI takes the mount's angles as they are (alt-az, or equatorial

@@ -1408,10 +1408,8 @@ class SetupWindow(tk.Toplevel):
         self.alignment_label = ttk.Label(frame, anchor=tk.W)
         self.alignment_label.grid(row=0, column=0, sticky=tk.W)
         ttk.Button(frame, text='Check alignment', command=self.check_callback).grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
-        for text, func in (('Align on the stars (moves the telescope)', self.sys.do_auto_star_alignment),
-                           ("Use the mount's angles", self.sys.use_mount_angles)):
-            ttk.Button(frame, text=text, command=lambda func=func: self._align(func)) \
-                .grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
+        ttk.Button(frame, text='Align on the stars (moves the telescope)',
+                   command=lambda: self._align(self.sys.do_auto_star_alignment)).grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
 
         self._add_title('Devices', 5)
         frame = ttk.Frame(self.body)

@@ -250,6 +250,22 @@ class TestPointingWindow(WindowTestCase, NightTestCase):
         self.assertIn('Corrected', self.setup.alignment_label['text'])
         self.check('Capella', (0, 1.8))
         self.assertLess(self.system.alignment.check[1].total * 60, 1)
+        with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
+            self.window.clear_button.invoke()
+        self.assertEqual(self.window.message_label['text'], 'Stop tracking first')
+        self.assertEqual((self.system.alignment.method, len(self.window.observations)), ('objects', 3))
+        self.window.clear_button.invoke()  # Also undoes the correction
+        self.assertEqual((self.system.alignment.method, self.window.observations), ('enu', []))
+        self.assertIn('not checked', self.setup.alignment_label['text'])
+        self.assertTrue(self.window.clear_button.instate(['disabled']))
+
+    def test_start_again_after_star_alignment(self):
+        self.open_check()
+        self.assertTrue(self.window.clear_button.instate(['disabled']))
+        self.system.alignment._method = 'observations'
+        self.setup.check_callback()
+        self.window.clear_button.invoke()
+        self.assertEqual(self.system.alignment.method, 'enu')
 
     def test_coarse_view(self):
         camera = self.system.add_coarse_camera(model='sim', identity='coarse')
