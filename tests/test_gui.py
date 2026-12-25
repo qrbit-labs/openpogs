@@ -542,7 +542,9 @@ class TestSetup(WindowTestCase):
             gui.ttk.Combobox.set(box, typed)
             self.assertEqual(box.get(), model)
         for base in (openpogs.Mount, openpogs.Camera):
-            self.assertLessEqual(set(base.supported_models()), set(gui.TypeBox.NAMES))
+            for model in base.supported_models():
+                if base.get_driver(model).__module__.startswith('openpogs.'):  # Other tests add drivers
+                    self.assertIn(model, gui.TypeBox.NAMES)
 
     def test_buttons_of_settings(self):
         self.connect('coarse_camera', 'coarse')
