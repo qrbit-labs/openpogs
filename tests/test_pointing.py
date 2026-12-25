@@ -1,5 +1,6 @@
 """Tests of checking and correcting the alignment with stars and planets, with mounts whose tilt is known."""
 
+import time
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -207,6 +208,26 @@ class TestCorrection(NightTestCase):
         self.system.target.set_target_from_ra_dec(*pointing.STARS['Capella'])
         wanted = self.centre('Capella', (0, 1.8)) + (0, 1.8)
         self.assertLess(pointing._compare(wanted, self.system.get_alt_az_of_target()[0]).total * 60, 1)
+
+
+class TestStop(NightTestCase):
+    def test_stops_star_alignment_at_once(self):
+        """The first move takes 45 seconds or more. Also if stopped just when a move starts."""
+        mount = self.system.mount
+        self.system.add_star_camera(model='sim', identity='star')
+        for wait in (0, .5):
+            with self.subTest(wait=wait):
+                mount.set_position(45, 45)
+                self.system.do_auto_star_alignment()
+                time.sleep(wait)
+                start = time.time()
+                self.system.stop()
+                self.assertLess(time.time() - start, 2)
+                self.assertFalse(self.system.is_aligning)
+                position = mount.get_alt_az()
+                time.sleep(.3)
+                self.assertEqual(mount.get_alt_az(), position)
+                self.assertLess(abs(position[1] - 45), 20)  # On its way to -135
 
 
 class TestDefault(NightTestCase):

@@ -109,6 +109,8 @@ link to the pull request.
 
 ### Fixed
 
+- Stopping while the telescope aligns on the stars stops it at once, also with *Abort* in KStars. Before, it first finished
+  the move to the next place, and the GUI froze until then. ([#36])
 - If tracking fails, the GUI shows why. The error that ended it is no longer replaced by "cannot join current thread",
   and the mount gets its second stop command. ([#31])
 - Stopping while the mount slews to the start of a pass, or waits for the satellite to rise, takes effect at once.

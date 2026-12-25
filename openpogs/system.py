@@ -995,12 +995,16 @@ class System:
             self.control_loop_thread.stop()
         except BaseException:
             self._logger.warning('Failed to stop control loop thread.', exc_info=True)
-        if self._thread is not None and self._thread.is_alive:
+        if self._thread is not None and self._thread.is_alive():
             self._stop_loop = True
-            try:
-                self._thread.join()
-            except BaseException:
-                self._logger.warning('Failed to join system worker thread.', exc_info=True)
+            # It waits for the mount to finish a move, so stop the mount first. Again and again, as it may just be about
+            # to start the next move
+            while self._thread.is_alive():
+                try:
+                    self.mount.stop()
+                except BaseException:
+                    self._logger.warning('Failed to stop mount.', exc_info=True)
+                self._thread.join(timeout=.2)
         if self.mount is not None and self.mount.is_init:
             try:
                 self.mount.stop()
