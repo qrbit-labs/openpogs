@@ -32,8 +32,10 @@ class KStarsFrame(ttk.Frame):
         server (openpogs.kstars.KStarsServer, optional): The server for KStars. If None, a click on the button creates
             and starts one, which stop() stops.
         watcher (openpogs.status.StatusWatcher, optional): Is told of a server that is created here.
+        button_master (tkinter.Widget, optional): Where to put the button, if not in this frame. This frame is then only
+            shown when there is something to tell.
     """
-    def __init__(self, master, pypogs_system, logger, server=None, watcher=None):
+    def __init__(self, master, pypogs_system, logger, server=None, watcher=None, button_master=None):
         super().__init__(master)
         self.sys = pypogs_system
         self.logger = logger
@@ -48,10 +50,12 @@ class KStarsFrame(ttk.Frame):
         self._update_after = 1000
         self._update_stop = True
         self.columnconfigure(1, weight=1)
-        self.button = ttk.Button(self, text='Open KStars', width=18, command=self.open_callback)
+        self._has_button = button_master is None
+        self.button = ttk.Button(self if self._has_button else button_master, text='Open KStars', width=16,
+                                 command=self.open_callback)
         self.button.grid(row=0, column=0)
         self.notice_label = ttk.Label(self, anchor=tk.W, justify=tk.LEFT)
-        self.notice_label.grid(row=0, column=1, padx=10, sticky=tk.W+tk.E)
+        self.notice_label.grid(row=0, column=1, padx=10 if self._has_button else (0,10), sticky=tk.W+tk.E)
         self.action_buttons = [ttk.Button(self) for _ in range(2)]
         self.update()
 
@@ -146,8 +150,11 @@ class KStarsFrame(ttk.Frame):
                 button.grid(row=0, column=2+i, padx=(5, 0))
             else:
                 button.grid_forget()
+        if not self._has_button and self.winfo_manager() != ('grid' if text else ''):
+            if text: self.grid()
+            else: self.grid_remove()
         if self.winfo_width() > 1:  # Long texts get more lines, not a wider window
-            others = [self.button, *self.action_buttons[:len(actions)]]
+            others = [self.button] * self._has_button + self.action_buttons[:len(actions)]
             self.notice_label['wraplength'] = max(200, self.winfo_width() - 40
                                                   - sum(button.winfo_reqwidth() for button in others))
 

@@ -294,8 +294,9 @@ without hardware* walks through the whole setup.
   again.
 - **The stop button is never disabled**, whatever the status says. It is red only if there is something to stop, or if
   that isn't known.
-- **Camera view.** With *Auto*, the view follows the tracking mode, but only shows cameras that are running already:
-  showing a camera that is off starts it. It doesn't change while the next click on the image has a meaning
+- **Camera view.** With *Auto*, the view follows the tracking mode. When nothing is tracked it starts the coarse camera,
+  or the fine one if there is no other, to show where the telescope points. It tries that once: a camera that can't start
+  would keep the window busy. While tracking or aligning it starts nothing. It doesn't change while the next click on the image has a meaning
   (*Manual Acquire*, *Add Offset*, *Align Cameras*), and goes back from the fine camera only after 3 s without its track.
 - **Window size.** The camera image takes the room that is left. The controls on the left scroll if the window is too low
   (`ScrollableFrame`), but the large numbers (`ReadoutFrame`), *Start Tracking* and *Stop* are outside the scrolling
@@ -327,7 +328,8 @@ without hardware* walks through the whole setup.
   an old one would point the telescope the wrong way.
 - **Setting names.** `settings_form.py` shows the settings of devices, the control loop and trackers. A new one needs a name
   with its unit in `SETTING_NAMES`, and if it is a tuple what each number is in `SETTING_PARTS`; a test checks the names.
-- **Camera tools.** Hiding them also switches them off, or the next click on the image would do something unseen.
+- **Manual control** starts with the present position, so that a click on *Move the telescope* doesn't send it far away.
+- **Camera tools.** A line below them says what a click on the image does. Only one can be on. Hiding them also switches them off, or the next click on the image would do something unseen.
 - **Colours** are set in `GUI._set_styles`, for each widget also under the mouse and disabled. Buttons are flat, so leave
   a gap of 2 pixels between them. Section titles have the style `title.TLabel`.
 

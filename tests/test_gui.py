@@ -239,7 +239,7 @@ class TestWindow(WindowTestCase):
         button, message = window.tracking_control_frame.start_button, window.message_frame.message_label
         self.assertTrue(button.instate(['disabled']))
         self.assertIn('No mount', message['text'])
-        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\nOffline')
+        self.assertEqual(window.hardware_frame.buttons['mount']['text'], 'Mount\nNot connected')
         self.make_ready()
         self.set_target(250, 400)
         self.assertTrue(wait_until(lambda: window.root.update() or (button.instate(['!disabled'])
@@ -278,9 +278,15 @@ class TestWindow(WindowTestCase):
         window = self.open()
         frame = window.readout_frame
         frame.update()
-        self.assertEqual([label['text'] for label in frame.names], ['Error', 'Arrives in'])
+        self.assertEqual([label['text'] for label in frame.names], ['', 'Arrives in'])  # No error if not tracking
         self.assertRegex(frame.values[1]['text'], r'^4:\d\d$')
         loop, state = self.system.control_loop_thread, {'mode': 'FCL'}
+        self.system.target.clear_start_end_time()
+        frame.update()
+        self.assertEqual([label['text'] for label in frame.names + frame.values], [''] * 4)
+        with mock.patch.object(type(loop), 'is_running', True):
+            frame.update()
+            self.assertEqual([label['text'] for label in frame.values], ['\u2013', 'No end'])
         self.set_target(-10, 100)
         with mock.patch.object(type(loop), 'is_running', True), mock.patch('openpogs.gui.tracking_error') as error, \
                 mock.patch.object(type(loop), 'state_cache', state):
@@ -337,6 +343,11 @@ class TestWindow(WindowTestCase):
         kstars.is_connected = True
         window.kstars_frame.update()
         self.assertEqual(window.kstars_frame.button['text'], 'KStars connected')
+        self.assertFalse(window.kstars_frame.winfo_ismapped())  # Only if there is something to tell
+        kstars.clock_error = 600
+        window.kstars_frame.update()
+        window.root.update()
+        self.assertTrue(window.kstars_frame.winfo_ismapped())
 
     def test_details_and_advanced_are_hidden_until_opened(self):
         window = self.open()
@@ -361,8 +372,9 @@ class TestWindow(WindowTestCase):
         fine = self.system.add_fine_camera(model='sim', identity='fine')
         live = self.open().live_frame
         live.stop()
-        self.assertEqual(live.shown_camera, gui.NONE)
-        self.assertFalse(coarse.is_running or fine.is_running)  # The window doesn't start cameras by itself
+        self.assertEqual(live.shown_camera, gui.COARSE_CCL)  # To see where the telescope points
+        self.assertTrue(coarse.is_running)
+        self.assertFalse(fine.is_running)
         loop = self.system.control_loop_thread
         with mock.patch.object(type(coarse), 'is_running', True), mock.patch.object(type(loop), 'is_running', True):
             def shown(mode):
@@ -379,6 +391,99 @@ class TestWindow(WindowTestCase):
         live.camera_variable.set(gui.FINE_FCL)
         live.update()
         self.assertEqual(live.shown_camera, gui.FINE_FCL)
+
+    def test_auto_starts_a_camera_once(self):
+        self.make_ready()
+        live = self.open().live_frame
+        live.stop()
+        live.update()
+        self.assertEqual(live.canvas.itemcget(live.no_image_text, 'text'), 'No camera is connected')
+        coarse = self.system.add_coarse_camera(model='sim', identity='coarse')
+        with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
+            live.update()  # Tracking starts the cameras itself
+            self.assertFalse(coarse.is_running)
+        with mock.patch.object(coarse, 'start', side_effect=AssertionError('unplugged')) as start:
+            for _ in range(3): live.update()
+            start.assert_called_once()
+        self.assertEqual(live.shown_camera, gui.NONE)
+        self.system.clear_coarse_camera()
+        coarse = self.system.add_coarse_camera(model='sim', identity='coarse')
+        for _ in range(2):  # Again after tracking, which stops it
+            live.update()
+            self.assertTrue(coarse.is_running)
+            live.update()
+            coarse.stop()
+
+    def test_camera_tools_say_what_a_click_does(self):
+        self.make_ready()
+        live = self.open().live_frame
+        live.stop()
+        live.update()
+        tools = live.set_search_variable, live.add_offset_variable, live.set_goal_variable
+        self.assertIn('Tick one', live.hint_label['text'])
+        for tool in tools:
+            tool.set(True)
+            self.assertEqual([other.get() for other in tools], [other is tool for other in tools])  # One at a time
+            self.assertIn('choose the coarse', live.hint_label['text'])
+            for camera in (gui.COARSE_CCL, gui.FINE_FCL):
+                live.shown_camera = camera
+                live._show_hint()
+                self.assertIn('Click', live.hint_label['text'])
+            live.shown_camera = gui.NONE
+        tool.set(False)
+        self.assertIn('Tick one', live.hint_label['text'])
+
+    def test_manual_control(self):
+        self.make_ready()
+        window = self.open()
+        frame, mount = window.manual_control_frame, self.system.mount
+        mount.set_position(35, -120)
+        mount.get_alt_az()
+        window.manual_frame.button.invoke()
+        self.assertEqual(frame._get_typed(), ['35.00', '-120.00'])  # Not 0, 0: one click would go there
+        frame.coord_variable.set(gui.ENU)
+        self.assertEqual([round(float(text) % 360) for text in frame._get_typed()], [35, 240])
+        frame.alt_spinbox.set('50')
+        frame.coord_variable.set(gui.COMMAND)
+        self.assertEqual(frame._get_typed()[0], '50')  # Typed
+        with mock.patch.object(gui, 'ErrorPopup') as error, mock.patch.object(mount, 'move_to_alt_az') as move:
+            frame.send_button_callback()
+            self.assertEqual((move.call_args[0][0], round(move.call_args[0][1]) % 360), (50, 240))
+            move.reset_mock()
+            for text, message in (('x', 'has to be a number'), ('', 'has to be a number'), ('91', 'from 0 to 90')):
+                frame.alt_spinbox.set(text)
+                frame.send_button_callback()
+                self.assertIn(message, str(error.call_args[0][1]))
+            frame.alt_spinbox.set('50')
+            with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
+                frame.send_button_callback()
+            self.assertIn('Stop tracking', str(error.call_args[0][1]))
+            move.assert_not_called()
+
+    def test_check_alignment_button(self):
+        window = self.open()
+        button = window.alignment_frame.check_button
+        self.assertTrue(button.instate(['disabled']))
+        self.make_ready()
+        window.alignment_frame.update()
+        self.assertTrue(button.instate(['!disabled']))
+        button.invoke()
+        window.root.update()
+        self.assertTrue(window.setup_window.pointing_window.winfo_viewable())
+        self.assertFalse(window.setup_window.winfo_viewable())
+
+    def test_image_stays_when_controls_scroll(self):
+        window = self.open()
+        window.root.geometry('{}x{}'.format(window.root.winfo_width(), window.root.minsize()[1] + 30))
+        shown = []
+        for _ in range(2):
+            self.assertTrue(wait_until(lambda: window.root.update() or window.left_frame.is_scrolling
+                                       == window.left_frame.scrollbar.winfo_ismapped()))
+            shown.append((window.left_frame.is_scrolling, window.live_frame.winfo_rootx()))
+            window.root.geometry('{}x{}'.format(window.root.winfo_width(), window.root.winfo_reqheight()))
+            self.assertTrue(wait_until(lambda: window.root.update() or not window.left_frame.is_scrolling))
+        self.assertEqual([is_scrolling for is_scrolling, _ in shown], [True, False])
+        self.assertEqual(shown[0][1], shown[1][1])
 
     def test_resize(self):
         self.make_ready()
@@ -787,7 +892,7 @@ class TestSetup(WindowTestCase):
         def shown():
             self.window.hardware_frame.update()
             return row.state['text'], row.connect['text'], button['text'].split('\n')[1], row.identity.instate(['disabled'])
-        self.assertEqual(shown(), ('Not connected', 'Connect', 'Offline', False))
+        self.assertEqual(shown(), ('Not connected', 'Connect', 'Not connected', False))
         self.setup._set_entry(row.model, 'sim')
         self.setup._set_entry(row.identity, 'wrong')
         row.connect.invoke()
@@ -799,7 +904,7 @@ class TestSetup(WindowTestCase):
         self.system.fine_camera.plate_scale = 7
         row.connect.invoke()
         self.assertIsNone(self.system.fine_camera)
-        self.assertEqual(shown(), ('Not connected', 'Connect', 'Offline', False))
+        self.assertEqual(shown(), ('Not connected', 'Connect', 'Not connected', False))
         self.assertEqual((row.model.get(), row.identity.get()), ('sim', 'fine'))
         self.assertEqual(self.setup.get_profile()['devices']['fine_camera']['settings']['plate_scale'], 7)
         row.connect.invoke()

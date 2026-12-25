@@ -123,16 +123,16 @@ def _altitude_now(system):
 def _problem(system):
     """str or None: What has to be set up before a target can be tracked."""
     if system.mount is None:
-        return 'No mount. Click Setup to load a profile or connect one'
+        return 'No mount. Click Setup and profiles to load a profile or connect one'
     for device, name in ((system.mount, 'mount'), (system.coarse_camera, 'coarse camera'),
                          (system.star_camera, 'star camera'), (system.fine_camera, 'fine camera'),
                          (system.receiver, 'receiver')):
         if device is not None and not device.is_init:
             return 'The {} is not ready. Check it, then connect it in Setup'.format(name)
     if not system.alignment.is_located:
-        return 'No location. Click Setup to set it'
+        return 'No location. Click Setup and profiles to set it'
     if not system.alignment.is_aligned:
-        return 'The telescope is not aligned. Click Setup to align it'
+        return 'The telescope is not aligned. Click Setup and profiles to align it'
     return None
 
 

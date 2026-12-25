@@ -51,6 +51,12 @@ link to the pull request.
 - **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
   *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
+- **The main window is clearer**: with *Auto*, the coarse camera is shown as soon as it is connected, not only while
+  tracking. *Check alignment* is next to the alignment, and *Open KStars* next to *Set Target*. The *Camera tools* say
+  what a click on the image does. The marks on the image are brighter, the error and time are hidden when there are none,
+  and the image doesn't move when the controls on the left get a scrollbar. ([#37])
+- *Manual control* starts with the present position instead of 0, 0, says what is wrong with a position, and refuses to move
+  the telescope while tracking. ([#37])
 - *Setup and profiles* is clearer: it says what is missing before the telescope can be aligned, messages are at the bottom
   of the window, a button is blue while something that was typed is not used yet, the *Settings* button of the device
   that is shown is lighter, and types have names (*Simulated*). A typed location is no longer lost when a device is
@@ -115,6 +121,7 @@ link to the pull request.
 
 ### Fixed
 
+- `Alignment.get_enu_altaz_from_com_altaz` called itself without end. ([#37])
 - Stopping while the telescope aligns on the stars stops it at once, also with *Abort* in KStars. Before, it first finished
   the move to the next place, and the GUI froze until then. ([#36])
 - If tracking fails, the GUI shows why. The error that ended it is no longer replaced by "cannot join current thread",
@@ -270,3 +277,4 @@ Check your scripts for these differences:
 [#31]: https://github.com/qrbit-labs/openpogs/pull/31
 [#32]: https://github.com/qrbit-labs/openpogs/pull/32
 [#36]: https://github.com/qrbit-labs/openpogs/pull/36
+[#37]: https://github.com/qrbit-labs/openpogs/pull/37
