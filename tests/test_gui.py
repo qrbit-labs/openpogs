@@ -504,6 +504,73 @@ class TestSetup(WindowTestCase):
         self.setup.location_callback()
         self.assertIn('latitude', str(self.errors.call_args))
 
+    def test_typed_location_is_kept_until_used(self):
+        entry, button = self.setup.location_entries[0], self.setup.location_button
+        location = self.system.alignment.get_location_lat_lon_height
+        before = location()
+        self.assertEqual(str(button['style']), 'TButton')
+        self.setup._set_entry(entry, '10')
+        self.connect('coarse_camera', 'coarse')
+        self.assertEqual((entry.get(), str(button['style'])), ('10', 'changed.TButton'))
+        self.assertEqual(location(), before)
+        button.invoke()
+        self.assertAlmostEqual(location()[0], 10)
+        self.assertEqual(str(button['style']), 'TButton')
+        self.setup._set_entry(entry, '100')
+        button.invoke()
+        self.assertEqual(entry.get(), '100')  # To correct it
+
+    def test_alignment_says_what_is_missing(self):
+        buttons = self.setup.check_button, self.setup.star_alignment_button
+        def shown():
+            self.setup.update()
+            return self.setup.alignment_label['text'], {button.instate(['disabled']) for button in buttons}
+        self.assertEqual(shown()[1], {False})
+        self.setup.disconnect_callback('mount')
+        self.assertEqual(shown(), ('Connect the mount first', {True}))
+        self.system.alignment._location = None
+        self.assertEqual(shown(), ('Set the location and connect the mount first', {True}))
+        self.setup.rows['mount'].connect.invoke()
+        self.assertEqual(shown(), ('Set the location first', {True}))
+
+    def test_types_have_names(self):
+        box = self.setup.rows['fine_camera'].model
+        self.assertIn('Simulated', box['values'])
+        self.setup._set_entry(box, 'sim')
+        self.assertEqual((gui.ttk.Combobox.get(box), box.get()), ('Simulated', 'sim'))
+        for typed, model in (('indi', 'indi'), ('INDI', 'indi'), ('simulated ', 'sim'), ('other', 'other'), ('', '')):
+            gui.ttk.Combobox.set(box, typed)
+            self.assertEqual(box.get(), model)
+        for base in (openpogs.Mount, openpogs.Camera):
+            self.assertLessEqual(set(base.supported_models()), set(gui.TypeBox.NAMES))
+
+    def test_buttons_of_settings(self):
+        self.connect('coarse_camera', 'coarse')
+        styles = {role: str(row.settings['style']) for role, row in self.setup.rows.items()}
+        self.assertEqual([role for role, style in styles.items() if style == 'selected.TButton'], ['coarse_camera'])
+        self.assertEqual(str(self.setup.settings_button['style']) or 'TButton', 'TButton')
+        camera, field = self.system.coarse_camera, self.setup.settings_form.fields['rotate_90']
+        for turns, text in ((3, '90\u00b0 right'), (-1, '90\u00b0 right'), (4, 'No')):
+            camera.rotate_90 = turns
+            self.setup.select('coarse_camera')
+            field = self.setup.settings_form.fields['rotate_90']
+            self.assertEqual(field._get_shown(), [text])
+        field.set('90\u00b0 left')
+        self.assertEqual(str(self.setup.settings_button['style']), 'changed.TButton')
+        self.setup.settings_button.invoke()
+        self.assertEqual(camera.rotate_90, 1)
+        self.assertEqual(str(self.setup.settings_button['style']) or 'TButton', 'TButton')
+
+    def test_profile_buttons(self):
+        buttons = self.setup.load_button, self.setup.delete_button
+        for name, is_disabled in (('', True), ('Roof', True)):
+            self.setup.profile_box.set(name)
+            self.assertEqual({button.instate(['disabled']) for button in buttons}, {is_disabled})
+        self.setup.save_callback()
+        self.assertEqual({button.instate(['disabled']) for button in buttons}, {False})
+        self.setup.profile_box.set('Roo')
+        self.assertEqual({button.instate(['disabled']) for button in buttons}, {True})
+
     def test_settings(self):
         self.setup.select('mount')
         self.setup.settings_form.fields['max_rate'].set('1', '2')
@@ -639,6 +706,7 @@ class TestSetup(WindowTestCase):
         popup = frame.coarse_popup
         self.assertEqual(set(popup.settings_form.fields), set(tracker.available_properties))
         for name, choices in settings_form.SETTING_CHOICES.items():
+            if name not in popup.settings_form.fields: continue
             for value, text in choices.items():
                 popup.settings_form.fields[name].set(text)
                 popup.set_properties()

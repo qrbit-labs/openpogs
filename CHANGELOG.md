@@ -51,6 +51,10 @@ link to the pull request.
 - **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
   *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
+- *Setup and profiles* is clearer: it says what is missing before the telescope can be aligned, messages are at the bottom
+  of the window, a button is blue while something that was typed is not used yet, the *Settings* button of the device
+  that is shown is lighter, and types have names (*Simulated*). A typed location is no longer lost when a device is
+  connected. ([#36])
 - **Get from KStars**, next to the location in *Setup and profiles*, takes the location that is set in KStars. KStars has to
   be open, but on Linux not connected. `openpogs.kstars.read_kstars_location` does the same in a script. ([#36])
 - **Check alignment**, in *Setup and profiles*: centre a star or planet in the camera and click *Check* to see how far off

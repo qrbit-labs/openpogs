@@ -64,7 +64,7 @@ that guide are under *Advanced settings*, and most of its status values under *D
 its type, then choose it in *Which one*, which lists what was found, and click *Connect*. For INDI, start the INDI server
 first; if it runs on another computer, type ``@`` and its address (e.g. ``@192.168.1.20``) and open the list.
 
-For the location, type it and click *Set*, or click *Get from KStars* if KStars is open. On Windows and macOS, KStars also
+For the location, type it and click *Use this location*, or click *Get from KStars* if KStars is open. On Windows and macOS, KStars also
 has to be connected to OpenPOGS (see below).
 
 With a mount and a location, OpenPOGS takes the angles that the mount reports as they are. They can be degrees off, also after
