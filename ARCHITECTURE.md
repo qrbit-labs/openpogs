@@ -312,7 +312,8 @@ without hardware* walks through the whole setup.
   Directions have no refraction, like those of the targets. The main axis is also one of the directions, with a weight of
   1 for one object, else 0.01; with 0.1 it left 1 to 2 arcminutes on a mount that was tilted by 0.5°. While tracking,
   the angles come from `Mount.state_cache`. With two objects, what is left only shows if their distance is right: a third
-  one tells more. *Start again* goes back to `use_mount_angles()`, also after an alignment on the
+  one tells more. `get_alignment_state` gives its text and colour; checking
+  a star that was used for the correction doesn't make it green. *Start again* goes back to `use_mount_angles()`, also after an alignment on the
   stars. A correction isn't saved, like an alignment on the stars.
 - **Setup window.** `SetupWindow` replaces a window for each device, the location and the alignment. Changes there are
   refused while tracking, except for device settings.

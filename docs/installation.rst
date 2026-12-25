@@ -67,7 +67,8 @@ first; if it runs on another computer, type ``@`` and its address (e.g. ``@192.1
 With a mount and a location, OpenPOGS takes the angles that the mount reports as they are. They can be degrees off, also after
 aligning with a hand controller. *Check alignment* shows how much: point the telescope at a bright star or planet, centre
 it in the camera, choose it in the list and click *Check*. If it is too far off, check a second one in another part of
-the sky and click *Correct*. *Start again* undoes a correction. Do this again after restarting OpenPOGS or moving the mount.
+the sky and click *Correct*. *Start again* undoes a correction. Then check one more:
+the alignment turns green if that one is close too. Do this again after restarting OpenPOGS or moving the mount.
 
 To keep the setup, type a name in *Profile* and click *Save*. Next time, choose the name and click *Load*: this
 connects all devices and sets everything again, without moving the telescope. An alignment on the stars or a correction is not saved, so do

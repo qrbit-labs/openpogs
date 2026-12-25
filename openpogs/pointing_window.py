@@ -143,7 +143,7 @@ class PointingWindow(tk.Toplevel):
             is_inside = error.total < radius
             text += ', {} the view of the coarse camera ({} from its centre to the edge).'.format(
                 'inside' if is_inside else 'outside', format_angle(radius))
-            colour = GREEN if error.total < radius / 2 else ORANGE
+            colour = GREEN if error.total < radius / 2 else ORANGE if is_inside else RED
         else:
             text += '.'
         if max(item.total for item in left) > _MAX_LEFT and len(left) > 1:
@@ -167,8 +167,8 @@ class PointingWindow(tk.Toplevel):
             self._show_message(str(err) or type(err).__name__, RED)
             return
         self._show()
-        self._show_message('Corrected. This is not saved in the profile: check again after restarting OpenPOGS or moving '
-                           'the mount.', GREEN)
+        self._show_message('Corrected. Now check another star: if it is close too, the correction works. It is not saved in '
+                           'the profile: do this again after restarting OpenPOGS or moving the mount.', ORANGE)
         if self.on_change is not None:
             self.on_change()
 

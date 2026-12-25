@@ -11,7 +11,8 @@ from astropy.coordinates import SkyCoord
 from openpogs import pointing
 from openpogs.pointing import Error, Observation, get_enu_altaz, get_error, get_visible_objects, observe
 from openpogs.sim.clock import clock
-from openpogs.status import alignment_warning, describe_alignment, format_angle
+from openpogs.gui import ConfirmPopup
+from openpogs.status import alignment_warning, format_angle, get_alignment_state
 from tests.test_gui import LOCATION, SystemTestCase, WindowTestCase
 
 NIGHT = datetime(2026, 12, 16, 17, 0, 0, tzinfo=timezone.utc)
@@ -118,14 +119,17 @@ class TestCheck(NightTestCase):
 
     def test_descriptions(self):
         alignment = self.system.alignment
-        self.assertEqual(describe_alignment(alignment), 'Not aligned')
+        self.assertEqual(get_alignment_state(self.system), ('Not aligned', 'none'))
         self.system.use_mount_angles()
-        self.assertEqual(describe_alignment(alignment), "Uses the mount's angles, not checked")
+        self.assertEqual(get_alignment_state(self.system), ('Not checked', 'unsure'))
         self.assertEqual(alignment_warning(self.system), 'Alignment not checked')
         alignment._check = ('Vega', Error(0, .05, .05))
-        self.assertEqual(describe_alignment(alignment), "Uses the mount's angles, 3′ off at Vega")
+        self.assertEqual(get_alignment_state(self.system), ('Checked: 3′ off at Vega', 'good'))
         self.assertIsNone(alignment_warning(self.system))
+        alignment._check = ('Vega', Error(0, .4, .4))  # Inside the view, but near the edge
+        self.assertEqual(get_alignment_state(self.system), ('Checked: 24′ off at Vega', 'unsure'))
         alignment._check = ('Vega', Error(0, 1.7, 1.7))
+        self.assertEqual(get_alignment_state(self.system), ('1.7° off at Vega', 'bad'))
         self.assertIn('1.7° off: correct it', alignment_warning(self.system))
         self.assertEqual([format_angle(x) for x in (0, .5, .999, 2)], ['0′', '30′', '1.0°', '2.0°'])
 
@@ -235,10 +239,11 @@ class TestPointingWindow(WindowTestCase, NightTestCase):
     def test_check_and_correct(self):
         self.open_check()
         self.assertEqual(self.system.alignment.method, 'enu')  # By default
-        self.assertIn('not checked', self.setup.alignment_label['text'])
+        self.assertIn('Not checked', self.setup.alignment_label['text'])
         self.assertTrue(self.window.correct_button.instate(['disabled']))
         self.assertIn('One object', self.check('Saturn', (0, 1.8)))
         self.assertRegex(self.setup.alignment_label['text'], 'off at Saturn')
+        self.assertEqual(get_alignment_state(self.system).level, 'bad')
         self.assertNotIn('fit together', self.check('Vega', (0, 1.8)))
         self.assertEqual(len(self.window.observations), 2)
         self.check('Vega', (0, 1.8))  # Again: replaces the first
@@ -248,15 +253,20 @@ class TestPointingWindow(WindowTestCase, NightTestCase):
         move.assert_not_called()
         self.assertEqual(self.system.alignment.method, 'objects')
         self.assertIn('Corrected', self.setup.alignment_label['text'])
+        self.assertEqual(get_alignment_state(self.system).level, 'unsure')
+        self.check('Vega', (0, 1.8))  # Was used for the correction, so it proves nothing
+        self.assertEqual(get_alignment_state(self.system), ('Corrected. Check another star than Saturn or Vega', 'unsure'))
         self.check('Capella', (0, 1.8))
         self.assertLess(self.system.alignment.check[1].total * 60, 1)
+        self.assertEqual(get_alignment_state(self.system).level, 'good')
+        self.assertIn('off at Capella', self.setup.alignment_label['text'])
         with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
             self.window.clear_button.invoke()
         self.assertEqual(self.window.message_label['text'], 'Stop tracking first')
         self.assertEqual((self.system.alignment.method, len(self.window.observations)), ('objects', 3))
         self.window.clear_button.invoke()  # Also undoes the correction
         self.assertEqual((self.system.alignment.method, self.window.observations), ('enu', []))
-        self.assertIn('not checked', self.setup.alignment_label['text'])
+        self.assertIn('Not checked', self.setup.alignment_label['text'])
         self.assertTrue(self.window.clear_button.instate(['disabled']))
 
     def test_start_again_after_star_alignment(self):
@@ -266,6 +276,29 @@ class TestPointingWindow(WindowTestCase, NightTestCase):
         self.setup.check_callback()
         self.window.clear_button.invoke()
         self.assertEqual(self.system.alignment.method, 'enu')
+
+    def test_star_alignment_asks_first(self):
+        self.setup = self.open().setup_window
+        def get_popup():
+            return next((child for child in self.setup.winfo_children() if isinstance(child, ConfirmPopup)), None)
+        with mock.patch('openpogs.gui.ErrorPopup') as error, \
+                mock.patch.object(type(self.system), 'do_auto_star_alignment') as align:
+            self.setup.star_alignment_callback()
+            self.assertIn('camera first', str(error.call_args[0][1]))
+            self.assertIsNone(get_popup())
+            camera = self.system.add_coarse_camera(model='sim', identity='coarse')
+            camera.size_readout = (1280, 960)
+            self.setup.fill()
+            for scale, has_warning in ((4.95, True), (30, False)):
+                camera.plate_scale = scale
+                self.setup.star_alignment_callback()
+                self.assertEqual('too little' in get_popup().warning_label['text'], has_warning)
+                get_popup().cancel_button.invoke()
+                self.assertIsNone(get_popup())
+            align.assert_not_called()
+            self.setup.star_alignment_callback()
+            get_popup().action_button.invoke()
+            align.assert_called_once_with()
 
     def test_coarse_view(self):
         camera = self.system.add_coarse_camera(model='sim', identity='coarse')

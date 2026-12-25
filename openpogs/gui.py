@@ -41,10 +41,11 @@ import logging
 from .error_graph import ErrorGraphFrame, get_text_scale
 from .hardware import Camera, Mount
 from .kstars_frame import KStarsFrame, format_location
+from .pointing import can_recognise_stars, get_view_size
 from .pointing_window import PointingWindow
 from .profiles import DEVICES, Profiles, apply_profile, apply_settings, get_profile
 from .settings_form import CONTROL_GROUPS, TRACKER_GROUPS, SettingsForm
-from .status import MODE_NAMES, describe_alignment, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
+from .status import MODE_NAMES, get_alignment_state, StatusWatcher, format_duration, highest_altitude, seconds_until, target_name, \
     tracking_error
 
 COMMAND = 0
@@ -1347,6 +1348,14 @@ class HardwareFrame(ttk.Frame):
         self._update_stop = True
 
 
+ALIGNMENT_COLOURS = {'none': 'gray70', 'unsure': '#ffb74d', 'good': '#6fcf73', 'bad': '#ff9a8f'}
+STAR_ALIGNMENT_HELP = (
+    'The telescope turns to 8 places all around the sky, 40\u00b0 and 60\u00b0 up, and takes a picture at each. OpenPOGS '
+    'recognises the stars and works out how the mount stands.\n\n'
+    'It needs a clear sky, a star camera with a wide view, and cables that can follow almost a full turn. '
+    'Stop ends it at any time.')
+
+
 class SetupWindow(tk.Toplevel):
     """Extends tk.Toplevel for everything that is set before tracking: the location, the alignment, and the devices with
     their settings. They can be saved together as a profile. Hidden until open() is called."""
@@ -1408,8 +1417,8 @@ class SetupWindow(tk.Toplevel):
         self.alignment_label = ttk.Label(frame, anchor=tk.W)
         self.alignment_label.grid(row=0, column=0, sticky=tk.W)
         ttk.Button(frame, text='Check alignment', command=self.check_callback).grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
-        ttk.Button(frame, text='Align on the stars (moves the telescope)',
-                   command=lambda: self._align(self.sys.do_auto_star_alignment)).grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
+        ttk.Button(frame, text='Align on the stars...',
+                   command=self.star_alignment_callback).grid(column=0, sticky=tk.W+tk.E, pady=(2,0))
 
         self._add_title('Devices', 5)
         frame = ttk.Frame(self.body)
@@ -1671,13 +1680,30 @@ class SetupWindow(tk.Toplevel):
 
     def update_alignment(self):
         """Show how the telescope is aligned."""
-        alignment = self.sys.alignment
-        self.alignment_label['text'] = 'Aligning...' if self.sys.is_aligning else describe_alignment(alignment)
+        state = get_alignment_state(self.sys)
+        self.alignment_label.configure(text='Aligning...' if self.sys.is_aligning else state.text,
+                                       foreground='white' if self.sys.is_aligning else ALIGNMENT_COLOURS[state.level])
 
-    def _align(self, func):
+    def star_alignment_callback(self):
+        """Explain what the alignment on the stars does before the telescope moves."""
         try:
             self._check_idle()
-            func()
+            assert self.sys.mount is not None and self.sys.mount.is_init, 'Connect the mount first'
+            assert self.sys.star_camera is not None and self.sys.star_camera.is_init, \
+                'Connect the coarse camera or a star camera first'
+            assert self.sys.alignment.is_located, 'Set the location first'
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+            return
+        warning = '' if can_recognise_stars(self.sys.star_camera) else (
+            'The star camera sees {:.1f}\u00b0 \u00d7 {:.1f}\u00b0. That is probably too little to recognise the stars: about '
+            '8\u00b0 \u00d7 6\u00b0 is needed. Use Check alignment instead.'.format(*get_view_size(self.sys.star_camera)))
+        ConfirmPopup(self, 'Align on the stars', STAR_ALIGNMENT_HELP, 'Start', self._align_on_stars, warning)
+
+    def _align_on_stars(self):
+        try:
+            self._check_idle()
+            self.sys.do_auto_star_alignment()
         except Exception as err:
             ErrorPopup(self, err, self.logger)
         self.fill()
@@ -1790,7 +1816,7 @@ class SetupWindow(tk.Toplevel):
         elif not self.sys.alignment.is_aligned:
             self._show_message('Loaded {}. Align the telescope next.'.format(name))
         else:
-            self._show_message('Loaded {}. {}.'.format(name, describe_alignment(self.sys.alignment)))
+            self._show_message('Loaded {}. Alignment: {}.'.format(name, get_alignment_state(self.sys).text.lower()))
 
     def get_profile(self):
         """dict: The present setup. A device that is written here but not connected is in it too, with the settings from
@@ -2100,6 +2126,8 @@ class AlignmentFrame(ttk.Frame):
         # Create widgets and layout
         self.status_label = ttk.Label(self, justify=tk.LEFT)
         self.status_label.pack(anchor=tk.W)
+        self.alignment_label = ttk.Label(self)
+        self.alignment_label.pack(anchor=tk.W)
         self.update() # Sets status
 
     def update(self):
@@ -2109,8 +2137,10 @@ class AlignmentFrame(ttk.Frame):
             loc_string = 'Location: ' + format_location(self.sys.alignment.get_location_lat_lon_height())
         except AssertionError:
             loc_string = 'No location'
-        align_string = describe_alignment(self.sys.alignment)
-        self.status_label['text'] = loc_string + '\n' + align_string
+        self.status_label['text'] = loc_string
+        state = get_alignment_state(self.sys)
+        self.alignment_label.configure(text='Alignment: ' + state.text[0].lower() + state.text[1:],
+                                       foreground=ALIGNMENT_COLOURS[state.level])
 
         if not self._update_stop:
             self.after(self._update_after, self.update)
@@ -2347,5 +2377,41 @@ class ErrorPopup(tk.Toplevel):
         ttk.Button(self, text='Close', command=self.destroy).pack(fill=tk.BOTH)
 
 
+class ConfirmPopup(tk.Toplevel):
+    """Extends tkinter.Toplevel for explaining something before it is done.
 
+    Args:
+        master (tkinter.Widget): The window it belongs to.
+        title (str): Of the window.
+        text (str): What will happen.
+        action (str): Text of the button that does it.
+        callback (callable): Called when that is clicked, after this window is closed.
+        warning (str, optional): Why it may not work, shown in another colour.
+    """
+    def __init__(self, master, title, text, action, callback, warning=''):
+        super().__init__(master, padx=15, pady=10, bg=ttk.Style().lookup('TFrame', 'background'))
+        self.title(title)
+        self.resizable(False, False)
+        window = master.winfo_toplevel()
+        if window.winfo_viewable():  # Else this one would be hidden as well
+            self.transient(window)
+        self.callback = callback
+        width = round(480*get_text_scale())
+        ttk.Label(self, text=text, wraplength=width, justify=tk.LEFT).pack(anchor=tk.W)
+        self.warning_label = ttk.Label(self, text=warning, wraplength=width, justify=tk.LEFT, foreground='#ffb74d')
+        if warning:
+            self.warning_label.pack(anchor=tk.W, pady=(10,0))
+        frame = ttk.Frame(self)
+        frame.pack(fill=tk.X, pady=(15,0))
+        frame.columnconfigure((0, 1), weight=1, uniform='button')
+        self.action_button = ttk.Button(frame, text=action, command=self._act)
+        self.action_button.grid(row=0, column=0, sticky=tk.W+tk.E, padx=(0,2))
+        self.cancel_button = ttk.Button(frame, text='Cancel', command=self.destroy)
+        self.cancel_button.grid(row=0, column=1, sticky=tk.W+tk.E, padx=(2,0))
+        self.bind('<Escape>', lambda event: self.destroy())
+        self.cancel_button.focus_set()
+        self.grab_set()
 
+    def _act(self):
+        self.destroy()
+        self.callback()

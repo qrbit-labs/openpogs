@@ -54,9 +54,13 @@ link to the pull request.
 - **Check alignment**, in *Setup and profiles*: centre a star or planet in the camera and click *Check* to see how far off
   the mount is, and if that is inside the view of the coarse camera. *Correct* removes the error: one object corrects
   mostly the azimuth, two or more also the tilt. *Start again* undoes it.
+  The alignment is green once a star that wasn't used for the correction is close enough, and red if targets may be
+  outside the view.
   It needs no plate solving, so it works with a small coarse field.
   `openpogs.pointing` and `Alignment.set_alignment_from_objects` do the same in a script. With observations from three
   nights with a CPC 800, up to 1.7 arcminutes was left after the correction. Not yet used on the sky. ([#36])
+- *Align on the stars* says what the telescope will do before it moves, and if the star camera's view is too small for it.
+  ([#36])
 - **Aligned by default**: with a mount and a location, the GUI takes the mount's angles as they are (alt-az, or equatorial
   if the mount has that set) and says *Alignment not checked* until that is done. `System.use_mount_angles` does this in a
   script; without it, or another alignment, `System` still refuses to track. ([#36])

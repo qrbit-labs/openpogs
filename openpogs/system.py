@@ -1226,6 +1226,7 @@ class Alignment:
         self._MX_mnt2itrf = None  # Inverse of above
         self._method = None  # How the alignment was made
         self._check = None  # Latest comparison with a star or planet
+        self._fitted_objects = ()  # Stars and planets it was corrected with
         # Correction factors
         self._Alt0 = 0.0  # Altitude zero offset
         self._Cvd = 0.0  # Vertical deflection coefficient
@@ -1280,6 +1281,12 @@ class Alignment:
         """tuple or None: The latest comparison with a star or planet: its name and how far off the telescope was
         (openpogs.pointing.Error). None since the telescope was aligned."""
         return self._check
+
+    @property
+    def fitted_objects(self):
+        """tuple of str: The stars and planets that the alignment was corrected with. Checking one of these again says little
+        about the rest of the sky."""
+        return self._fitted_objects if self.method == 'objects' else ()
 
     def check_object(self, observation):
         """Compare the alignment with a star or planet that was centred in the camera, and remember it as `check`.
@@ -1837,6 +1844,7 @@ class Alignment:
         """
         matrix, errors = self.fit_objects(observations, equatorial)
         self._set_mount_axes(matrix, 'objects')
+        self._fitted_objects = tuple(item.name for item in observations)
         self._logger.info('Aligned with ' + ', '.join('{} ({:.3f} deg left)'.format(item.name, error.total)
                                                       for item, error in zip(observations, errors)) + '.')
         return errors

@@ -45,24 +45,40 @@ def format_angle(degrees):
     return '{:.1f}{}'.format(degrees, DEG) if degrees >= .995 else '{:.0f}\u2032'.format(degrees * 60)
 
 
-def describe_alignment(alignment):
-    """str: How the telescope is aligned, and how far off it was when it was last checked."""
-    text = {None: 'Not aligned', 'enu': 'Uses the mount\'s angles', 'equatorial': 'Uses the mount\'s angles',
-            'observations': 'Aligned on the stars', 'objects': 'Corrected with stars or planets'}[alignment.method]
-    if alignment.check is not None:
-        name, error = alignment.check
-        return '{}, {} off at {}'.format(text, format_angle(error.total), name)
-    return text + (', not checked' if alignment.method in ('enu', 'equatorial') else '')
+AlignmentState = namedtuple('AlignmentState', 'text level')
+AlignmentState.__doc__ = """How well the telescope is aligned.
+
+- text (str): In a few words, e.g. 'Checked: 3′ off at Vega'.
+- level (str): 'none' (not aligned), 'unsure' (not checked, or just good enough), 'good' or 'bad' (targets may be outside
+  the coarse camera's view).
+"""
+
+
+def get_alignment_state(system):
+    """AlignmentState: How well the telescope is aligned, as far as is known. Only a star that wasn't used to align it can
+    make it 'good'."""
+    alignment = system.alignment
+    if not alignment.is_aligned:
+        return AlignmentState('Not aligned', 'none')
+    if alignment.check is None:
+        return AlignmentState({'objects': 'Corrected. Check one more star',
+                               'observations': 'Aligned on the stars. Check one'}.get(alignment.method, 'Not checked'),
+                              'unsure')
+    name, error = alignment.check
+    text, radius = '{} off at {}'.format(format_angle(error.total), name), get_view_radius(system) or .5
+    if error.total > radius:
+        return AlignmentState(text, 'bad')
+    if name in alignment.fitted_objects:
+        return AlignmentState('Corrected. Check another star than ' + ' or '.join(alignment.fitted_objects), 'unsure')
+    return AlignmentState('Checked: ' + text, 'good' if error.total < radius / 2 else 'unsure')
 
 
 def alignment_warning(system):
     """str or None: What to know about the alignment before tracking."""
     alignment = system.alignment
-    if alignment.check is not None:
-        error = alignment.check[1].total
-        if error > (get_view_radius(system) or .5):
-            return 'The alignment is {} off: correct it in Setup'.format(format_angle(error))
-    elif alignment.method in ('enu', 'equatorial'):
+    if get_alignment_state(system).level == 'bad':
+        return 'The alignment is {} off: correct it in Setup'.format(format_angle(alignment.check[1].total))
+    if alignment.check is None and alignment.method in ('enu', 'equatorial'):
         return 'Alignment not checked'
     return None
 

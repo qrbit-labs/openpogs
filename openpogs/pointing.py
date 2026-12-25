@@ -168,12 +168,24 @@ def get_separation(observations):
     return float(np.rad2deg(max(np.arccos(np.clip(a @ b, -1, 1)) for a in directions for b in directions)))
 
 
+def can_recognise_stars(camera):
+    """bool: If System.do_auto_star_alignment() can work with this star camera. The star database needs a wide view: in
+    simulated images 13 of 16 were solved with 8 x 6 degrees, 5 with 6 x 4.5, and none with 1.8 x 1.4."""
+    width, height = get_view_size(camera)
+    return width * height > 45
+
+
+def get_view_size(camera):
+    """tuple of float: Width and height of a camera's view, degrees."""
+    scale = camera.plate_scale / 3600 / (2 if getattr(camera, 'bayer_bin', False) else 1)
+    return tuple(size * scale for size in camera.size_readout)
+
+
 def get_view_radius(system):
     """float or None: How far from its centre the coarse camera surely sees a target, degrees: half of its shorter side.
     None if there is no coarse camera or its plate scale isn't known."""
     camera = system.coarse_camera
     try:
-        size = min(camera.size_readout) / (2 if getattr(camera, 'bayer_bin', False) else 1)
-        return size * camera.plate_scale / 3600 / 2 or None
+        return min(get_view_size(camera)) / 2 or None
     except Exception:  # Not connected
         return None
