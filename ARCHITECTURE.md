@@ -352,7 +352,8 @@ public functions, so it works with any mount and no INDI driver has to change. I
   answers on D-Bus a few seconds before `/KStars/INDI` exists, so wait for that.
 - **Location and time.** KStars sends `GEOGRAPHIC_COORD` and `TIME_UTC` when it connects, and `TIME_UTC` again whenever
   its clock is set, but not a location that is changed later, nor that its clock is paused or sped up. The location is
-  used only if OpenPOGS has none or the operator asks for it. The time is only compared: one second is up to a degree
+  used only if OpenPOGS has none or the operator asks for it. *Get from KStars* in Setup asks for the present one
+  over D-Bus (`read_kstars_location`), and falls back to the one that was sent. The time is only compared: one second is up to a degree
   of a satellite's path, and KStars' clock can show any date.
 - **Safety.** Listens on 127.0.0.1 by default; sets the target only, unless `auto_start`; refuses a new target while
   tracking; disconnects a client that doesn't read within 2 s, so that it can't hold up an abort.

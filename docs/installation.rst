@@ -64,6 +64,9 @@ that guide are under *Advanced settings*, and most of its status values under *D
 its type, then choose it in *Which one*, which lists what was found, and click *Connect*. For INDI, start the INDI server
 first; if it runs on another computer, type ``@`` and its address (e.g. ``@192.168.1.20``) and open the list.
 
+For the location, type it and click *Set*, or click *Get from KStars* if KStars is open. On Windows and macOS, KStars also
+has to be connected to OpenPOGS (see below).
+
 With a mount and a location, OpenPOGS takes the angles that the mount reports as they are. They can be degrees off, also after
 aligning with a hand controller. *Check alignment* shows how much: point the telescope at a bright star or planet, centre
 it in the camera, choose it in the list and click *Check*. If it is too far off, check a second one in another part of

@@ -40,6 +40,7 @@ import logging
 # Internal imports:
 from .error_graph import ErrorGraphFrame, get_text_scale
 from .hardware import Camera, Mount
+from .kstars import read_kstars_location
 from .kstars_frame import KStarsFrame, format_location
 from .pointing import can_recognise_stars, get_view_size
 from .pointing_window import PointingWindow
@@ -170,6 +171,7 @@ class GUI:
 
         self.logger.debug('Loading KStarsFrame')
         self.kstars_frame = KStarsFrame(self.root, self.sys, self.logger, kstars, self.watcher)
+        self.setup_window.get_kstars_server = lambda: self.kstars_frame.server
         self.kstars_frame.grid(row=4, column=0, columnspan=2, padx=10, pady=(0,10), sticky=tk.E+tk.W)
 
         self._updated_frames = (self.message_frame, self.hardware_frame, self.live_frame, self.error_frame,
@@ -1382,6 +1384,7 @@ class SetupWindow(tk.Toplevel):
         self._update_after = 1000
         self._update_stop = True
 
+        self.get_kstars_server = lambda: None  # Set by the GUI
         self.scroll_frame = ScrollableFrame(self)
         self.scroll_frame.pack(fill=tk.BOTH, expand=True)
         self.body = self.scroll_frame.body
@@ -1408,8 +1411,13 @@ class SetupWindow(tk.Toplevel):
             ttk.Label(frame, text=text).grid(row=row, column=0, sticky=tk.W, padx=(0,10))
             self.location_entries.append(ttk.Entry(frame, width=14, justify=tk.CENTER))
             self.location_entries[-1].grid(row=row, column=1, pady=1)
-        ttk.Button(frame, text='Set', command=self.location_callback).grid(row=0, rowspan=3, column=2, padx=10,
-                                                                          sticky=tk.N+tk.S)
+        frame.rowconfigure((0,1,2), weight=1)
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=0, rowspan=3, column=2, padx=10, sticky=tk.N+tk.S)
+        buttons.rowconfigure((0,1), weight=1, uniform='button')
+        ttk.Button(buttons, text='Set', command=self.location_callback).grid(row=0, sticky=tk.NSEW)
+        self.kstars_button = ttk.Button(buttons, text='Get from KStars', command=self.kstars_location_callback)
+        self.kstars_button.grid(row=1, sticky=tk.NSEW, pady=(2,0))
         self._add_title('Alignment', 3, column=1, columnspan=1)
         frame = ttk.Frame(self.body)
         frame.grid(row=4, column=1, padx=(20,0), sticky=tk.W+tk.E+tk.N)
@@ -1657,13 +1665,35 @@ class SetupWindow(tk.Toplevel):
             lat, lon, height = (float(entry.get()) for entry in self.location_entries)
             assert -90 <= lat <= 90, 'The latitude must be from -90 to 90'
             assert -360 <= lon <= 360, 'The longitude must be from -360 to 360'
-            alignment = self.sys.alignment
-            alignment.set_location_lat_lon(lat, lon, height)
-            if alignment.method in ('enu', 'equatorial'):  # Depends on the location
-                alignment.set_alignment(alignment.method)
+            self._set_location(lat, lon, height)
         except Exception as err:
             ErrorPopup(self, err, self.logger)
         self.fill()
+
+    def kstars_location_callback(self):
+        """Take the location that is set in KStars now."""
+        try:
+            self._check_idle()
+            server = self.get_kstars_server()
+            try:
+                *location, name = read_kstars_location()
+                if server is not None:
+                    server.set_kstars_location(location)
+            except AssertionError:  # Closed, or not on Linux. Then it is only known if KStars is connected
+                self.logger.debug('KStars did not give its location', exc_info=True)
+                location, name = server.kstars_location if server is not None else None, ''
+                assert location is not None, 'KStars is not open. Open it, wait until it has started, and try again.'
+            self._set_location(*location)
+            self._show_message('Location from KStars: {}.'.format(name or format_location(location)))
+        except Exception as err:
+            ErrorPopup(self, err, self.logger)
+        self.fill()
+
+    def _set_location(self, lat, lon, height):
+        alignment = self.sys.alignment
+        alignment.set_location_lat_lon(lat, lon, height)
+        if alignment.method in ('enu', 'equatorial'):  # Depends on the location
+            alignment.set_alignment(alignment.method)
 
     def _use_default_alignment(self):
         """PRIVATE: Without an alignment, take the mount's angles as they are."""

@@ -474,6 +474,27 @@ class TestSetup(WindowTestCase):
         self.setup._set_entry(row.identity, identity)
         self.setup.connect_callback(role)
 
+    def test_location_from_kstars(self):
+        location = self.system.alignment.get_location_lat_lon_height
+        server = mock.Mock(kstars_location=(40, -74, 10))
+        with mock.patch.object(gui, 'read_kstars_location', return_value=(-33.9, 18.4, 25., 'Cape Town')) as read:
+            self.setup.get_kstars_server = lambda: server
+            self.setup.kstars_button.invoke()
+            np.testing.assert_allclose(location(), (-33.9, 18.4, 25), atol=1e-6)
+            self.assertEqual(self.setup.location_entries[0].get(), '-33.9')
+            self.assertEqual(self.setup.message_label['text'], 'Location from KStars: Cape Town.')
+            server.set_kstars_location.assert_called_once_with([-33.9, 18.4, 25.])
+            with mock.patch.object(type(self.system.control_loop_thread), 'is_running', True):
+                self.setup.kstars_button.invoke()
+            self.assertIn('Stop tracking', str(self.errors.call_args[0][1]))
+            read.side_effect = AssertionError('KStars does not answer')
+            self.setup.kstars_button.invoke()  # Uses what it sent when it connected
+            np.testing.assert_allclose(location(), (40, -74, 10), atol=1e-6)
+            self.setup.get_kstars_server = lambda: None
+            self.setup.kstars_button.invoke()
+            self.assertIn('KStars is not open', str(self.errors.call_args[0][1]))
+            np.testing.assert_allclose(location(), (40, -74, 10), atol=1e-6)
+
     def test_location_keeps_alignment_right(self):
         self.setup._set_entry(self.setup.location_entries[0], '10')
         self.setup.location_callback()

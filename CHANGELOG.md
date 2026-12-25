@@ -51,6 +51,8 @@ link to the pull request.
 - **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
   *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
   tracking settings. `openpogs.profiles` does the same in a script. ([#32])
+- **Get from KStars**, next to the location in *Setup and profiles*, takes the location that is set in KStars. KStars has to
+  be open, but on Linux not connected. `openpogs.kstars.read_kstars_location` does the same in a script. ([#36])
 - **Check alignment**, in *Setup and profiles*: centre a star or planet in the camera and click *Check* to see how far off
   the mount is, and if that is inside the view of the coarse camera. *Correct* removes the error: one object corrects
   mostly the azimuth, two or more also the tilt. *Start again* undoes it.
