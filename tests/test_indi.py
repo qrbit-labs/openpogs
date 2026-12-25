@@ -240,6 +240,7 @@ class TestIndiCamera(unittest.TestCase):
         self.assertEqual(len(frames), 10)
         fast_runs = [r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE' and r[1].get('INDI_ENABLED') == 'On']
         self.assertEqual(len(fast_runs), 1)
+        self.assertEqual(camera._fast_refused, 10)  # However late the image was, as when the computer is busy
         # Still refused at the same exposure: loop mode from the start
         self.collect(camera, 3)
         self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE'

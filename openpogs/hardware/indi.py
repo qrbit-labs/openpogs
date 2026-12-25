@@ -424,12 +424,11 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
                 return  # The driver reporting our own abort (e.g. a settings change), before any new image
             if self._mode == 'fast':
                 # Usually "Rapid exposure not possible since upload time is ...": take single exposures instead, and
-                # try fast exposure again only for exposures longer than the latest image's latency (about the
-                # driver's upload time)
-                latency_ms = 1000 * (self.last_frame_info.get('latency') or 0)
+                # try fast exposure again only for a longer exposure. The latency of an image is about the upload time,
+                # but can be much longer when the computer is busy, so don't take that as the limit
                 with self._lock:
                     self._mode = 'loop'
-                    self._fast_refused = max(self._exposure, latency_ms, self._fast_refused or 0)
+                    self._fast_refused = max(self._exposure, self._fast_refused or 0)
                 self._log_warning('Fast exposure failed at {} ms; taking single exposures'.format(self._exposure))
                 self._client.send(self._device, 'CCD_FAST_TOGGLE', {'INDI_DISABLED': 'On'})
                 Timer(0, self._retry).start()
