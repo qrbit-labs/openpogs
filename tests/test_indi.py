@@ -240,6 +240,7 @@ class TestIndiCamera(unittest.TestCase):
         self.assertEqual(len(frames), 10)
         fast_runs = [r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE' and r[1].get('INDI_ENABLED') == 'On']
         self.assertEqual(len(fast_runs), 1)
+        self.assertEqual(camera._fast_refused, 10)  # However late the image was, as when the computer is busy
         # Still refused at the same exposure: loop mode from the start
         self.collect(camera, 3)
         self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE'
@@ -392,6 +393,22 @@ class TestIndiCamera(unittest.TestCase):
         self.assertGreater(len(frames) - n_before, 20)
         self.assertLess(len(frames) - n_before, 1.0 / 0.01 * 1.2)  # Not two runs at once
 
+    def test_image_from_before_a_change_arrives_late(self):
+        """An image that was on its way when the exposures were aborted must not make the driver's Alert for that abort
+        look like a refusal of fast exposure."""
+        for change in ('exposure_time', 'size_readout'):
+            with self.subTest(change):
+                camera = self.make()
+                camera.exposure_time = 200
+                camera.start()
+                time.sleep(0.3)
+                self.ccd.late_image = True
+                setattr(camera, change, 100 if change == 'exposure_time' else (320, 240))
+                self.assertTrue(wait_until(lambda: len(self.ccd.exposures) > 3))
+                self.assertEqual(camera._mode, 'fast')
+                self.assertIsNone(camera._fast_refused)
+                camera.deinitialize()
+
     def test_exposure_limits(self):
         camera = self.make()
         with self.assertRaises(AssertionError):
@@ -451,7 +468,8 @@ class TestIndiMount(unittest.TestCase):
         time.sleep(0.5)
         moved = (np.array(mount.get_alt_az()) - start) / (time.time() - t0)
         np.testing.assert_allclose(moved, (0.5, -1.25), atol=0.01)
-        np.testing.assert_allclose(self.fake.axes, mount.get_alt_az(), atol=0.02)
+        # Not fake.axes, which only changes every poll_period
+        np.testing.assert_allclose(self.fake.axes_at([time.time()])[0], mount.get_alt_az(), atol=0.02)
 
     def test_reversal_switches_tracking_off_and_on(self):
         mount = self.make()
