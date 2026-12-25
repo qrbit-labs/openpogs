@@ -1591,8 +1591,8 @@ class Alignment:
         """
         # COM>MNT
         mnt_altaz = self.get_mnt_altaz_from_com_altaz(com_altaz)
-        # COM>ENU
-        return self.get_enu_altaz_from_com_altaz(mnt_altaz)
+        # MNT>ENU
+        return self.get_enu_altaz_from_mnt_altaz(mnt_altaz)
 
     def get_com_altaz_from_itrf_xyz(self, itrf_xyz, position=False):
         """Transform the given ITRF xyz coordinates to COM AltAz.

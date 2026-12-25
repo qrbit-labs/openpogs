@@ -119,10 +119,10 @@ class GUI:
         # the error, the time left, and Start and Stop Tracking, which must always be in reach.
         self.root.columnconfigure(1, weight=1)
         self.root.rowconfigure(1, weight=1)
-        self.left_frame = ScrollableFrame(self.root)
+        self.left_frame = ScrollableFrame(self.root, keep_room=True)
         self.left_frame.grid(row=1, column=0, padx=(10,0), pady=(10,0), sticky=tk.N+tk.S+tk.W+tk.E)
         self.right_frame = ttk.Frame(self.root)
-        self.right_frame.grid(row=1, rowspan=3, column=1, padx=10, pady=10, sticky=tk.N+tk.S+tk.W+tk.E)
+        self.right_frame.grid(row=1, rowspan=3, column=1, padx=(5,10), pady=10, sticky=tk.N+tk.S+tk.W+tk.E)
         self.right_frame.columnconfigure(0, weight=1)
         self.right_frame.rowconfigure(0, weight=2)
         self.right_frame.rowconfigure(1, weight=1)
@@ -138,7 +138,7 @@ class GUI:
         self.error_frame.grid(row=1, column=0, pady=(10,0), sticky=tk.N+tk.S+tk.W+tk.E)
         # From top to bottom in the order of use, then what is seldom needed
         self.logger.debug('Loading AlignmentFrame')
-        self.alignment_frame = AlignmentFrame(self.left_frame.body, self.sys, self.logger)
+        self.alignment_frame = AlignmentFrame(self.left_frame.body, self.sys, self.logger, self.setup_window)
         self.alignment_frame.pack(fill=tk.X, pady=(6,0))
         self.logger.debug('Loading TargetFrame')
         self.target_frame = TargetFrame(self.left_frame.body, self.sys, self.logger)
@@ -151,12 +151,13 @@ class GUI:
         self.manual_frame.pack(fill=tk.X, pady=(4,0))
         self.manual_control_frame = MountControlFrame(self.manual_frame.body, self.sys, self.logger)
         self.manual_control_frame.pack(fill=tk.X, pady=(5,10))
+        self.manual_frame.on_open = self.manual_control_frame.fill
         self.logger.debug('Loading ReadoutFrame')
         self.readout_frame = ReadoutFrame(self.root, self.sys, self.logger)
-        self.readout_frame.grid(row=2, column=0, padx=(10,0), pady=(10,0), sticky=tk.E+tk.W)
+        self.readout_frame.grid(row=2, column=0, padx=(10,self.left_frame.room), pady=(10,0), sticky=tk.E+tk.W)
         self.logger.debug('Loading TrackingControlFrame')
         self.tracking_control_frame = TrackingControlFrame(self.root, self.sys, self.logger, self.watcher)
-        self.tracking_control_frame.grid(row=3, column=0, padx=(10,0), pady=10, sticky=tk.E+tk.W)
+        self.tracking_control_frame.grid(row=3, column=0, padx=(10,self.left_frame.room), pady=10, sticky=tk.E+tk.W)
 
         self.logger.debug('Loading advanced settings')
         self.advanced_frame = CollapsibleFrame(self.left_frame.body, 'Advanced settings')
@@ -170,7 +171,8 @@ class GUI:
         self.control_prop_frame.pack(fill=tk.X)
 
         self.logger.debug('Loading KStarsFrame')
-        self.kstars_frame = KStarsFrame(self.root, self.sys, self.logger, kstars, self.watcher)
+        self.kstars_frame = KStarsFrame(self.root, self.sys, self.logger, kstars, self.watcher,
+                                        button_master=self.target_frame.kstars_place)
         self.setup_window.get_kstars_server = lambda: self.kstars_frame.server
         self.kstars_frame.grid(row=4, column=0, columnspan=2, padx=10, pady=(0,10), sticky=tk.E+tk.W)
 
@@ -196,7 +198,7 @@ class GUI:
         # The image and the graph can be smaller. The controls below the image can't be narrower
         controls = max(frame.winfo_reqwidth() for frame in (self.live_frame.top_frame, self.live_frame.bottom_frame1,
                                                             self.live_frame.bottom_frame2, self.error_frame))
-        narrowest = width - self.right_frame.winfo_reqwidth() + controls + self.left_frame.scrollbar.winfo_reqwidth() + 5
+        narrowest = width - self.right_frame.winfo_reqwidth() + controls
         live_height = self.live_frame.winfo_reqheight() - self.live_frame.canvas_size[1] + round(130*get_text_scale()) \
             + self.live_frame.bottom_frame2.winfo_reqheight()  # Of the camera tools, hidden now
         graph_height = self.error_frame.min_height + 10
@@ -325,15 +327,19 @@ class MessageFrame(tk.Frame):
 
 
 class ScrollableFrame(ttk.Frame):
-    """Extends tkinter.Frame with a scrollbar, shown when there is not enough height. Put the contents in *body*."""
-    def __init__(self, master):
+    """Extends tkinter.Frame with a scrollbar, shown when there is not enough height. Put the contents in *body*. With
+    keep_room, the room for the scrollbar is kept when it is hidden, so that nothing moves when it is shown."""
+    def __init__(self, master, keep_room=False):
         super().__init__(master)
         self.columnconfigure(0, weight=1)
+        self.keep_room = keep_room
         self.rowconfigure(0, weight=1)
         self.canvas = tk.Canvas(self, bg='gray25', highlightthickness=0)
         self.canvas.grid(row=0, column=0, sticky=tk.N+tk.S+tk.W+tk.E)
         self.scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.room = self.scrollbar.winfo_reqwidth() + 5
+        if keep_room: self.columnconfigure(1, minsize=self.room)
         self.body = ttk.Frame(self.canvas)
         self.body_item = self.canvas.create_window(0, 0, window=self.body, anchor=tk.NW)
         self.body.bind('<Configure>', self.fit)
@@ -373,6 +379,7 @@ class CollapsibleFrame(ttk.Frame):
         self.title = title
         self.is_open = False
         self.others = []
+        self.on_open = None  # Is called when it is opened
         self.button = ttk.Button(self, style='section.TButton', command=self.toggle)
         self.button.pack(fill=tk.X)
         self.body = ttk.Frame(self)
@@ -385,6 +392,7 @@ class CollapsibleFrame(ttk.Frame):
                 if other.is_open: other.toggle()
         self.is_open = not self.is_open
         self._show()
+        if self.is_open and self.on_open is not None: self.on_open()
 
     def _show(self):
         self.button['text'] = ('\u25be ' if self.is_open else '\u25b8 ') + self.title
@@ -490,16 +498,20 @@ class ReadoutFrame(ttk.Frame):
         self.update()
 
     def get_values(self):
-        """tuple: Name and value of both numbers, and the colour of the first."""
+        """tuple: Name and value of both numbers, empty if there is nothing to tell, and the colour of the first."""
         loop, target = self.sys.control_loop_thread, self.sys.target
         state = loop.state_cache
         error = tracking_error(state) if loop.is_running else None
         start, end = seconds_until(target.start_time), seconds_until(target.end_time)
         if start is not None and start > 0:
             when = 'Arrives in', format_duration(start)
+        elif end is not None and end > 0:
+            when = 'Time left', format_duration(end)
         else:
-            when = 'Time left', '\u2013' if end is None or end <= 0 else format_duration(end)
+            when = ('Time left', 'No end') if loop.is_running and end is None else ('', '')
         colour = LEVEL_COLOURS['locked'] if error is not None and state['mode'] in ('CCL', 'FCL') else 'white'
+        if not loop.is_running:
+            return ('', ''), when, colour
         return ('Error', '\u2013' if error is None else format_error(error)), when, colour
 
     def update(self):
@@ -707,6 +719,9 @@ class TrackingModesFrame(ttk.Frame):
         self._update_stop = True
 
 
+IMAGE_COLOURS = {'goal': '#4aa3ff', 'offset': '#a8d4ff', 'track': '#4cff5a'}  # Marks, bright on a dark sky
+
+
 class LiveViewFrame(ttk.Frame):
     """Extends tkinter.Frame for showing live camera images"""
     def __init__(self, master, pypogs_system, logger):
@@ -766,6 +781,7 @@ class LiveViewFrame(ttk.Frame):
         self.camera_variable.set(AUTO)
         self.shown_camera = NONE  # With Auto, the camera that is shown
         self._last_fine_time = None
+        self._started = None  # The camera that was started to show it with Auto
         ttk.Radiobutton(self.bottom_frame1, text='Auto', variable=self.camera_variable, value=AUTO) \
                 .grid(row=0, column=1, padx=(5,0))
         ttk.Radiobutton(self.bottom_frame1, text='None', variable=self.camera_variable, value=NONE) \
@@ -817,8 +833,37 @@ class LiveViewFrame(ttk.Frame):
         ttk.Checkbutton(self.bottom_frame2, text='Align Cameras', variable=self.set_goal_variable) \
                                                             .grid(row=0, column=5, padx=(50,0))
 
+        self.hint_label = ttk.Label(self.bottom_frame2, style='small.TLabel', width=1, anchor=tk.CENTER)
+        self.hint_label.grid(row=1, column=1, columnspan=5, sticky=tk.W+tk.E, pady=(4,0))
+        tools = self.set_search_variable, self.add_offset_variable, self.set_goal_variable
+        for variable in tools:
+            variable.trace_add('write', lambda *_, variable=variable: self._tool_callback(variable, tools))
+
         self.logger.debug('Finished creating. Calling update on self')
         self.update()
+
+    def _tool_callback(self, chosen, tools):
+        """PRIVATE: Only one can be waiting for a click on the image."""
+        if chosen.get():
+            for variable in tools:
+                if variable is not chosen and variable.get(): variable.set(False)
+        self._show_hint()
+
+    def _show_hint(self):
+        """PRIVATE: Say what a click on the image does now."""
+        cam = self.shown_camera
+        if not any(variable.get() for variable in (self.set_search_variable, self.add_offset_variable,
+                                                   self.set_goal_variable)):
+            text = 'Tick one, then click in the image'
+        elif cam == NONE or cam == STAR_OL and not self.set_goal_variable.get():
+            text = 'First choose the coarse or the fine camera above'
+        elif self.set_goal_variable.get():
+            text = 'Click where the target has to be in this camera. The cross moves there'
+        elif self.add_offset_variable.get():
+            text = 'Click the target. While tracking, the telescope brings it to the cross'
+        else:
+            text = 'Click the target, to follow that spot and not another one'
+        self.hint_label['text'] = text
 
     def tools_callback(self):
         """Show or hide the camera tools."""
@@ -997,8 +1042,8 @@ class LiveViewFrame(ttk.Frame):
             self.set_search_variable.set(False)
 
     def _auto_camera(self):
-        """PRIVATE: The camera to show with Auto: the one used for tracking. Only a camera that is running already is
-        shown, so that opening the window doesn't start cameras."""
+        """PRIVATE: The camera to show with Auto: the one used for tracking, or before that the coarse camera. That one is
+        started, once: if it can't or it stops by itself, trying at each update would keep the window busy."""
         if self.set_goal_variable.get() or self.add_offset_variable.get() or self.set_search_variable.get():
             return self.shown_camera  # The next click is meant for this one
         def is_running(cam): return cam is not None and cam.is_init and cam.is_running
@@ -1011,7 +1056,17 @@ class LiveViewFrame(ttk.Frame):
                    (STAR_OL, self.sys.star_camera)]
         if fine:
             cameras.insert(0, cameras.pop(1))
-        return next((number for number, cam in cameras if is_running(cam)), NONE)
+        for number, cam in cameras:
+            if is_running(cam):
+                self._started = None  # May be started again after it was used for tracking
+                return number
+        if self.sys.control_loop_thread.is_running or self.sys.is_aligning:
+            return NONE  # They start and stop cameras themselves
+        number, cam = next(((number, cam) for number, cam in cameras if cam is not None and cam.is_init), (NONE, None))
+        if cam is None or cam is self._started:
+            return NONE
+        self._started = cam
+        return number
 
     def update(self):
         """Update the canvas with an image"""
@@ -1028,6 +1083,7 @@ class LiveViewFrame(ttk.Frame):
         self.logger.debug('After validity checks setting camera to {}'.format(cam))
         if not is_auto: self.camera_variable.set(cam)
         self.shown_camera = cam
+        self._show_hint()
         img = None
         goal_pos = (None, None)
         offset_pos = (None, None)
@@ -1156,15 +1212,15 @@ class LiveViewFrame(ttk.Frame):
                 xhair = (rotmx @ xhair) + np.array([xhair_x, xhair_y]).reshape((2,1))
 
                 if None in self.goal_handles:
-                    self.goal_handles[0] = self.canvas.create_line(*xhair[:,0], *xhair[:,1], fill='blue',\
+                    self.goal_handles[0] = self.canvas.create_line(*xhair[:,0], *xhair[:,1], fill=IMAGE_COLOURS['goal'],\
                                                                    width=width, tag='goal', arrow=tk.LAST,\
                                                                    arrowshape=arrow_shape)
-                    self.goal_handles[1] = self.canvas.create_line(*xhair[:,2], *xhair[:,3], fill='blue',\
+                    self.goal_handles[1] = self.canvas.create_line(*xhair[:,2], *xhair[:,3], fill=IMAGE_COLOURS['goal'],\
                                                                    width=width, tag='goal')
-                    self.goal_handles[2] = self.canvas.create_line(*xhair[:,4], *xhair[:,5], fill='blue',\
+                    self.goal_handles[2] = self.canvas.create_line(*xhair[:,4], *xhair[:,5], fill=IMAGE_COLOURS['goal'],\
                                                                    width=width, tag='goal', arrow=tk.LAST,\
                                                                    arrowshape=arrow_shape)
-                    self.goal_handles[3] = self.canvas.create_line(*xhair[:,6], *xhair[:,7], fill='blue',\
+                    self.goal_handles[3] = self.canvas.create_line(*xhair[:,6], *xhair[:,7], fill=IMAGE_COLOURS['goal'],\
                                                                    width=width, tag='goal')
                 else:
                     self.canvas.coords(self.goal_handles[0], *xhair[:,0], *xhair[:,1])
@@ -1192,13 +1248,13 @@ class LiveViewFrame(ttk.Frame):
                                   [-np.sin(np.deg2rad(rotation)), np.cos(np.deg2rad(rotation))]])
                 xhair = (rotmx @ xhair) + np.array([xhair_x, xhair_y]).reshape((2,1))
                 if None in self.offset_handles:
-                    self.offset_handles[0] = self.canvas.create_line(*xhair[:,0], *xhair[:,1], fill='royal blue', \
+                    self.offset_handles[0] = self.canvas.create_line(*xhair[:,0], *xhair[:,1], fill=IMAGE_COLOURS['offset'], \
                                                                        width=width, tag='offset')
-                    self.offset_handles[1] = self.canvas.create_line(*xhair[:,2], *xhair[:,3], fill='royal blue', \
+                    self.offset_handles[1] = self.canvas.create_line(*xhair[:,2], *xhair[:,3], fill=IMAGE_COLOURS['offset'], \
                                                                        width=width, tag='offset')
-                    self.offset_handles[2] = self.canvas.create_line(*xhair[:,4], *xhair[:,5], fill='royal blue', \
+                    self.offset_handles[2] = self.canvas.create_line(*xhair[:,4], *xhair[:,5], fill=IMAGE_COLOURS['offset'], \
                                                                        width=width, tag='offset')
-                    self.offset_handles[3] = self.canvas.create_line(*xhair[:,6], *xhair[:,7], fill='royal blue', \
+                    self.offset_handles[3] = self.canvas.create_line(*xhair[:,6], *xhair[:,7], fill=IMAGE_COLOURS['offset'], \
                                                                        width=width, tag='offset')
                 else:
                     self.canvas.coords(self.offset_handles[0], *xhair[:,0], *xhair[:,1])
@@ -1217,7 +1273,7 @@ class LiveViewFrame(ttk.Frame):
                 canvas_sd = track_sd / plate_scale * self.image_scale
                 coords = (canvas_x-canvas_sd, canvas_y-canvas_sd, canvas_x+canvas_sd, canvas_y+canvas_sd)
                 self.logger.debug('Circle goes at: ' + str((canvas_x, canvas_y)) + ' radius: ' + str(canvas_sd))
-                colour = 'green'
+                colour = IMAGE_COLOURS['track']
                 if self.track_circle_handle is None:
                     self.track_circle_handle = self.canvas.create_oval(*coords, outline=colour, width=2*self.text_scale, tag='mean')
                 else:
@@ -1234,7 +1290,7 @@ class LiveViewFrame(ttk.Frame):
                 canvas_rad = search_rad / plate_scale * self.image_scale
                 coords = (canvas_x-canvas_rad, canvas_y-canvas_rad, canvas_x+canvas_rad, canvas_y+canvas_rad)
                 self.logger.debug('Circle goes at: ' + str((canvas_x, canvas_y)) + ' radius: ' + str(canvas_rad))
-                colour = 'blue'
+                colour = IMAGE_COLOURS['goal']
                 if self.search_circle_handle is None:
                     self.search_circle_handle = self.canvas.create_oval(*coords, outline=colour, width=2*self.text_scale, tag='search')
                 else:
@@ -1250,7 +1306,7 @@ class LiveViewFrame(ttk.Frame):
                 canvas_y = -track_pos[1] / plate_scale * self.image_scale + self.image_size[1] / 2 + .5
                 length = 6 * self.text_scale
                 width = 4 * self.text_scale
-                colour = 'green'
+                colour = IMAGE_COLOURS['track']
                 coords_h = (canvas_x-length, canvas_y, canvas_x+length, canvas_y)
                 coords_v = (canvas_x, canvas_y-length, canvas_x, canvas_y+length)
                 self.logger.debug('Cross goes at: ' + str((canvas_x, canvas_y)))
@@ -1271,7 +1327,8 @@ class LiveViewFrame(ttk.Frame):
             if cam != NONE:
                 text = 'Waiting for an image'
             elif is_auto:
-                text = 'The camera used for tracking is shown here once tracking starts.\nTo see a camera now, choose it below.'
+                has_camera = any(cam is not None and cam.is_init for cam in (self.sys.coarse_camera, self.sys.fine_camera))
+                text = 'To see a camera, choose it below' if has_camera else 'No camera is connected'
             else:
                 text = 'No camera chosen'
             self.canvas.itemconfig(self.no_image_text, text=text, state=tk.NORMAL)
@@ -1322,7 +1379,8 @@ class HardwareFrame(ttk.Frame):
             .grid(row=0, column=2, columnspan=3, sticky=tk.W+tk.E, pady=(0,5))
         self.buttons = {}
         for column, role in enumerate(DEVICES):
-            self.buttons[role] = ttk.Button(self, width=11, command=lambda role=role: setup_window.open(role))
+            self.buttons[role] = ttk.Button(self, width=12, padding=(2, round(4*get_text_scale())),
+                                            command=lambda role=role: setup_window.open(role))
             self.buttons[role].grid(row=2, column=column, sticky=tk.W+tk.E, padx=(2 if column else 0, 0))
         self._update_stop = True
         self._update_after = 1000
@@ -1335,7 +1393,7 @@ class HardwareFrame(ttk.Frame):
         self.logger.debug('HardwareFrame got update request')
         for role, button in self.buttons.items():
             text, style = {'connected': ('Connected', 'ready.TButton'), 'failed': ('Failed', 'failed.TButton'),
-                           'shared': ('Uses coarse', 'TButton'), 'off': ('Offline', 'TButton')}[self.setup_window.get_state(role)]
+                           'shared': ('Uses coarse', 'TButton'), 'off': ('Not connected', 'TButton')}[self.setup_window.get_state(role)]
             button.configure(text='{}\n{}'.format(DEVICES[role].replace('camera', 'cam'), text), style=style)
         self.logger.debug('Updated all button statuses.')
         if not self._update_stop:
@@ -1762,13 +1820,18 @@ class SetupWindow(tk.Toplevel):
             self.pointing_window = PointingWindow(self.master, self.sys, self.logger, on_change=self.update_alignment)
         self.pointing_window.open()
 
+    @property
+    def missing_for_alignment(self):
+        """list of str: What to do before the alignment can be checked or made."""
+        return [text for text, is_missing in (
+            ('set the location', not self.sys.alignment.is_located),
+            ('connect the mount', self.sys.mount is None or not self.sys.mount.is_init)) if is_missing]
+
     def update_alignment(self):
         """Show how the telescope is aligned."""
         state = get_alignment_state(self.sys)
         text, colour = state.text, ALIGNMENT_COLOURS[state.level]
-        missing = [text for text, is_missing in (
-            ('set the location', not self.sys.alignment.is_located),
-            ('connect the mount', self.sys.mount is None or not self.sys.mount.is_init)) if is_missing]
+        missing = self.missing_for_alignment
         if self.sys.is_aligning:
             text, colour = 'Aligning...', 'white'
         elif missing:
@@ -2028,10 +2091,12 @@ class TargetFrame(ttk.Frame):
         # Create widgets and layout
         self.columnconfigure(0, weight=1)
         ttk.Label(self, text='Target', style='title.TLabel').grid(row=0, column=0, sticky=tk.W)
-        ttk.Button(self, text='Set Target', command=self.manual_button_callback, width=15).grid(row=0, column=1)
+        self.kstars_place = ttk.Frame(self)  # For the button Open KStars
+        self.kstars_place.grid(row=0, column=1, padx=(0,2))
+        ttk.Button(self, text='Set Target', command=self.manual_button_callback, width=15).grid(row=0, column=2)
         self.status_label = ttk.Label(self, justify=tk.LEFT)
         self.update()
-        self.status_label.grid(row=1, column=0, columnspan=2, sticky=tk.W, pady=2)
+        self.status_label.grid(row=1, column=0, columnspan=3, sticky=tk.W, pady=2)
         self.manual_popup = None
 
     def update(self):
@@ -2219,18 +2284,22 @@ class TargetFrame(ttk.Frame):
 
 class AlignmentFrame(ttk.Frame):
     """Extends tkinter.Frame for showing System.alignment"""
-    def __init__(self, master, pypogs_system, logger):
+    def __init__(self, master, pypogs_system, logger, setup_window):
         self.logger = logger
         self.logger.debug('Creating AlignmentFrame')
         super().__init__(master)
         self.sys = pypogs_system
+        self.setup_window = setup_window
         self._update_after = 1000
         self._update_stop = True
         # Create widgets and layout
+        self.columnconfigure(0, weight=1)
         self.status_label = ttk.Label(self, justify=tk.LEFT)
-        self.status_label.pack(anchor=tk.W)
-        self.alignment_label = ttk.Label(self)
-        self.alignment_label.pack(anchor=tk.W)
+        self.status_label.grid(row=0, column=0, sticky=tk.W)
+        self.alignment_label = ttk.Label(self, justify=tk.LEFT, anchor=tk.W, wraplength=round(370*get_text_scale()))
+        self.alignment_label.grid(row=1, column=0, sticky=tk.W)
+        self.check_button = ttk.Button(self, text='Check alignment', width=15, command=setup_window.check_callback)
+        self.check_button.grid(row=0, rowspan=2, column=1, sticky=tk.E)
         self.update() # Sets status
 
     def update(self):
@@ -2244,6 +2313,7 @@ class AlignmentFrame(ttk.Frame):
         state = get_alignment_state(self.sys)
         self.alignment_label.configure(text='Alignment: ' + state.text[0].lower() + state.text[1:],
                                        foreground=ALIGNMENT_COLOURS[state.level])
+        self.check_button.state(['disabled' if self.setup_window.missing_for_alignment else '!disabled'])
 
         if not self._update_stop:
             self.after(self._update_after, self.update)
@@ -2386,26 +2456,45 @@ class MountControlFrame(ttk.Frame):
         ttk.Label(self, text='Altitude (\u00b0)').grid(row=2, column=0)
         self.alt_spinbox = ttk.Spinbox(self, from_=0, to=90, width=10, justify=tk.CENTER)
         self.alt_spinbox.grid(row=3, column=0)
-        self.alt_spinbox.delete(0, 'end')
-        self.alt_spinbox.insert(0, '0.0') #Set default zero
         ttk.Label(self, text='Azimuth (\u00b0)').grid(row=4, column=0)
         self.azi_spinbox = ttk.Spinbox(self, from_=-180, to=360, width=10, justify=tk.CENTER)
-        self.azi_spinbox.delete(0, 'end')
-        self.azi_spinbox.insert(0, '0.0') #Set default zero
         self.azi_spinbox.grid(row=5, column=0)
 
         rb_frame = ttk.Frame(self)
         rb_frame.grid(row=2, rowspan=4, column=1)
         ttk.Label(rb_frame, text='Coordinates').grid()
         self.coord_variable = tk.IntVar()
+        self._filled = ['', '']  # What fill() wrote, to see if the user typed something else
+        self.coord_variable.trace_add('write', lambda *_: self._get_typed() == self._filled and self.fill())
         ttk.Radiobutton(rb_frame, text='Mount as sent (COM)', variable=self.coord_variable, value=COMMAND).grid(sticky=tk.W)
         ttk.Radiobutton(rb_frame, text='Mount axes (MNT)', variable=self.coord_variable, value=MOUNT).grid(sticky=tk.W)
         ttk.Radiobutton(rb_frame, text='Horizon (ENU)', variable=self.coord_variable, value=ENU).grid(sticky=tk.W)
 
         ttk.Button(self, text='Stop', command=self.stop_button_callback, width=15) \
             .grid(row=6, column=0, sticky=tk.W+tk.E, pady=(5,0))
-        ttk.Button(self, text='Send', command=self.send_button_callback, width=15) \
+        ttk.Button(self, text='Move the telescope', command=self.send_button_callback, width=15) \
             .grid(row=6, column=1, sticky=tk.W+tk.E, padx=(2,0), pady=(5,0))
+
+    def _get_typed(self):
+        return [box.get() for box in (self.alt_spinbox, self.azi_spinbox)]
+
+    def fill(self):
+        """Fill in where the telescope points now, in the chosen coordinates. A fixed position there would send it across the
+        sky with one click."""
+        texts = '', ''
+        try:
+            assert self.sys.mount is not None and self.sys.mount.is_init, 'No mount or not initialised'
+            position = self.sys.mount.state_cache['alt'], self.sys.mount.state_cache['azi']
+            convert = {MOUNT: self.sys.alignment.get_mnt_altaz_from_com_altaz,
+                       ENU: self.sys.alignment.get_enu_altaz_from_com_altaz}.get(self.coord_variable.get())
+            if convert is not None: position = convert(position)
+            texts = ['{:.2f}'.format(float(angle) + 0.) for angle in position]
+        except Exception:
+            self.logger.debug('Position is not known', exc_info=True)
+        for box, text in zip((self.alt_spinbox, self.azi_spinbox), texts):
+            box.delete(0, 'end')
+            box.insert(0, text)
+        self._filled = self._get_typed()
 
     def stop_button_callback(self):
         self.logger.debug('MountControlFrame stop clicked')
@@ -2416,52 +2505,26 @@ class MountControlFrame(ttk.Frame):
             self.logger.debug('Could not stop the mount', exc_info=True)
             ErrorPopup(self, err, self.logger)
 
+    @staticmethod
+    def _read(box, name):
+        try:
+            return float(box.get())
+        except ValueError:
+            raise ValueError('The {} has to be a number'.format(name)) from None
+
     def send_button_callback(self):
         self.logger.debug('MountControlFrame send clicked')
-        # Read inputs and check
-        input_ok = True
         try:
-            alt = float(self.alt_spinbox.get())
-            assert 0 <= alt <= 90
-        except Exception as err:
-            ErrorPopup(self, err, self.logger)
-            alt = 0.0
-            input_ok = False
-        try:
-            azi = float(self.azi_spinbox.get())
-            assert -360 <= azi <= 360
-        except Exception as err:
-            ErrorPopup(self, err, self.logger)
-            azi = 0.0
-            input_ok = False
-        # Set inputs to our decoded value
-        self.alt_spinbox.delete(0, 'end')
-        self.alt_spinbox.insert(0, str(alt))
-        self.azi_spinbox.delete(0, 'end')
-        self.azi_spinbox.insert(0, str(azi))
-        self.logger.debug('Values alt='+str(alt)+' azi='+str(azi))
-        try:
-            if input_ok:
-                # Check mount ready
-                assert self.sys.mount is not None and self.sys.mount.is_init, 'No mount or not initialised'
-                mode = self.coord_variable.get()
-                if mode == COMMAND:
-                    self.logger.debug('Send direct to mount')
-                    self.sys.mount.move_to_alt_az(alt, azi, block=False)
-                elif mode == MOUNT:
-                    self.logger.debug('Send in corrected mount coordinates')
-                    com_altaz = self.sys.alignment.get_com_altaz_from_mnt_altaz((alt, azi))
-                    self.logger.debug('Command: ' + str(com_altaz))
-                    self.sys.mount.move_to_alt_az(*com_altaz, block=False)
-                elif mode == ENU:
-                    self.logger.debug('Send in EastNorthUp')
-                    com_altaz = self.sys.alignment.get_com_altaz_from_enu_altaz((alt, azi))
-                    self.logger.debug('Command: ' + str(com_altaz))
-                    self.sys.mount.move_to_alt_az(*com_altaz, block=False)
-                else:
-                    raise RuntimeError('Unknown coordinate choice')
-            else:
-                raise ValueError('Forbidden input')
+            alt, azi = (self._read(box, name) for box, name in ((self.alt_spinbox, 'altitude'), (self.azi_spinbox, 'azimuth')))
+            assert 0 <= alt <= 90, 'The altitude must be from 0 to 90'
+            assert -360 <= azi <= 360, 'The azimuth must be from -360 to 360'
+            assert self.sys.mount is not None and self.sys.mount.is_init, 'Connect the mount first'
+            assert not self.sys.control_loop_thread.is_running and not self.sys.is_aligning, 'Stop tracking first'
+            convert = {MOUNT: self.sys.alignment.get_com_altaz_from_mnt_altaz,
+                       ENU: self.sys.alignment.get_com_altaz_from_enu_altaz}.get(self.coord_variable.get())
+            command = (alt, azi) if convert is None else convert((alt, azi))
+            self.logger.debug('Move to: ' + str(command))
+            self.sys.mount.move_to_alt_az(*command, block=False)
         except Exception as err:
             ErrorPopup(self.master, err, self.logger)
 
