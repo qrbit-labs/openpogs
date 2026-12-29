@@ -135,6 +135,10 @@ link to the pull request.
 - `IndiMount` reverses the rates of alt-az mounts through zero too, instead of switching tracking off and on. That also
   stopped the axis that didn't reverse: at the top of a satellite pass, where the altitude reverses, the azimuth of a
   CPC 800 fell about 350″ behind. ([#35])
+- Changing the exposure time of a running `IndiCamera` could make it take single exposures from then on, with fewer images
+  per second: if an image was still on its way, the driver's answer to stopping the exposures was taken for a failure.
+  And after a real refusal of fast exposure, one late image could keep it from being tried again at longer exposures.
+  ([#33])
 - `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
 - `IndiMount` sets the rates to zero before it switches tracking off. A mount can keep the last ones and use
   them when tracking is next switched on. ([#29])
@@ -287,3 +291,4 @@ Check your scripts for these differences:
 [#36]: https://github.com/qrbit-labs/openpogs/pull/36
 [#37]: https://github.com/qrbit-labs/openpogs/pull/37
 [#35]: https://github.com/qrbit-labs/openpogs/pull/35
+[#33]: https://github.com/qrbit-labs/openpogs/pull/33
