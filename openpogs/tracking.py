@@ -29,11 +29,12 @@ License:
 """
 
 # Standard imports:
+from collections import deque
 from pathlib import Path
 import logging
 import sys
-from threading import Thread, Event
-from time import sleep, perf_counter as precision_timestamp
+from threading import Thread, Event, current_thread
+from time import monotonic, sleep, perf_counter as precision_timestamp
 from datetime import datetime
 from csv import writer as csv_write
 
@@ -178,6 +179,9 @@ class ControlLoopThread:
         self._min_loop_time = .2  # 5 Hz
         # Loop management
         self._stop_loop = True
+        self._slewing_to_start = False
+        self._error = None
+        self._error_target = None
         # Cache of the state of the telescope
         self._empty_state_cache = {'mode': None, 'freq': None, 'fb_alt': None, 'fb_azi': None,
                                    'err_alt': None, 'err_azi': None, 'int_alt': None,
@@ -190,6 +194,7 @@ class ControlLoopThread:
                                    'ft_rmse': None, 'ft_search_x': None, 'ft_search_y': None,
                                    'ft_search_rad': None}
         self._state_cache = self._empty_state_cache
+        self._error_history = deque(maxlen=5000)
         # Tracking feedback settings
         self._reset_integral_if_saturated = True
         self._int_max_add = .01  # Maximum error (deg) to add to the integral term per loop.
@@ -258,6 +263,25 @@ class ControlLoopThread:
             return self._empty_state_cache
 
     @property
+    def error_history(self):
+        """list of tuple: The errors measured since tracking started, of the last 5000 loops: time
+        (time.monotonic()), mode, altitude and azimuth error (arcseconds). Both are None if the camera
+        had no new position. The azimuth error is on the sky, not along the horizon, so both have the
+        same scale. Kept after tracking has ended.
+        """
+        return list(self._error_history)
+
+    @property
+    def is_slewing_to_start(self):
+        """bool: Returns True while the mount slews to where tracking will start."""
+        return self._slewing_to_start
+
+    @property
+    def error(self):
+        """Exception or None: What ended the last tracking of the current target, if it failed."""
+        return self._error if self._error_target is self._parent.target.target_object else None
+
+    @property
     def data_folder(self):
         """pathlib.Path: Get or set the path for data saving. Will create folder if not existing.
         """
@@ -317,7 +341,7 @@ class ControlLoopThread:
     @property
     def max_frequency(self):
         """float or None: Get or set the maximum frequency in hertz."""
-        return 1/self._min_loop_time if self._min_loop_time > 0 else None
+        return 1/self._min_loop_time if self._min_loop_time else None
 
     @max_frequency.setter
     def max_frequency(self, hz):
@@ -687,9 +711,16 @@ class ControlLoopThread:
         """Stop the thread."""
         self._log_debug('Got stop command')
         self._stop_loop = True
-        if self._thread is not None and self._thread.is_alive():
+        # The worker itself calls this if it fails, and can't wait for itself
+        if self._thread is not None and self._thread is not current_thread() and self._thread.is_alive():
             self._log_debug('Waiting for worker thread to exit')
-            self._thread.join()
+            while self._thread.is_alive():
+                if self._slewing_to_start:  # Would otherwise finish the slew first
+                    try:
+                        self._parent.mount.stop()
+                    except BaseException:
+                        self._log_warning('Failed to stop slew.', exc_info=True)
+                self._thread.join(.2)
         self._state_cache = self._empty_state_cache
         self._log_info('Control thread stopped.')
 
@@ -703,9 +734,21 @@ class ControlLoopThread:
         assert self._parent.alignment.is_located, 'Not located'
         assert self._parent.is_init, 'System not initialized'
         self._stop_loop = False
-        self._thread = Thread(target=self._run, name=self.name+'Worker')
+        self._error = None
+        self._state_cache = self._empty_state_cache  # Not the end of the last tracking
+        self._error_history.clear()
+        self._thread = Thread(target=self._work, name=self.name+'Worker')
         self._thread.start()
         self._log_info('Started tracking thread with name: '+self._thread.name)
+
+    def _work(self):
+        """PRIVATE: Run the worker method and keep the error if it fails."""
+        target = self._parent.target.target_object
+        try:
+            self._run()
+        except BaseException as err:
+            self._error, self._error_target = err, target
+            raise
 
     def _run(self):
         """PRIVATE: Worker method, run by calling ControlLoopThread.start()"""
@@ -752,10 +795,21 @@ class ControlLoopThread:
         difference = np.sqrt(np.sum(((target_alt_az - mount_alt_az + 180) % 360-180) ** 2))
         if difference > 1:  # If more than 1 degree off
             self._log_info('Slewing to target start position.')
-            self._parent.slew_to_target(start_time)
-        while start_time > apy_time.now():  # Wait to start
+            self._slewing_to_start = True
+            try:
+                self._parent.slew_to_target(start_time)
+            except AssertionError:
+                if not self._stop_loop:
+                    raise
+            finally:
+                self._slewing_to_start = False
+        if start_time > apy_time.now():  # Wait to start
             self._log_info('Waiting for target to rise.')
-            sleep(min(10, (start_time - apy_time.now()).sec))
+        while not self._stop_loop and start_time > apy_time.now():
+            sleep(max(0, min(.2, (start_time - apy_time.now()).sec)))
+        if self._stop_loop:
+            self._log_info('Stopped before tracking started.')
+            return
         self._log_info('Starting closed loop tracking.')
         # Start the trackers
         if self._parent.coarse_track_thread is not None:
@@ -1109,6 +1163,13 @@ class ControlLoopThread:
                     self._parent.fine_track_thread.feedforward_rate = list(ff_x_y)
 
                 # Write state to cache
+                has_error = mode == 'OL' or None not in (ft_track_alt_az if mode == 'FCL'
+                                                         else ct_track_alt_az)
+                cos_alt = np.cos(np.deg2rad(np.clip(mount_mnt_altaz[0], -85, 85)))
+                self._error_history.append((monotonic(), mode)
+                                           + ((float(err_alt_az[0] * 3600),
+                                               float(err_alt_az[1] * 3600 * cos_alt))
+                                              if has_error else (None, None)))
                 self._state_cache = {'mode': mode,
                                      'freq': 1 / dt if dt > 0 else None,
                                      'fb_alt': angvel_correction[0] * 3600,

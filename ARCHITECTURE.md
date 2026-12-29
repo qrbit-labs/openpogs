@@ -8,11 +8,20 @@ and [EXPERIMENTS.md](EXPERIMENTS.md) the results on the simulator and on the sky
 
 | Path | What it is |
 |---|---|
+| `openpogs/pointing.py` | Where stars and planets are, and the correction of the alignment with them |
 | `openpogs/system.py` | `System` (the top-level object), `Alignment` (location and mount orientation), `Target` (TLE or RA/Dec target) |
 | `openpogs/tracking.py` | `ControlLoopThread` (the closed-loop controller), `TrackingThread` (one per camera), `SpotTracker` (finds and follows the spot in images) |
 | `openpogs/hardware/` | Device interfaces and drivers, see [Hardware abstraction layer](#hardware-abstraction-layer) |
 | `openpogs/sim/` | Sky and camera simulation, see [Simulator](#simulator) |
 | `openpogs/gui.py` | The Tkinter GUI (`GUI` and its frames) |
+| `openpogs/error_graph.py` | The GUI's graph of the tracking error |
+| `openpogs/profiles.py` | Saving a setup under a name and loading it (`Profiles`, `get_profile`, `apply_profile`) |
+| `openpogs/calibration.py` | `Calibration`: measures the rotation and plate scale of the cameras, see [Calibrating the cameras](#calibrating-the-cameras) |
+| `openpogs/calibration_window.py` | The GUI's window for that |
+| `openpogs/status.py` | `get_status`: what the system is doing and what to do next, in plain words. The GUI shows it |
+| `openpogs/kstars.py` | `KStarsServer`: takes satellites to track from KStars, see [KStars](#kstars) |
+| `openpogs/kstars_frame.py` | The GUI's bar with *Open KStars* |
+| `openpogs/settings_form.py` | The fields for the settings of devices, the control loop and trackers |
 | `tetra3/` | ESA's tetra3 plate solver and star database, included directly (pinned version, patched for current numpy/scipy) |
 | `examples/` | `run_openpogsGUI.py` (start the GUI), `setupCLI_runGUI.py` (configure hardware in code, then start the GUI), `sim_pass.py` (track a simulated pass in the GUI), `satellite_pass.py` (the same with a real satellite's next pass), `indi_GUI.py` and `alpaca_GUI.py` (start the GUI with INDI or Alpaca devices) |
 | `tests/` | Unit tests, comparisons with the original pypogs code, and end-to-end scripts in `tests/regression/`, see [Testing](#testing) |
@@ -209,7 +218,9 @@ indiserver's small writes otherwise cost 40 ms per command.
 - **Fast exposure** (`CCD_FAST_TOGGLE`): the driver exposes back to back. Otherwise, or with a `frame_rate` cap,
   each exposure starts when the previous image arrives. INDI refuses fast exposure when the exposure is shorter than
   the upload time (under 0.18 s on a ZWO ASI662MC); the camera then switches to single exposures, and tries fast
-  exposure again only for exposures longer than the image latency.
+  exposure again only for exposures longer than the refused one (not than the image latency: one late image would set
+  the limit too high). The driver also answers with Alert when OpenPOGS stops
+  the exposures to change a setting. That one is ignored: it comes before the first image taken after the change.
 - **Stalled exposures.** When no image arrives within the exposure time plus `stall_timeout` (3 s), a monitor thread
   asks again, counting it in `stalled_exposures`; after `max_stall_restarts` (5) in a row it logs an error and stops
   the camera, so the GUI shows it as not running.
@@ -231,9 +242,10 @@ INDI's base class refuses to reverse a rate while tracking; pypogs' controller r
 driver does, or, for equatorial mounts, rates in hour angle and declination (see below).
 [docs/hardware.rst](docs/hardware.rst) lists which drivers qualify.
 
-- **Reversals.** When the driver refuses a reversal, tracking is switched off, the rate set, tracking switched on and
-  the rate sent again. The mount stops meanwhile (about 0.3 s on a CPC 800), and the position extrapolation knows
-  this.
+- **Reversals** are sent through zero (only for the axis that reverses), which INDI's base class accepts while
+  tracking, so the other axis keeps moving. At the top of a pass the altitude reverses while the azimuth is at its
+  fastest. If the driver refuses, tracking is switched off, the rate set, tracking switched on and the rate sent
+  again. Both axes stop meanwhile (about 0.3 s on a CPC 800), and the position extrapolation knows this.
 - **Positions** come from `MOUNT_AXES`, `HORIZONTAL_COORD` or `EQUATORIAL_EOD_COORD` (converted with the driver's
   location), and are extrapolated with the commanded rates between the driver's updates, which may come only once
   a second.
@@ -242,8 +254,7 @@ driver does, or, for equatorial mounts, rates in hour angle and declination (see
   the axes of the tilted gimbal, so the rates pass unchanged and the position is hour angle (from RA and sidereal time)
   and declination. The mount's firmware or driver handles the pier side and the meridian; the camera image turns by
   180° on the other side. INDI sends no new RA/Dec while they don't change, so between updates the hour angle grows at
-  the sidereal rate and only the commanded motion relative to the stars is added. Reversals are sent through zero,
-  which INDI's base class accepts while tracking; if the driver refuses, tracking is switched off and on as above.
+  the sidereal rate and only the commanded motion relative to the stars is added.
   Nothing here depends on the mount model: set `max_rate` to what the mount can do. What is known about each driver is
   in [docs/hardware.rst](docs/hardware.rst).
 - **Rate limit** from the `TELESCOPE_TRACK_RATE` limits (16384″/s ≈ 4.55°/s).
@@ -273,6 +284,103 @@ without hardware* walks through the whole setup.
     export INDI_SATTRACK_SIM=$PWD/build/indi_sattrack_simulator
     python -m unittest tests.test_indi.TestSatTrackSimulator     # in openpogs
     python tests/regression/closed_loop_sim.py --mount indi-server [--acceleration 2 --rate-delay 50]
+
+
+## Calibrating the cameras
+
+`System.calibrate_cameras()` (`openpogs/calibration.py`) measures `Camera.rotation`, `Camera.plate_scale`, whether the
+image is mirrored, and `goal_x_y` of the coarse camera for a target that is at the goal of the fine camera.
+
+- The target is a star. The mount follows it by rate and stops at five places in an L shape around it. At each, the
+  difference between where the star is and where the mount points is compared with where the spot is in the images; a
+  least-squares fit of the two gives a 2×2 matrix and an offset for each camera. An alignment error is part of the offset.
+- Each axis only moves in the direction in which the star moves, so the gears stay on one side. The way to the first place
+  takes up the backlash, up to half the span.
+- The first moves span 130″, whatever plate scale is set, as that may be wrong. If the star moved less than 60 pixels in a
+  camera, it is measured again with larger moves.
+- The angles are those of the mount's axes, so an equatorial mount works the same way.
+- Nothing is changed before `Calibration.apply()`. A camera is refused if the star is lost or near the edge, or if it
+  didn't move as the mount did. The brightest spot is taken to be the target; that isn't checked.
+- Profiles save the rotation and plate scale but not the goal, like all goals.
+
+
+## GUI
+
+- **Status line.** The line at the top of the window and whether *Start Tracking* is enabled both come from
+  `get_status` (`openpogs/status.py`). It has no window code, so it is tested without a display. It only reads cached
+  state. `StatusWatcher` reads the mount once a second, in a thread, but not while tracking or aligning.
+  A failed control loop keeps its exception in `ControlLoopThread.error`.
+- **Star camera.** Without one, `SetupWindow.fill` makes the coarse camera `System.star_camera` too, and its row says so.
+  What is written in that row is always a separate camera. `System` itself doesn't do this, so scripts still call
+  `add_star_camera_from_coarse()`. Clearing a shared star camera disconnects the coarse camera, so `_unshare` connects it
+  again.
+- **The stop button is never disabled**, whatever the status says. It is red only if there is something to stop, or if
+  that isn't known.
+- **Camera view.** With *Auto*, the view follows the tracking mode. When nothing is tracked it starts the coarse camera,
+  or the fine one if there is no other, to show where the telescope points. It tries that once: a camera that can't start
+  would keep the window busy. While tracking or aligning it starts nothing. It doesn't change while the next click on the image has a meaning
+  (*Manual Acquire*, *Add Offset*, *Align Cameras*), and goes back from the fine camera only after 3 s without its track.
+- **Window size.** The camera image takes the room that is left. The controls on the left scroll if the window is too low
+  (`ScrollableFrame`), but the large numbers (`ReadoutFrame`), *Start Tracking* and *Stop* are outside the scrolling
+  part. The corner of the image is always (0, 0) in canvas coordinates; clicks are converted with `canvasx`/`canvasy`, `image_size` and `image_scale`.
+- **High-resolution screens.** Tkinter makes only text larger there. Multiply sizes in pixels by `get_text_scale()`.
+- **Error graph.** `ControlLoopThread.error_history` has the signed error of every loop, as the window updates too
+  slowly to show a swing. The azimuth error is multiplied by the cosine of the altitude. The scale fits the last 20 s in
+  the present mode; larger errors leave the plot.
+- **Alignment.** Without another one, `SetupWindow.fill`, `apply_profile` and `use_kstars_location` call
+  `System.use_mount_angles()`, which is `set_alignment_enu()` or, if the mount has `equatorial` set,
+  `set_alignment_equatorial()`. The status line says that it isn't checked. `System` itself has no default.
+- **Checking the alignment** (`pointing.py`, `pointing_window.py`). `Alignment.check_object` compares the mount's angles with
+  where a star or planet is, and `set_alignment_from_objects` fits the rotation of the mount's axes to them (Kabsch).
+  Directions have no refraction, like those of the targets. The main axis is also one of the directions, with a weight of
+  1 for one object, else 0.01; with 0.1 it left 1 to 2 arcminutes on a mount that was tilted by 0.5°. While tracking,
+  the angles come from `Mount.state_cache`. With two objects, what is left only shows if their distance is right: a third
+  one tells more. `get_alignment_state` gives its text and colour; checking
+  a star that was used for the correction doesn't make it green. *Start again* goes back to `use_mount_angles()`, also after an alignment on the
+  stars. A correction isn't saved, like an alignment on the stars.
+- **Setup window.** `SetupWindow` replaces a window for each device, the location and the alignment. Changes there are
+  refused while tracking, except for device settings.
+- **Finding devices.** `find_devices()` of a driver returns identities for the list in *Which one*. It must only ask for
+  names: no connecting, and no opening of serial ports, as that restarts some mounts. INDI devices are chosen by the
+  type in their `DRIVER_INFO`. The search takes up to seconds, so it runs in a thread that doesn't use Tkinter; the
+  window checks for its result.
+- **Profiles** are JSON files in `~/.openpogs/profiles`, outside the repository as they contain the location. They have
+  what `available_properties` lists for each device, tracker and the control loop, so a new setting is saved if it is
+  listed there. `plate_scale` is saved without binning, as its setter takes it. An alignment on the stars is not saved:
+  an old one would point the telescope the wrong way.
+- **Setting names.** `settings_form.py` shows the settings of devices, the control loop and trackers. A new one needs a name
+  with its unit in `SETTING_NAMES`, and if it is a tuple what each number is in `SETTING_PARTS`; a test checks the names.
+- **Manual control** starts with the present position, so that a click on *Move the telescope* doesn't send it far away.
+- **Camera tools.** A line below them says what a click on the image does. Only one can be on. Hiding them also switches them off, or the next click on the image would do something unseen.
+- **Colours** are set in `GUI._set_styles`, for each widget also under the mouse and disabled. Buttons are flat, so leave
+  a gap of 2 pixels between them. Section titles have the style `title.TLabel`.
+
+## KStars
+
+`KStarsServer` (`openpogs/kstars.py`) is a small INDI *server* with one mount, "OpenPOGS". It uses only the `System`'s
+public functions, so it works with any mount and no INDI driver has to change. It is off unless started.
+
+- **Requests.** For *Track satellite*, KStars sends the TLE (`SAT_TLE_TEXT`, with a name line), then a pass window
+  (`SAT_PASS_WINDOW`), then `SAT_TRACKING_STAT`, each once the one before is answered with Ok. The window is always
+  the next minute, so it is accepted but ignored, and `find_pass` finds the pass from the TLE.
+- **Stars.** For *Goto*, KStars sends only `EQUATORIAL_EOD_COORD` (apparent coordinates of date), with no name. The menu
+  has *Goto* for satellites, planets and the Moon too, and OpenPOGS can't tell them apart, so its answer says "a fixed
+  position". It is refused while the `System` is busy, within 10° of the Sun when that is up, and below the horizon.
+- **Only what works is defined.** KStars builds its menu from the properties a mount defines. `ON_COORD_SET` only has
+  `TRACK`, so there is *Goto* but no Sync, and without `TELESCOPE_PARK` there is no Park.
+- **Satellites that are up already.** The control loop slews to where the target is at its start time. With
+  `auto_start` that time is set to when the mount can get there; otherwise it would arrive degrees behind.
+- **Position.** The mount's angles are converted through the `Alignment` to RA/Dec of date. While tracking they come
+  from `state_cache`, to add no traffic to the mount.
+- **Opening KStars.** `open_kstars` starts KStars and has it connect, over D-Bus with `gdbus`, so only on Linux. KStars
+  answers on D-Bus a few seconds before `/KStars/INDI` exists, so wait for that.
+- **Location and time.** KStars sends `GEOGRAPHIC_COORD` and `TIME_UTC` when it connects, and `TIME_UTC` again whenever
+  its clock is set, but not a location that is changed later, nor that its clock is paused or sped up. The location is
+  used only if OpenPOGS has none or the operator asks for it. *Get from KStars* in Setup asks for the present one
+  over D-Bus (`read_kstars_location`), and falls back to the one that was sent. The time is only compared: one second is up to a degree
+  of a satellite's path, and KStars' clock can show any date.
+- **Safety.** Listens on 127.0.0.1 by default; sets the target only, unless `auto_start`; refuses a new target while
+  tracking; disconnects a client that doesn't read within 2 s, so that it can't hold up an abort.
 
 ## Alpaca
 

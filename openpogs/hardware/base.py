@@ -116,6 +116,23 @@ class _Device(ABC):
         """tuple of str: The model names that can be used for this device type."""
         return tuple(cls._drivers)
 
+    @classmethod
+    def find_devices(cls, server=''):
+        """Find devices that can be used with this driver, e.g. ``Mount.get_driver('indi').find_devices()``. Only asks
+        for their names: nothing is connected, moved or changed. Can take a few seconds.
+
+        Args:
+            server (str): Where to look, as 'host' or 'host:port', for drivers that use a server. Default is the usual
+                place.
+
+        Returns:
+            list of str: The identities that were found. Empty if there are none, or if this driver can't search.
+
+        Raises:
+            AssertionError: If it wasn't possible to search, saying why.
+        """
+        return []
+
     def __init__(self, model=None, identity=None, name=None, auto_init=True, debug_folder=None):
         """Create the device. See the class documentation."""
         # Logger setup
@@ -695,7 +712,8 @@ class Camera(_Device):
         """float: Get or set the plate scale of the Camera in arcsec per pixel.
 
         This will not affect anything in this class but is used elsewhere. Set this to the physical pixel plate scale
-        *before* any binning. When getting the plate scale it will be scaled by the binning factor.
+        *before* any binning. When getting the plate scale it will be scaled by the binning factor. A driver's bayer_bin
+        is not binning in this sense: with it, set the plate scale of the combined pixels.
         """
         return self._plate_scale * self.binning
     @plate_scale.setter
@@ -705,7 +723,8 @@ class Camera(_Device):
 
     @property
     def rotation(self):
-        """float: Get or set the camera rotation relative to the horizon in degrees.
+        """float: Get or set the camera rotation relative to the mount's axes in degrees. For a level alt-az mount that
+        is relative to the horizon.
 
         This does not affect the received images, but is used elsewhere. Use rotate_90 first to keep this rotation
         small.

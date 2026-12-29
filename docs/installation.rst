@@ -57,6 +57,26 @@ and start the Graphical User Interface with::
     python run_openpogsGUI.py
 
 pypogs' `GUI guide <https://openpogs.readthedocs.io/en/latest/gui_instructions.html>`_ explains how to use it.
+In OpenPOGS, the line at the top of the window says what to do next. The tracking modes and controller properties from
+that guide are under *Advanced settings*, and most of its status values under *Details*.
+
+*Setup and profiles* has the location, the alignment, and the devices with their settings. To connect a device, choose
+its type, then choose it in *Which one*, which lists what was found, and click *Connect*. For INDI, start the INDI server
+first; if it runs on another computer, type ``@`` and its address (e.g. ``@192.168.1.20``) and open the list.
+
+For the location, type it and click *Use this location*, or click *Get from KStars* if KStars is open. On Windows and macOS, KStars also
+has to be connected to OpenPOGS (see below).
+
+With a mount and a location, OpenPOGS takes the angles that the mount reports as they are. They can be degrees off, also after
+aligning with a hand controller. *Check alignment* shows how much: point the telescope at a bright star or planet, centre
+it in the camera, choose it in the list and click *Check*. If it is too far off, check a second one in another part of
+the sky and click *Correct*. *Start again* undoes a correction. Then check one more:
+the alignment turns green if that one is close too. Do this again after restarting OpenPOGS or moving the mount.
+
+To keep the setup, type a name in *Profile* and click *Save*. Next time, choose the name and click *Load*: this
+connects all devices and sets everything again, without moving the telescope. An alignment on the stars or a correction is not saved, so do
+that again after loading. Profiles are
+files in the folder ``.openpogs/profiles`` in your home folder.
 
 Adding hardware support
 -----------------------
@@ -167,8 +187,8 @@ camera and a mount. On Ubuntu, starting in the folder that contains ``openpogs``
        cd openpogs
        python examples/indi_GUI.py --coarse "CCD Simulator" --mount "SatTrack Mount Simulator" --location 37.98 23.73 100
 
-   The Mount and Coarse Cam buttons say *Ready*, the Status panel shows the mount's position, and selecting
-   *Coarse (CCL)* under the live view shows the CCD simulator's images: sky background and noise, because INDI's CCD
+   The Mount and Coarse Cam buttons say *Connected*, the Status panel shows the mount's position, and selecting
+   *Coarse* under the live view shows the CCD simulator's images: sky background and noise, because INDI's CCD
    simulator only draws stars for a telescope it is set to follow, and never draws a satellite.
 
    To track a satellite through the INDI mount, use OpenPOGS' simulated cameras instead, which draw the satellite
@@ -248,8 +268,8 @@ needs installing, and no Windows. From the ``openpogs`` folder:
 
        python examples/alpaca_GUI.py --mount 0 --coarse 0 --fine 1 --location 37.98 23.73 100 --plate-scales 40.6 0.6
 
-   The hardware buttons say *Ready*, the Status panel shows the mount's position, and selecting *Coarse (CCL)* under
-   the live view shows the stars. Move the mount with *Manual Control*, and the stars move with it. The server
+   The hardware buttons say *Connected*, the Status panel shows the mount's position, and selecting *Coarse* under
+   the live view shows the stars. Move the mount with *Manual control*, and the stars move with it. The server
    draws a satellite at its real position, so to track one this way it has to be passing over your location.
 
 3. To track a simulated satellite pass over Alpaca from open loop to fine tracking, and run the Alpaca tests::
@@ -317,6 +337,39 @@ To show the satellite in KStars as well (with the SatTrack Mount Simulator, see 
 The satellite and the telescope marker then move together across KStars' sky map. They don't sit exactly on top
 of each other: KStars' clock is set by hand to the second, and KStars draws a satellite a few seconds behind where
 it is, while a low satellite crosses about a degree of sky per second.
+
+Choosing the satellite in KStars
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OpenPOGS can take its target from KStars: right-click a satellite on the sky map and pick *Track satellite*. For
+this, OpenPOGS shows itself to KStars as an INDI mount called *OpenPOGS*, so it works with every mount OpenPOGS can
+drive, INDI or not. Tested with KStars 3.8.6 and simulated mounts; not yet with a telescope.
+
+1. Start OpenPOGS and click *Open KStars*. On Linux this opens KStars and connects it. On other systems, open KStars
+   yourself, and in its *Device Manager*, *Add Host* with ``localhost`` and port 7630, and *Connect*.
+2. Check the location. If OpenPOGS has none, it takes the one of KStars and asks if it is right. If they differ, it asks
+   which one to use. Then align the telescope in OpenPOGS as usual.
+3. In KStars, show the satellites and update their TLEs (see `Tracking a real satellite`_). If KStars' clock is wrong,
+   OpenPOGS says so, and *Correct KStars' clock* sets it. Tracking always uses the clock of the computer, not KStars'.
+4. Zoom in on the satellite, right-click it, and pick *OpenPOGS → Track satellite*. If the menu is of a star or galaxy
+   next to it, zoom in further or pause KStars' clock while you click.
+
+To try it without a telescope, run a simulated pass over Athens, click *Open KStars*, and then *Correct KStars'
+clock*, which sets it to the simulation's::
+
+    python examples/satellite_pass.py --tle stations.tle --wait 120 --kstars --kstars-auto-start
+
+In your own script, start ``openpogs.kstars.KStarsServer(system)`` and pass it to the GUI as ``kstars``. With
+``--kstars`` the examples do this at once, without waiting for a click on *Open KStars*.
+
+OpenPOGS finds the current or next pass above 10 degrees and sets it as the target; click *Start Tracking* in
+OpenPOGS to track it. With ``--kstars-auto-start``, *Track satellite* also starts tracking, **which moves the mount
+at once**, unless the pass starts more than 30 minutes from now. *Abort* in the same menu stops OpenPOGS.
+
+- KStars has no TLE for satellites with catalogue numbers that don't fit in one, so OpenPOGS refuses those.
+- Don't send GoTos to the mount from KStars while OpenPOGS tracks. It is simplest to connect KStars only to OpenPOGS,
+  not to the mount's own INDI server.
+- INDI has no passwords, so OpenPOGS only accepts connections from the same computer. ``KStarsServer(host=...)``
+  changes that; whoever can reach the port can then move the telescope.
 
 Receiver: National Instruments DAQ
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

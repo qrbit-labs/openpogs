@@ -21,6 +21,19 @@ Installation and use of the GUI are described in the other pages of this documen
 .. autoclass:: openpogs.SpotTracker
    :members:
 
+.. automodule:: openpogs.calibration
+   :members: Calibration, CameraCalibration
+
+.. automodule:: openpogs.profiles
+   :members:
+
+.. automodule:: openpogs.pointing
+   :members: observe, get_error, get_visible_objects, get_enu_altaz, Observation, Error
+
+.. automodule:: openpogs.kstars
+.. autoclass:: openpogs.kstars.KStarsServer
+   :members:
+
 .. automodule:: openpogs.hardware
 .. automodule:: openpogs.hardware.base
 .. autoclass:: openpogs.Camera

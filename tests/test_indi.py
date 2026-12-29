@@ -22,6 +22,7 @@ import numpy as np
 import openpogs
 from openpogs.hardware import indi
 from openpogs.hardware.indi import IndiCamera, IndiMount, parse_identity, equatorial_to_horizontal, hour_angle
+from openpogs.profiles import apply_settings
 from openpogs.sim.sky import skyfield_time
 from openpogs.hardware.indi_client import IndiClient, IndiError, parse_number
 from .fake_indi import FakeIndiServer, FakeCamera, FakeMount, FakeDevice, Prop
@@ -173,6 +174,27 @@ class TestClient(unittest.TestCase):
             self.client.wait_for_property('Gadget', 'MISSING', timeout=0.2)
 
 
+class TestFindDevices(unittest.TestCase):
+    def test_by_type(self):
+        server = FakeIndiServer(*(FakeDevice(name) for name in ('Mount', 'Camera', 'Focuser', 'Unknown')))
+        self.addCleanup(server.close)
+        for device, interface in zip(server.devices.values(), ('5', '6', '8')):  # Mount and camera have a guide port
+            device.add(Prop('Text', 'DRIVER_INFO', {'DRIVER_INTERFACE': interface}, perm='ro'))
+        for device in server.devices.values():
+            device.add(Prop('Switch', 'CONNECTION', {'CONNECT': 'Off', 'DISCONNECT': 'On'}))
+        address = '127.0.0.1:{}'.format(server.port)
+        self.assertEqual(IndiMount.find_devices(address), ['Mount@' + address, 'Unknown@' + address])
+        self.assertEqual(IndiCamera.find_devices(address), ['Camera@' + address, 'Unknown@' + address])
+        self.assertTrue(all(not device.received for device in server.devices.values()))  # Changes nothing
+
+    def test_no_server(self):
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        with self.assertRaisesRegex(AssertionError, 'No INDI server on this computer, port {}'.format(port)):
+            IndiMount.find_devices('localhost:{}'.format(port))
+
+
 class TestIndiCamera(unittest.TestCase):
     def make(self, **kwargs):
         self.ccd = FakeCamera(**kwargs)
@@ -240,6 +262,7 @@ class TestIndiCamera(unittest.TestCase):
         self.assertEqual(len(frames), 10)
         fast_runs = [r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE' and r[1].get('INDI_ENABLED') == 'On']
         self.assertEqual(len(fast_runs), 1)
+        self.assertEqual(camera._fast_refused, 10)  # However late the image was, as when the computer is busy
         # Still refused at the same exposure: loop mode from the start
         self.collect(camera, 3)
         self.assertEqual(len([r for r in self.ccd.received if r[0] == 'CCD_FAST_TOGGLE'
@@ -392,6 +415,22 @@ class TestIndiCamera(unittest.TestCase):
         self.assertGreater(len(frames) - n_before, 20)
         self.assertLess(len(frames) - n_before, 1.0 / 0.01 * 1.2)  # Not two runs at once
 
+    def test_image_from_before_a_change_arrives_late(self):
+        """An image that was on its way when the exposures were aborted must not make the driver's Alert for that abort
+        look like a refusal of fast exposure."""
+        for change in ('exposure_time', 'size_readout'):
+            with self.subTest(change):
+                camera = self.make()
+                camera.exposure_time = 200
+                camera.start()
+                time.sleep(0.3)
+                self.ccd.late_image = True
+                setattr(camera, change, 100 if change == 'exposure_time' else (320, 240))
+                self.assertTrue(wait_until(lambda: len(self.ccd.exposures) > 3))
+                self.assertEqual(camera._mode, 'fast')
+                self.assertIsNone(camera._fast_refused)
+                camera.deinitialize()
+
     def test_exposure_limits(self):
         camera = self.make()
         with self.assertRaises(AssertionError):
@@ -451,16 +490,34 @@ class TestIndiMount(unittest.TestCase):
         time.sleep(0.5)
         moved = (np.array(mount.get_alt_az()) - start) / (time.time() - t0)
         np.testing.assert_allclose(moved, (0.5, -1.25), atol=0.01)
-        np.testing.assert_allclose(self.fake.axes, mount.get_alt_az(), atol=0.02)
+        # Not fake.axes, which only changes every poll_period
+        np.testing.assert_allclose(self.fake.axes_at([time.time()])[0], mount.get_alt_az(), atol=0.02)
 
-    def test_reversal_switches_tracking_off_and_on(self):
+    def test_reversal_goes_through_zero(self):
+        """Tracking stays on, and the axis that doesn't reverse keeps moving."""
         mount = self.make()
         mount.set_rate_alt_az(0.1, 0.2)
         self.fake.received.clear()
+        mount.set_rate_alt_az(-0.1, 0.3)
+        self.assertEqual(self.fake.received, [
+            ('TELESCOPE_TRACK_RATE', {'TRACK_RATE_RA': 1080.0, 'TRACK_RATE_DE': 0.0}),
+            ('TELESCOPE_TRACK_RATE', {'TRACK_RATE_RA': 1080.0, 'TRACK_RATE_DE': -360.0})])
+        mount.set_rate_alt_az(0.1, -0.3)  # Both
+        self.assertEqual(self.fake.received[2:], [
+            ('TELESCOPE_TRACK_RATE', {'TRACK_RATE_RA': 0.0, 'TRACK_RATE_DE': 0.0}),
+            ('TELESCOPE_TRACK_RATE', {'TRACK_RATE_RA': -1080.0, 'TRACK_RATE_DE': 360.0})])
+        self.assertEqual(mount.reversals, 0)
+        self.assertTrue(self.fake.tracking)
+
+    def test_refused_reversal_switches_tracking_off_and_on(self):
+        mount = self.make()
+        mount.set_rate_alt_az(0.1, 0.2)
+        self.fake.refuse_zero = True
+        self.fake.received.clear()
         mount.set_rate_alt_az(-0.1, 0.2)
         names = [r[0] for r in self.fake.received]
-        self.assertEqual(names, ['TELESCOPE_TRACK_RATE', 'TELESCOPE_TRACK_STATE', 'TELESCOPE_TRACK_RATE',
-                                 'TELESCOPE_TRACK_STATE', 'TELESCOPE_TRACK_RATE'])
+        self.assertEqual(names, ['TELESCOPE_TRACK_RATE', 'TELESCOPE_TRACK_RATE', 'TELESCOPE_TRACK_STATE',
+                                 'TELESCOPE_TRACK_RATE', 'TELESCOPE_TRACK_STATE', 'TELESCOPE_TRACK_RATE'])
         self.assertEqual(mount.reversals, 1)
         self.assertTrue(self.fake.tracking)
         np.testing.assert_allclose(self.fake.rates, (-360, 720))
@@ -533,6 +590,22 @@ class TestIndiMount(unittest.TestCase):
             self._advance_and_compare(mount)
         self.assertEqual(mount.reversals, 0)
         self.assertNotIn(('TELESCOPE_TRACK_STATE', {'TRACK_OFF': 'On'}), self.fake.received)
+
+    def test_equatorial_limits(self):
+        mount = self.make(position='hadec')
+        mount.alt_limit, mount.azi_limit = (0, 80), (-60, 60)
+        mount.equatorial = True
+        self.assertEqual((mount.alt_limit, mount.azi_limit), ((-90, 90), (-60, 60)))
+        mount.alt_limit = (-20, 70)
+        mount.equatorial = True  # Is it already
+        self.assertEqual(mount.alt_limit, (-20, 70))
+        mount.equatorial = False
+        self.assertEqual(mount.alt_limit, (0, 80))
+        # From a profile, where alt_limit is first
+        self.assertEqual(apply_settings(mount, {'alt_limit': [-30, 60], 'azi_limit': [-70, 70], 'equatorial': True}), [])
+        self.assertEqual((mount.alt_limit, mount.azi_limit), ((-30, 60), (-70, 70)))
+        mount.equatorial = False
+        self.assertEqual(mount.alt_limit, (0, 80))
 
     def test_equatorial_position_while_following_a_star(self):
         """INDI sends no new RA/Dec while they don't change. The hour angle must keep up with the sky, also after more
@@ -639,6 +712,11 @@ class TestRealIndi(unittest.TestCase):
         cls.server.wait(10)
         cls.tmp.cleanup()
 
+    def test_find_devices(self):
+        address = '127.0.0.1:{}'.format(self.port)
+        self.assertEqual(IndiMount.find_devices(address), ['Telescope Simulator@' + address])
+        self.assertEqual(IndiCamera.find_devices(address), ['CCD Simulator@' + address])
+
     def test_ccd_simulator_fast_frames(self):
         camera = openpogs.Camera(model='indi', identity='CCD Simulator@127.0.0.1:{}'.format(self.port))
         try:
@@ -672,7 +750,7 @@ class TestRealIndi(unittest.TestCase):
                 time.sleep(1.0)
                 moved = (np.array(mount.get_alt_az()) - start) / (time.time() - t0)
                 np.testing.assert_allclose(moved, (alt, az), atol=0.003)
-            self.assertEqual(mount.reversals, 2)
+            self.assertEqual(mount.reversals, 0)
             mount.stop()
         finally:
             mount.deinitialize()
@@ -720,7 +798,7 @@ class TestSatTrackSimulator(unittest.TestCase):
             self.assertIsNotNone(segment, 'the simulator did not get the rates')
             time.sleep(0.5)
             np.testing.assert_allclose(self.error(), 0, atol=3)  # 1 ms at 0.6 deg/s is 2 arcsec
-        self.assertEqual(self.mount.reversals, 1)  # INDI refuses to reverse while tracking
+        self.assertEqual(self.mount.reversals, 0)  # INDI refuses to reverse while tracking, but not through zero
 
     def test_command_round_trip(self):
         """indiserver answers in several small writes; without quick acknowledgements each took 40 ms more."""

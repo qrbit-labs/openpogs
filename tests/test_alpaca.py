@@ -8,6 +8,7 @@ and test cameras, so they run without anything installed. TestAscomSimulators ru
 import http.client
 import json
 import logging
+from unittest import mock
 import socket
 import struct
 import time
@@ -183,6 +184,16 @@ class TestServerAndClient(ServerTestCase):
         with self.assertRaises(AlpacaError) as context:
             find_device('127.0.0.1', self.server.port, 'camera', 3)
         self.assertIn('Spot Camera', str(context.exception))
+
+    def test_find_devices(self):
+        self.assertEqual(AlpacaMount.find_devices(self.address), ['OpenPOGS Simulated Mount@' + self.address])
+        self.assertEqual(AlpacaCamera.find_devices(self.address), ['Spot Camera@' + self.address])
+        with mock.patch('openpogs.hardware.alpaca.discover', return_value=[('127.0.0.1', self.server.port)] * 2), \
+                mock.patch('openpogs.hardware.alpaca.DEFAULT_PORT', self.server.port):  # One server, three times
+            self.assertEqual(AlpacaCamera.find_devices(), ['Spot Camera@' + self.address])
+        self.server.close()
+        with self.assertRaisesRegex(AssertionError, 'No Alpaca server found on ' + self.address):
+            AlpacaMount.find_devices(self.address)
 
     def test_get_put_and_errors(self):
         client = AlpacaClient('127.0.0.1', self.server.port, 'telescope', 0)

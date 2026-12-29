@@ -131,6 +131,11 @@ class SimMount(Mount, model='sim'):
             seg = seg[old[-1]:]  # Keep the last segment that started before the cut, it covers the cut time
         self._segments = seg
 
+    @classmethod
+    def find_devices(cls, server=''):
+        """list of str: A name for the simulated mount. Any other can be used too."""
+        return ['Simulated mount']
+
     def _check_identity(self, identity):
         return str(identity)
 
@@ -223,6 +228,11 @@ class SimCamera(Camera, model='sim'):
         super().__init__(*args, **kwargs)
 
     # Settings
+    @classmethod
+    def find_devices(cls, server=''):
+        """list of str: The names of the simulated cameras."""
+        return list(PRESETS)
+
     def _check_identity(self, identity):
         identity = str(identity).lower()
         assert identity in PRESETS, 'Unknown preset ' + identity + ', use one of ' + str(tuple(PRESETS))

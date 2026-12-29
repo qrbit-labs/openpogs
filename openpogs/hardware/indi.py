@@ -16,8 +16,8 @@ Mounts: INDI's standard mount interface can't do what pypogs needs (continuous, 
 custom track rates are rates in RA and Dec, and the INDI base class refuses to reverse a rate while tracking. This
 driver is therefore for INDI mount drivers whose TELESCOPE_TRACK_RATE sets *axis* rates, in arcseconds per second:
 TRACK_RATE_RA for the azimuth (primary) axis and TRACK_RATE_DE for the altitude (secondary) axis, such as the
-modified Celestron driver (see docs/hardware.rst). When the driver refuses to reverse a rate, tracking is switched off
-and on around the change. Equatorial mounts whose driver takes rates in hour angle and declination are
+modified Celestron driver (see docs/hardware.rst). Rates are reversed through zero, which INDI accepts; if a driver
+refuses that too, tracking is switched off and on around the change. Equatorial mounts whose driver takes rates in hour angle and declination are
 supported experimentally with IndiMount.equatorial. See IndiMount.
 """
 
@@ -52,6 +52,35 @@ SIDEREAL_RATE = 360 / 86164.0905  # deg/s: how fast the hour angle of a star gro
 class _IndiDevice:
     """PRIVATE: Connection handling shared by the INDI camera and mount."""
     connect_timeout = 10.0
+    _interface = 0  # What DRIVER_INTERFACE has for this type of device (basedevice.h in INDI)
+
+    @classmethod
+    def find_devices(cls, server=''):
+        """Find the devices of this type on an INDI server, by default the one on this computer. See
+        :meth:`openpogs.Mount.find_devices`."""
+        _, host, port = parse_identity('any@' + server)
+        client = IndiClient(host, port, timeout=3.0)
+        try:
+            client.connect()
+            end = system_time() + client.timeout
+            while not client.devices() and system_time() < end:
+                sleep(0.05)
+            client.wait_for_definitions()
+            found = [device for device in client.devices() if cls._is_this_type(client.get(device, 'DRIVER_INFO'))]
+        except IndiError:
+            raise AssertionError('No INDI server on {}, port {}. Start it first.'.format(
+                'this computer' if host == 'localhost' else host, port)) from None
+        finally:
+            client.close()
+        return ['{}@{}:{}'.format(device, host, port) for device in found]
+
+    @classmethod
+    def _is_this_type(cls, info):
+        """PRIVATE: bool: If a device can be of this type, from its DRIVER_INFO. True if it doesn't say."""
+        try:
+            return bool(int(info['DRIVER_INTERFACE']) & cls._interface)
+        except (TypeError, KeyError, ValueError):
+            return True
 
     def _indi_check_identity(self, identity):
         device, host, port = parse_identity(identity)
@@ -130,6 +159,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         On connect, the camera selects the 16-bit capture format the driver offers (e.g. ZWO's ASI_IMG_RAW16): ZWO
         drivers keep the format between runs, and the spot trackers' thresholds are set for 16-bit images.
     """
+    _interface = 2  # CCD_INTERFACE
     _driver_properties = ('exposure_time', 'frame_rate', 'gain', 'binning', 'size_readout', 'bayer_bin')
     fast_count = 100000  # Frames per fast-exposure run; renewed when it runs out
     settle_time = 0.3  # Seconds without updates before a frame or binning change counts as done
@@ -150,6 +180,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         self._last_start = 0.0
         self._last_abort = 0.0
         self._last_blob = 0.0
+        self._has_new_image = False  # If an image has come that was taken after the latest abort
         self._exposures_sent = 0
         self._run = 0  # Incremented on every start, so a monitor thread of an earlier run ends
         self._stalls_in_a_row = 0
@@ -349,6 +380,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
                 self.stalled_exposures += 1
                 stalls = self._stalls_in_a_row
                 self._last_abort = system_time()  # The driver's answer to the abort is not a new failure
+                self._has_new_image = False
                 self._last_start = system_time()  # Re-arm for the new exposure
             if stalls > self.max_stall_restarts:
                 self._log_error('No image after {} restarts; stopping the camera'.format(self.max_stall_restarts))
@@ -373,6 +405,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
             self._running = False
             mode, self._mode = self._mode, None
             self._last_abort = system_time()
+            self._has_new_image = False
         try:
             self._client.send(self._device, 'CCD_ABORT_EXPOSURE', {'ABORT': 'On'})
         except IndiError:
@@ -417,16 +450,15 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         if not self._running or vector.state not in ('Alert', 'Ok', 'Idle'):
             return
         if vector.state == 'Alert':
-            if system_time() - self._last_abort < self.abort_grace and self._last_blob < self._last_abort:
+            if system_time() - self._last_abort < self.abort_grace and not self._has_new_image:
                 return  # The driver reporting our own abort (e.g. a settings change), before any new image
             if self._mode == 'fast':
                 # Usually "Rapid exposure not possible since upload time is ...": take single exposures instead, and
-                # try fast exposure again only for exposures longer than the latest image's latency (about the
-                # driver's upload time)
-                latency_ms = 1000 * (self.last_frame_info.get('latency') or 0)
+                # try fast exposure again only for a longer exposure. The latency of an image is about the upload time,
+                # but can be much longer when the computer is busy, so don't take that as the limit
                 with self._lock:
                     self._mode = 'loop'
-                    self._fast_refused = max(self._exposure, latency_ms, self._fast_refused or 0)
+                    self._fast_refused = max(self._exposure, self._fast_refused or 0)
                 self._log_warning('Fast exposure failed at {} ms; taking single exposures'.format(self._exposure))
                 self._client.send(self._device, 'CCD_FAST_TOGGLE', {'INDI_DISABLED': 'On'})
                 Timer(0, self._retry).start()
@@ -457,6 +489,7 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         if not self._running:
             return
         self._stalls_in_a_row = 0
+        asked = self._last_start  # Before the next exposure is started
         if self._mode == 'loop':
             # Start the next exposure first, respecting frame_rate
             delay = 0.0 if not self._frame_rate else self._last_start + 1 / self._frame_rate - received
@@ -472,6 +505,8 @@ class IndiCamera(_IndiDevice, Camera, model='indi'):
         if abs(info['exposure'] * 1000 - self._exposure) > max(0.01 * self._exposure, 0.01):
             self.dropped_frames += 1  # Taken before the exposure setting changed
             return
+        if received - asked >= info['exposure']:  # Else it was still on its way when the exposures were aborted
+            self._has_new_image = True
         self.last_frame_info = info
         self._new_image(image, timestamp)
 
@@ -516,8 +551,9 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     Rates:
         set_rate_alt_az(alt, azi) sends TRACK_RATE_DE = alt and TRACK_RATE_RA = azi, in arcseconds per second, with
         custom tracking on. This is how the modified Celestron driver works; most INDI drivers with custom
-        rates use RA/Dec sky rates instead, which only suit equatorial mounts (see below). If the driver answers that
-        it can't reverse a rate while tracking, tracking is switched off, the rate set, and tracking switched on again.
+        rates use RA/Dec sky rates instead, which only suit equatorial mounts (see below). INDI refuses to reverse a
+        rate while tracking, so a rate is reversed through zero. If the driver refuses that too, tracking is switched
+        off, the rate set, and tracking switched on again.
 
     Position:
         From MOUNT_AXES (PRIMARY = azimuth, SECONDARY = altitude) if the driver has it, otherwise HORIZONTAL_COORD,
@@ -536,17 +572,21 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     Rate limit:
         From the TELESCOPE_TRACK_RATE limits (often 16384 arcsec/s, about 4.55 deg/s).
     """
+    _interface = 1  # TELESCOPE_INTERFACE
     answer_timeout = 2.0  # Seconds to wait for the driver to react to a rate command
     # A rate command returns as soon as the driver answers, but the driver then passes it on to the mount (for a
     # Celestron, over a 9600 baud serial line). Without a period a 5 degree slew sent thousands of commands a second.
     # 5 Hz, as the tracking loop.
     slew_update_period = 0.2
+    _driver_properties = ('equatorial',)
+
     def __init__(self, *args, **kwargs):
         self._client = None
         self._device = None
         self._position_source = None
         self._rate_history = [(0.0, 0.0, 0.0)]  # (time, alt rate, az rate) of recent rate commands, deg/s
         self._equatorial = False
+        self._altitude_limit = None  # alt_limit from before equatorial was set
         self._lock = Lock()
         self.reversals = 0  # Number of times tracking was switched off and on to reverse a rate
         super().__init__(*args, **kwargs)
@@ -615,8 +655,9 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     @property
     def equatorial(self):
         """bool: Get or set if the axes are hour angle ("azimuth") and declination ("altitude"), for a driver of an
-        equatorial mount that takes hour angle and declination rates. Default False. Setting it to True also sets
-        alt_limit to (-90, 90), as declinations are often negative."""
+        equatorial mount that takes hour angle and declination rates. Default False. The limits are then of these
+        axes too. Changing it to True sets alt_limit to (-90, 90), as declinations are often negative, and changing it
+        back restores the altitude limits. azi_limit stays the same, so set the hour angles that are safe."""
         return self._equatorial
     @equatorial.setter
     def equatorial(self, equatorial):
@@ -625,7 +666,11 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
             assert self.is_init, 'Must be initialised'
             for name in ('EQUATORIAL_EOD_COORD', 'GEOGRAPHIC_COORD'):
                 self._indi_wait(name)
-            self.alt_limit = (-90, 90)
+            if not self._equatorial:
+                self._altitude_limit = self.alt_limit
+                self.alt_limit = (-90, 90)
+        elif self._equatorial:
+            self.alt_limit = self._altitude_limit
         self._equatorial = equatorial
         self._log_debug('Set equatorial to: ' + str(equatorial))
 
@@ -646,14 +691,13 @@ class IndiMount(_IndiDevice, Mount, model='indi'):
     def _set_rate_alt_az(self, alt, azi):
         with self._lock:
             history = []
-            if self._equatorial:
-                # INDI refuses to go from one direction to the other while tracking, but not to go through zero. So the
-                # mount keeps tracking; the firmware reverses the motor.
-                _, last_alt, last_azi = self._rate_history[-1]
-                if alt * last_alt < 0 or azi * last_azi < 0:
-                    via = (0.0 if alt * last_alt < 0 else alt, 0.0 if azi * last_azi < 0 else azi)
-                    if self._send_rates(*via)[0]:
-                        history.append((self._sent, *via))
+            # INDI refuses to go from one direction to the other while tracking, but not to go through zero. So the mount
+            # keeps tracking, and an axis that doesn't reverse keeps moving; the firmware reverses the motor.
+            _, last_alt, last_azi = self._rate_history[-1]
+            if alt * last_alt < 0 or azi * last_azi < 0:
+                via = (0.0 if alt * last_alt < 0 else alt, 0.0 if azi * last_azi < 0 else azi)
+                if self._send_rates(*via)[0]:
+                    history.append((self._sent, *via))
             accepted, messages = self._send_rates(alt, azi)
             if not accepted:
                 # Usually "Cannot reverse tracking while tracking is engaged": switch tracking off and on around it.

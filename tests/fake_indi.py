@@ -107,6 +107,7 @@ class FakeMount(FakeDevice):
         super().__init__(name)
         self.position = position
         self.refuse_reversal = refuse_reversal
+        self.refuse_zero = False  # Also refuse to go through zero while tracking
         self.poll_period = poll_period
         self.lat, self.lon = 37.98, 23.73
         self.axes = np.array([45.0, 120.0])  # (alt, az) degrees
@@ -194,7 +195,8 @@ class FakeMount(FakeDevice):
         if name == 'TELESCOPE_TRACK_RATE':
             new = np.array([values.get('TRACK_RATE_DE', 0.0), values.get('TRACK_RATE_RA', 0.0)])
             old = np.array([self.props[name].values['TRACK_RATE_DE'], self.props[name].values['TRACK_RATE_RA']])
-            if self.tracking and self.refuse_reversal and np.any(np.sign(new) * np.sign(old) < 0):
+            if self.tracking and (self.refuse_reversal and np.any(np.sign(new) * np.sign(old) < 0)
+                                  or self.refuse_zero and np.any((new == 0) & (old != 0))):
                 self.message('[ERROR] Cannot reverse tracking while tracking is engaged. '
                              'Disengage tracking then try again.')
                 return
@@ -231,6 +233,7 @@ class FakeCamera(FakeDevice):
         self.exposures = []  # (start posix, exposure s) of every exposure taken
         self.fail_next = 0  # Number of next exposures to fail with Alert
         self.lose_next = 0  # Number of next exposures that never end: stay Busy, no image (seen with a ZWO ASI662MC)
+        self.late_image = False  # Send an image after an abort, just before the Alert: it was still on its way
         self._busy = Lock()
         self._abort = Event()
         self.add(_connection())
@@ -292,6 +295,11 @@ class FakeCamera(FakeDevice):
                 start = time()
                 self.set('CCD_EXPOSURE', {'CCD_EXPOSURE_VALUE': exposure}, 'Busy')
                 if self._abort.wait(exposure):
+                    if self.late_image:
+                        sleep(0.05)
+                        self.props['CCD1'].values['CCD1'] = self.fits(start, exposure)
+                        self.props['CCD1'].formats['CCD1'] = '.fits'
+                        self.set('CCD1', state='Ok')
                     self.set('CCD_EXPOSURE', {'CCD_EXPOSURE_VALUE': 0.0}, 'Alert')
                     return
                 if self.lose_next:

@@ -33,8 +33,112 @@ link to the pull request.
   mount has about 0.45° of backlash. Not yet tested on a satellite or with other equatorial mounts; `docs/hardware.rst`
   lists what is known about each driver. ([#29])
 
+- **Satellites from KStars**: right-click a satellite in KStars and pick *Track satellite* to make it OpenPOGS'
+  target. `openpogs.kstars.KStarsServer` shows OpenPOGS to KStars as an INDI mount, finds the pass, and sends the
+  mount's position back; KStars' *Abort* stops OpenPOGS. Tracking is started in OpenPOGS, or by KStars with
+  `auto_start`. Off until *Open KStars* is clicked or a script is run with `--kstars`. Tested with KStars 3.8.6 and
+  simulated mounts. ([#30])
+- **Stars from KStars**: right-click a star and pick *Goto* to make it OpenPOGS' target. KStars only sends the position, so
+  OpenPOGS follows a fixed position in the sky; use *Track satellite* for satellites. Positions near the Sun or below the
+  horizon are refused. Tested with KStars 3.8.6 and a simulated mount. ([#30])
+- **Open KStars**: one click in the GUI opens KStars and connects it (on Linux). OpenPOGS takes the location from KStars
+  if it has none, asks which one to use if they differ, and warns if KStars' clock is wrong. ([#30])
+
+- **The GUI says what is happening**: a line at the top of the window tells what OpenPOGS is doing and what to do next
+  ("ISS arrives in 4:10. Click Start Tracking"). It also shows when the telescope is aligning or moving, and when the
+  mount doesn't answer. `openpogs.status.StatusWatcher` gives the same in a script. `Target.name` is the satellite's
+  name, set by KStars and `satellite_pass.py`. ([#31])
+- **Setup in one window, with profiles**: the location, the alignment and all devices with their settings are in
+  *Setup and profiles*, instead of seven windows. They can be saved under a name and loaded at once, together with the
+  tracking settings. `openpogs.profiles` does the same in a script. ([#32])
+- **The main window is clearer**: with *Auto*, the coarse camera is shown as soon as it is connected, not only while
+  tracking. *Check alignment* is next to the alignment, and *Open KStars* next to *Set Target*. The *Camera tools* say
+  what a click on the image does. The marks on the image are brighter, the error and time are hidden when there are none,
+  and the image doesn't move when the controls on the left get a scrollbar. ([#37])
+- *Manual control* starts with the present position instead of 0, 0, says what is wrong with a position, and refuses to move
+  the telescope while tracking. ([#37])
+- *Setup and profiles* is clearer: it says what is missing before the telescope can be aligned, messages are at the bottom
+  of the window, a button is blue while something that was typed is not used yet, the *Settings* button of the device
+  that is shown is lighter, and types have names (*Simulated*). A typed location is no longer lost when a device is
+  connected. ([#36])
+- **Get from KStars**, next to the location in *Setup and profiles*, takes the location that is set in KStars. KStars has to
+  be open, but on Linux not connected. `openpogs.kstars.read_kstars_location` does the same in a script. ([#36])
+- **Check alignment**, in *Setup and profiles*: centre a star or planet in the camera and click *Check* to see how far off
+  the mount is, and if that is inside the view of the coarse camera. *Correct* removes the error: one object corrects
+  mostly the azimuth, two or more also the tilt. *Start again* undoes it.
+  The alignment is green once a star that wasn't used for the correction is close enough, and red if targets may be
+  outside the view.
+  It needs no plate solving, so it works with a small coarse field.
+  `openpogs.pointing` and `Alignment.set_alignment_from_objects` do the same in a script. With observations from three
+  nights with a CPC 800, up to 1.7 arcminutes was left after the correction. Not yet used on the sky. ([#36])
+- *Align on the stars* says what the telescope will do before it moves, and if the star camera's view is too small for it.
+  ([#36])
+- **Aligned by default**: with a mount and a location, the GUI takes the mount's angles as they are (alt-az, or equatorial
+  if the mount has that set) and says *Alignment not checked* until that is done. `System.use_mount_angles` does this in a
+  script; without it, or another alignment, `System` still refuses to track. ([#36])
+- **Without a star camera, the GUI uses the coarse camera** to align on the stars. Connect a star camera only if it is a
+  separate one. ([#31])
+- **The devices that can be connected are listed** in *Which one*, in *Setup and profiles*: the mounts or cameras of the
+  INDI server and of Alpaca servers on the network, serial ports, and simulated devices. If only one is left, it is
+  filled in. A name can still be typed. `find_devices()` of a driver does the same in a script, e.g.
+  `Mount.get_driver('indi').find_devices()`. ([#31])
+- **Calibrate the cameras** in *Setup and profiles*: with a star in view, OpenPOGS makes small moves and measures the
+  rotation and plate scale of each camera, whether its image is mirrored, and where the target has to be in the coarse
+  camera to be seen in the fine camera. The values are shown next to the old ones and only used after a click.
+  `System.calibrate_cameras()` does the same in a script. Not tested with a real telescope yet. ([#34])
+- **The error and the time left in large numbers** above *Start Tracking*, always in view. The error is green while a
+  camera confirms it. ([#32])
+- **Graph of the tracking error** over the last minute, in altitude and azimuth. Point at it to read the values.
+  `ControlLoopThread.error_history` has them for scripts. ([#32])
+- `Alignment.method`, `Alignment.set_alignment` and `Alignment.clear_alignment`. `IndiMount.equatorial` can be set in the
+  GUI. ([#32])
+- The live view has *Auto*, the new default: it shows the camera used for tracking once tracking starts. ([#31])
+
+### Changed
+
+- The window can be resized, and fits on small screens. The camera image and the graph grow and shrink with it. On
+  high-resolution screens the image, its markers and the selection buttons are as large as the text. ([#32])
+- The GUI shows the mode, position, error and time left; all other values are under *Details*. Tracking modes and
+  controller properties are under *Advanced settings*. Opening one closes the other. ([#31])
+- Buttons can be read when a device is ready, not ready, or under the mouse. *Start Tracking* and *Stop Tracking* are
+  larger, and *Start Tracking* is disabled until tracking can start. Abbreviations are spelled out. ([#31])
+- The controls are in the order of use: setup, target, telescope. *Manual control* and the *Camera tools* (*Manual
+  Acquire*, *Add Offset*, *Align Cameras*) are hidden until clicked. ([#32])
+- Azimuths are shown from 0 to 360 degrees, as in KStars. *Set Manual* is now *Set Target*. ([#32])
+- *Details* is a table with names and units, such as "Search radius (″)" instead of `ct_search_rad`. ([#32])
+- Settings of devices, the control loop and the trackers have names and units, such as "Exposure time (ms)", with a field
+  for each number, checkboxes, and lists for fixed choices. An empty field is `None`. The plate scale is shown without
+  binning, as it has to be typed; before, retyping it with binning 2 made it twice too large. Its name says of
+  which pixels it is. Numbers are centred in their fields. ([#32], [#31])
+- For an equatorial mount over INDI, the settings say *Declination limits* and *Hour angle limits*. Switching
+  `IndiMount.equatorial` off restores the altitude limits, and setting it again no longer resets the declination limits.
+  ([#31])
+- The Setup window can be resized, and stays the same size when the settings of a device are shown. ([#32])
+- The settings that only a simulated mount or camera has are in a *Simulation* section. ([#32])
+- Setup has one button for each device, *Connect* or *Disconnect*, and says "Connected", "Not connected" or "Connection
+  failed". A device that is disconnected stays filled in and gets its settings back when it is connected again. ([#32])
+- *Set Target* has clearer titles and buttons, and shows its times to the second. ([#32])
+- The settings of a tracker are those of the camera that is connected now, not of the first one. ([#32])
+- Flat buttons, dark entry fields and one font. ([#32])
+- *Set from File* is gone from the window: it was never implemented. ([#32])
+- The stop button is always enabled, but red only while the telescope tracks or moves. ([#32])
+
 ### Fixed
 
+- `Alignment.get_enu_altaz_from_com_altaz` called itself without end. ([#37])
+- Stopping while the telescope aligns on the stars stops it at once, also with *Abort* in KStars. Before, it first finished
+  the move to the next place, and the GUI froze until then. ([#36])
+- If tracking fails, the GUI shows why. The error that ended it is no longer replaced by "cannot join current thread",
+  and the mount gets its second stop command. ([#31])
+- Stopping while the mount slews to the start of a pass, or waits for the satellite to rise, takes effect at once.
+  Before, the GUI froze until the slew ended or the pass began. ([#30])
+- `IndiMount` reverses the rates of alt-az mounts through zero too, instead of switching tracking off and on. That also
+  stopped the axis that didn't reverse: at the top of a satellite pass, where the altitude reverses, the azimuth of a
+  CPC 800 fell about 350″ behind. ([#35])
+- Changing the exposure time of a running `IndiCamera` could make it take single exposures from then on, with fewer images
+  per second: if an image was still on its way, the driver's answer to stopping the exposures was taken for a failure.
+  And after a real refusal of fast exposure, one late image could keep it from being tried again at longer exposures.
+  ([#33])
 - `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
 - `IndiMount` sets the rates to zero before it switches tracking off. A mount can keep the last ones and use
   them when tracking is next switched on. ([#29])
@@ -180,3 +284,11 @@ Check your scripts for these differences:
 [#17]: https://github.com/qrbit-labs/openpogs/pull/17
 [#18]: https://github.com/qrbit-labs/openpogs/pull/18
 [#29]: https://github.com/qrbit-labs/openpogs/pull/29
+[#30]: https://github.com/qrbit-labs/openpogs/pull/30
+[#31]: https://github.com/qrbit-labs/openpogs/pull/31
+[#32]: https://github.com/qrbit-labs/openpogs/pull/32
+[#34]: https://github.com/qrbit-labs/openpogs/pull/34
+[#36]: https://github.com/qrbit-labs/openpogs/pull/36
+[#37]: https://github.com/qrbit-labs/openpogs/pull/37
+[#35]: https://github.com/qrbit-labs/openpogs/pull/35
+[#33]: https://github.com/qrbit-labs/openpogs/pull/33
