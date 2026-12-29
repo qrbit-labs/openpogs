@@ -132,6 +132,9 @@ link to the pull request.
   and the mount gets its second stop command. ([#31])
 - Stopping while the mount slews to the start of a pass, or waits for the satellite to rise, takes effect at once.
   Before, the GUI froze until the slew ended or the pass began. ([#30])
+- `IndiMount` reverses the rates of alt-az mounts through zero too, instead of switching tracking off and on. That also
+  stopped the axis that didn't reverse: at the top of a satellite pass, where the altitude reverses, the azimuth of a
+  CPC 800 fell about 350″ behind. ([#35])
 - `IndiMount` can connect to a mount that is already tracking, for example after a GoTo. ([#29])
 - `IndiMount` sets the rates to zero before it switches tracking off. A mount can keep the last ones and use
   them when tracking is next switched on. ([#29])
@@ -283,3 +286,4 @@ Check your scripts for these differences:
 [#34]: https://github.com/qrbit-labs/openpogs/pull/34
 [#36]: https://github.com/qrbit-labs/openpogs/pull/36
 [#37]: https://github.com/qrbit-labs/openpogs/pull/37
+[#35]: https://github.com/qrbit-labs/openpogs/pull/35
