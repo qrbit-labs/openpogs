@@ -38,6 +38,7 @@ from types import SimpleNamespace
 import logging
 
 # Internal imports:
+from .calibration_window import CalibrationWindow
 from .error_graph import ErrorGraphFrame, get_text_scale
 from .hardware import Camera, Mount
 from .kstars import read_kstars_location
@@ -1459,6 +1460,7 @@ class SetupWindow(tk.Toplevel):
         self.failed = set()  # Devices that could not be connected
         self.settings_form = None  # The settings that are shown
         self.pointing_window = None
+        self.calibration_window = None
         self._search = None  # The latest search for devices
         self._update_after = 1000
         self._update_stop = True
@@ -1540,6 +1542,8 @@ class SetupWindow(tk.Toplevel):
             model.bind('<<ComboboxSelected>>', lambda event, role=role: self._model_callback(role))
             for widget in (model, identity):
                 widget.bind('<FocusIn>', self._show_hint)
+        ttk.Button(frame, text='Calibrate cameras', command=self.calibrate_callback) \
+            .grid(row=6, column=4, columnspan=2, sticky=tk.W+tk.E, pady=(1,0))
         self.hint_label = ttk.Label(frame, foreground='gray75', anchor=tk.W)
         self.hint_label.grid(row=7, column=1, columnspan=5, sticky=tk.W+tk.E)
 
@@ -1832,7 +1836,7 @@ class SetupWindow(tk.Toplevel):
         state = get_alignment_state(self.sys)
         text, colour = state.text, ALIGNMENT_COLOURS[state.level]
         missing = self.missing_for_alignment
-        if self.sys.is_aligning:
+        if self.sys.is_aligning and not self.sys.is_calibrating:
             text, colour = 'Aligning...', 'white'
         elif missing:
             text, colour = ' and '.join(missing).capitalize() + ' first', ALIGNMENT_COLOURS['none']
@@ -1863,6 +1867,18 @@ class SetupWindow(tk.Toplevel):
         except Exception as err:
             ErrorPopup(self, err, self.logger)
         self.fill()
+
+    def calibrate_callback(self):
+        if self.calibration_window is None:
+            self.calibration_window = CalibrationWindow(self, self.sys, self.logger, on_apply=self._reload_settings)
+        self.calibration_window.open()
+
+    def _reload_settings(self):
+        """PRIVATE: The settings of the cameras were changed elsewhere."""
+        role = next((role for role in DEVICES if self.settings_form is not None
+                     and getattr(self.sys, role) is self.settings_form.item), None)
+        if role is not None:
+            self.select(role)
 
     def _unshare(self):
         """PRIVATE: Remove the star camera but keep the coarse camera, which is the same one. Removing a camera
